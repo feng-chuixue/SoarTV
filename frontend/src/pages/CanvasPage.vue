@@ -381,6 +381,32 @@
         :role="canvasRole"
       />
 
+      <!-- 协作方式选择 -->
+      <el-dialog
+        v-model="collabModeOpen"
+        title="选择协作方式"
+        width="min(92vw, 520px)"
+        class="collab-mode-dialog"
+        append-to-body
+      >
+        <div class="collab-modes">
+          <button type="button" class="collab-mode" @click="chooseLocalCollab">
+            <span class="cm-ico">📡</span>
+            <span class="cm-body">
+              <strong>局域网共享</strong>
+              <small>同一 Wi-Fi / 网线下，开启共享把地址发给同事，即可一起编辑。无需联网账号。</small>
+            </span>
+          </button>
+          <button type="button" class="collab-mode" :disabled="cloudConnecting" @click="chooseCloudCollab">
+            <span class="cm-ico">☁️</span>
+            <span class="cm-body">
+              <strong>云端协同</strong>
+              <small>不在同一网络也能用。应用自动连接云端、同步当前项目，之后所有改动自动上传。首次会自动创建云端账号，无需注册。</small>
+            </span>
+          </button>
+        </div>
+      </el-dialog>
+
       <CanvasAgentPanel
         v-if="agentOpen"
         :open="agentOpen"
@@ -575,7 +601,7 @@ import {
   WarningFilled
 } from '@element-plus/icons-vue'
 import dayjs from 'dayjs'
-import { assetApi, canvasApi, jobApi, modelApi, projectApi, skillApi } from '@/api'
+import { assetApi, canvasApi, desktopApi, jobApi, modelApi, projectApi, skillApi } from '@/api'
 import { apiErrorStatus } from '@/api/http'
 import { apiErrorMessage } from '@/api/http'
 import type { AssetView, CanvasNodeDto, JobView, ModelView, MySkillView } from '@/api/types'
@@ -683,8 +709,12 @@ const historyOpen = ref(false)
 const assetsVisible = ref(false)
 const membersOpen = ref(false)
 
-/** 协作说明提示：首次点击弹出，之后直接打开面板 */
-const COLLAB_TIP_KEY = 'soartv.collab.tip.v2.seen'
+/** 协作方式选择：局域网共享 / 云端协同 */
+const collabModeOpen = ref(false)
+const cloudConnecting = ref(false)
+
+/** 协作说明提示：首次点击弹出说明，之后直接进入方式选择 */
+const COLLAB_TIP_KEY = 'soartv.collab.tip.v3.seen'
 function openMembers() {
   let seen = false
   try {
@@ -693,18 +723,18 @@ function openMembers() {
     seen = false
   }
   if (seen) {
-    membersOpen.value = true
+    collabModeOpen.value = true
     return
   }
   ElMessageBox.confirm(
     '协作让多人实时编辑同一张画布，有两种方式：<br><br>' +
-      '<b>局域网协同</b>：同一 Wi-Fi / 网线下，在「设置 → 共享」开启局域网共享，同事用给你的地址打开即可一起改。<br>' +
-      '<b>云端协同</b>：不在同一网络时，应用会自动连接云端完成同屏，跨地点也能一起改。<br><br>' +
-      '无论哪种，都要在下方把同事的用户名添加为成员并设好权限，对方登录后即可一起编辑。',
+      '<b>局域网共享</b>：同一 Wi-Fi / 网线下，开启共享后把地址发给同事即可一起改。<br>' +
+      '<b>云端协同</b>：不在同一网络时，应用会用你的账号自动连接云端、把当前项目同步上去，跨地点也能一起改。<br><br>' +
+      '无论哪种，都可以把同事添加为成员并设好权限，对方登录后即可一起编辑。',
     '协作说明',
     {
       dangerouslyUseHTMLString: true,
-      confirmButtonText: '知道了，开始协作',
+      confirmButtonText: '知道了，选择方式',
       cancelButtonText: '取消',
       type: 'info'
     }
@@ -715,9 +745,33 @@ function openMembers() {
       } catch {
         // localStorage 不可用时忽略，下次仍会提示
       }
-      membersOpen.value = true
+      collabModeOpen.value = true
     })
     .catch(() => {})
+}
+
+/** 局域网共享：关掉方式选择，打开本地成员面板 */
+function chooseLocalCollab() {
+  collabModeOpen.value = false
+  membersOpen.value = true
+}
+
+/** 云端协同：静默注册/登录云端并同步当前项目，成功后打开成员面板加同事 */
+async function chooseCloudCollab() {
+  if (cloudConnecting.value) return
+  cloudConnecting.value = true
+  const loading = ElLoading.service({ text: '正在连接云端并同步项目…', background: 'rgba(0,0,0,.35)' })
+  try {
+    const r = await desktopApi.cloudQuickConnect({ projectId: projectId.value })
+    collabModeOpen.value = false
+    ElMessage.success(`已连接云端（账号 ${r.cloudUsername}），当前项目已同步，改动会自动上传`)
+    membersOpen.value = true
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  } finally {
+    loading.close()
+    cloudConnecting.value = false
+  }
 }
 
 /** 实时协同：在线成员（不含自己）与连接状态 */
@@ -5530,6 +5584,59 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
 .node-preview-dialog .el-dialog__body,
 .node-info-dialog .el-dialog__body {
   padding-top: 8px;
+}
+
+.collab-modes {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.collab-mode {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 12px;
+  background: var(--cv-surface);
+  color: var(--cv-text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.collab-mode:hover:not(:disabled) {
+  border-color: var(--cv-accent-line);
+  background: var(--cv-surface-2);
+}
+
+.collab-mode:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.collab-mode .cm-ico {
+  flex: none;
+  font-size: 22px;
+  line-height: 1;
+}
+
+.collab-mode .cm-body {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.collab-mode .cm-body strong {
+  font-size: 13.5px;
+}
+
+.collab-mode .cm-body small {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.6;
 }
 
 .np-head {

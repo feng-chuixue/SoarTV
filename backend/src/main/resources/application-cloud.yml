@@ -42,8 +42,8 @@ app:
     enabled: true
     snapshot-keep: ${SNAPSHOT_KEEP:20}
     snapshot-max-bytes: ${SNAPSHOT_MAX_BYTES:33554432}
-    # 公网默认关闭自助注册：开放域名很快会被注册机器人扫到，先靠管理员建号
-    open-registration: ${OPEN_REGISTRATION:false}
+    # 自助注册：桌面端「一键云端协同」需要静默建号，默认开放；环境变量仍可覆盖关闭。
+    open-registration: ${OPEN_REGISTRATION:true}
   # 必须填，否则素材 / 生成产物的 URL 会是相对路径，模型渠道拉不到
   public-base-url: ${PUBLIC_BASE_URL:}
   # 前面挂 HTTPS 时打开，refresh token 只走 Secure Cookie

@@ -57,6 +57,50 @@ public class CloudSyncClient {
         ensureToken();
     }
 
+    /**
+     * 静默注册云端账号（一键云端协同用）。注册接口公开、不校验身份，成功后云端即返回会话 token。
+     * 用户名撞名时云端返回 4xx，由上层判断是「已注册可直接登录」还是真失败。
+     */
+    public void register(String username, String password, String nickname) throws Exception {
+        String base = settings.url();
+        if (base == null || base.isBlank()) {
+            throw new CloudSyncException("云端地址未配置");
+        }
+        String body = objectMapper.writeValueAsString(java.util.Map.of(
+                "username", username,
+                "password", password,
+                "nickname", nickname == null || nickname.isBlank() ? username : nickname));
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(base + "/api/auth/register"))
+                .timeout(Duration.ofSeconds(15))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build();
+        HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+        JsonNode root = objectMapper.readTree(response.body());
+        if (response.statusCode() >= 400 || root.path("code").asInt(-1) != 0) {
+            throw new CloudSyncException("云端注册失败：" + root.path("message").asText("HTTP " + response.statusCode()));
+        }
+        // 注册成功：云端直接返回会话，缓存 token 省一次登录往返
+        JsonNode session = root.path("data");
+        if (session != null && !session.isMissingNode() && session.has("accessToken")) {
+            accessToken = session.path("accessToken").asText();
+            tokenExpiresAt = System.currentTimeMillis()
+                    + Math.max(60, session.path("expiresIn").asLong(1800) - 60) * 1000L;
+            log.info("云端静默注册成功 user={}", username);
+        }
+    }
+
+    /** 尝试用当前配置登录；能登录返回 true，账号/密码不对返回 false（不抛异常）。 */
+    public boolean canLogin() {
+        try {
+            testLogin();
+            return true;
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
     /** 推一版快照。返回 true 表示云端确认写入（含重复跳过）。 */
     public boolean pushSnapshot(long cloudCanvasId, int version, String payload, int nodeCount) throws Exception {
         String body = objectMapper.writeValueAsString(java.util.Map.of(

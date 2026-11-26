@@ -469,6 +469,15 @@ export interface CloudConfig {
   username: string
 }
 
+/** 一键云端协同结果。 */
+export interface CloudQuickConnect {
+  configured: boolean
+  cloudUsername: string
+  projectId: number | null
+  cloudProjectId?: number
+  canvases?: CloudBoundCanvas[]
+}
+
 /** 已绑定项目：本地项目 ↔ 云端项目，画布按名称对齐到云端同一张。 */
 export interface CloudBinding {
   projectId: number

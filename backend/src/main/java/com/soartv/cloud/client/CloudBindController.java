@@ -73,6 +73,32 @@ public class CloudBindController {
     public record CloudConfigRequest(String url, String username, String password) {
     }
 
+    public record QuickConnectRequest(Long projectId, String url) {
+    }
+
+    /** 默认云端地址：用户已部署的官方云端，前端可不传 url。 */
+    private static final String DEFAULT_CLOUD_URL = "https://soarapi.nmhmt.com";
+
+    /**
+     * 为「本地用户名」派生一个稳定的云端密码：同一用户名在任意机器上都得到同一密码，
+     * 使得两台机器用同一本地账号即可自动登录同一云端账号、进入同一项目（无需邀请码）。
+     * 仅用于云端静默建号，不是高安全场景；用户也可在设置页改成自己的账号密码。
+     */
+    private static String derivedPassword(String username) {
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(("soartv-cloud::" + username).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < 8; i++) {
+                sb.append(String.format("%02x", digest[i] & 0xff));
+            }
+            return "St@" + sb + "9x"; // 19 位，含大小写/数字/符号，满足云端 8-64 位要求
+        } catch (Exception ex) {
+            // SHA-256 必然可用；兜底用用户名拼固定串，保证长度合规
+            return "St@" + Math.abs(username.hashCode()) + "soartv9x";
+        }
+    }
+
     /** 云端连接配置（设置页 → 共享 → 云端连接）。密码不回传。 */
     @GetMapping("/config")
     public ApiResponse<Map<String, Object>> config() {
@@ -112,6 +138,78 @@ public class CloudBindController {
 
     private static String nullToEmpty(String value) {
         return value == null ? "" : value;
+    }
+
+    /**
+     * 一键云端协同：用本地用户名静默注册/登录云端，保存连接配置，并把当前项目同步到云端。
+     *
+     * <p>账号规则：云端用户名 = 本地用户名，密码由用户名派生（见 {@link #derivedPassword}）。
+     * 因此两台机器用同一本地账号即可落到同一云端账号，看到同一批云端项目，同名画布按名称对齐后
+     * 自动桥接——用户全程不用注册、不用填账号密码、不用邀请码。
+     */
+    @PostMapping("/quick-connect")
+    public ApiResponse<Map<String, Object>> quickConnect(@RequestBody QuickConnectRequest req) {
+        String localUsername = SecurityUtils.currentUser().username();
+        if (localUsername == null || localUsername.isBlank()) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "本地账号无用户名，无法启用云端协同");
+        }
+        String url = (req.url() == null || req.url().isBlank()) ? DEFAULT_CLOUD_URL : req.url().trim();
+        String cloudPassword = derivedPassword(localUsername);
+
+        // 先把配置切到目标账号（清掉旧 token），随后验证账号是否可用
+        try {
+            settings.update(url, localUsername, cloudPassword);
+        } catch (Exception ex) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "保存云端连接失败：" + ex.getMessage());
+        }
+
+        if (!client.canLogin()) {
+            // 登录不上：可能是没注册，也可能是同名账号用了别的密码。先尝试静默注册
+            try {
+                client.register(localUsername, cloudPassword, localUsername);
+            } catch (Exception regEx) {
+                throw new BizException(ErrorCode.BAD_REQUEST,
+                        "云端账号「" + localUsername + "」已存在但密码不匹配，无法自动接入。"
+                                + "请先在云端用该账号登录确认，或联系管理员。详情：" + regEx.getMessage());
+            }
+            if (!client.canLogin()) {
+                throw new BizException(ErrorCode.BAD_REQUEST, "云端账号注册成功但登录失败，请稍后重试");
+            }
+        }
+
+        // 账号就绪：绑定当前项目（内部会建云端项目/画布、推首版快照、拉起实时桥接）
+        if (req.projectId() == null) {
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("configured", true);
+            out.put("cloudUsername", localUsername);
+            out.put("projectId", null);
+            return ApiResponse.ok(out);
+        }
+        Project localProject = projectMapper.selectById(req.projectId());
+        if (localProject == null) {
+            throw BizException.notFound("项目");
+        }
+        // 复用云端同名项目：第二台机器用同账号进来时，落到同一个云端项目，同名画布才能桥接
+        Long cloudProjectId = null;
+        try {
+            JsonNode projects = client.listProjects();
+            if (projects != null && projects.path("records").isArray()) {
+                for (JsonNode item : projects.path("records")) {
+                    if (localProject.getName().equals(item.path("name").asText())) {
+                        cloudProjectId = item.path("id").asLong();
+                        break;
+                    }
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("查询云端同名项目失败，将新建: {}", ex.getMessage());
+        }
+        Map<String, Object> bound = bind(new BindRequest(req.projectId(), cloudProjectId)).data();
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("configured", true);
+        out.put("cloudUsername", localUsername);
+        out.putAll(bound);
+        return ApiResponse.ok(out);
     }
 
     /** 已绑定的项目与画布映射，附带桥接实时状态。 */

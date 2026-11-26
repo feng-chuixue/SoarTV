@@ -1,5 +1,5 @@
 {
-  "version": "1.1.8",
-  "notes": "修复热更新后白屏：入口页禁缓存，刷新加时间戳破坏缓存",
+  "version": "1.1.9",
+  "notes": "协作改为共享/云端二选一，云端一键自动注册并同步项目",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
