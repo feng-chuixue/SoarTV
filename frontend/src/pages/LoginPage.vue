@@ -51,10 +51,6 @@
             {{ loading ? '处理中…' : mode === 'login' ? '登录' : '创建账号' }}
           </button>
         </el-form>
-
-        <p class="hint">
-          初始管理员：<code>admin</code> / <code>Admin@123456</code>（首次启动自动创建）
-        </p>
       </div>
     </div>
   </div>
@@ -214,19 +210,6 @@ async function submit() {
   margin-bottom: 12px;
   color: var(--danger);
   font-size: 13px;
-}
-
-.hint {
-  margin-top: 18px;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.7;
-}
-
-.hint code {
-  padding: 2px 5px;
-  border-radius: 4px;
-  background: var(--surface-3);
 }
 
 @media (max-width: 900px) {
