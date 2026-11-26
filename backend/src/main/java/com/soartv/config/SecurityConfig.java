@@ -59,10 +59,11 @@ public class SecurityConfig {
                                 && isStaticUiRequest(request.getRequestURI())).permitAll()
                         // 桌面壳的退出回调：外壳拿不到 JWT，靠启动时生成的令牌自校验
                         .requestMatchers("/api/desktop/quit").permitAll()
-                        // 桌面热更新对所有登录用户开放（仅监听 127.0.0.1，且只更新前端产物）；
-                        // 其余桌面接口（共享/中继）仍是管理员专属
-                        .requestMatchers("/api/desktop/update/**").authenticated()
-                        .requestMatchers("/api/admin/**", "/api/desktop/**").hasRole("ADMIN")
+                        // 桌面接口（信息探测/共享/中继/热更新）对所有登录用户开放：
+                        // 桌面端是单机应用，设置页的共享面板挂在普通用户下也要能加载；
+                        // 真正的后台管理（用户/任务）仍在 /api/admin/** 里限管理员
+                        .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                        .requestMatchers("/api/desktop/**").authenticated()
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((request, response, authException) -> {
