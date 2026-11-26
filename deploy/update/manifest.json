@@ -1,5 +1,5 @@
 {
-  "version": "1.1.6",
-  "notes": "协作提示区分局域网/云端两种方式，设置页隐藏公网中继卡片",
+  "version": "1.1.7",
+  "notes": "隐藏云端连接/云端协同卡片，协作提示改为应用自动连接云端",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }

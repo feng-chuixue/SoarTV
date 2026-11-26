@@ -104,7 +104,8 @@
       </p>
     </section>
 
-    <section class="surface card">
+    <!-- 云端连接入口暂不展示：改由协作流程自动配置 -->
+    <section v-if="false" class="surface card">
       <header class="card-head">
         <div>
           <h3>云端连接</h3>
@@ -138,7 +139,8 @@
       </div>
     </section>
 
-    <section class="surface card">
+    <!-- 云端协同入口暂不展示：改由协作流程自动绑定 -->
+    <section v-if="false" class="surface card">
       <header class="card-head">
         <div>
           <h3>云端协同</h3>
