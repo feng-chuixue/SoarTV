@@ -13,7 +13,7 @@ import com.soartv.project.mapper.ProjectMapper;
 import com.soartv.security.SecurityUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -38,7 +38,7 @@ import java.util.Map;
  */
 @RestController
 @RequestMapping("/api/cloud")
-@ConditionalOnProperty(name = "app.cloud-sync.enabled", havingValue = "true")
+@Conditional(CloudSyncAvailable.class)
 public class CloudBindController {
 
     private static final Logger log = LoggerFactory.getLogger(CloudBindController.class);
@@ -48,16 +48,19 @@ public class CloudBindController {
     private final CloudSyncClient client;
     private final CloudSyncService syncService;
     private final CloudBridgeService bridgeService;
+    private final CloudSyncSettings settings;
     private final ObjectMapper objectMapper;
 
     public CloudBindController(ProjectMapper projectMapper, CanvasMapper canvasMapper,
                                CloudSyncClient client, CloudSyncService syncService,
-                               CloudBridgeService bridgeService, ObjectMapper objectMapper) {
+                               CloudBridgeService bridgeService, CloudSyncSettings settings,
+                               ObjectMapper objectMapper) {
         this.projectMapper = projectMapper;
         this.canvasMapper = canvasMapper;
         this.client = client;
         this.syncService = syncService;
         this.bridgeService = bridgeService;
+        this.settings = settings;
         this.objectMapper = objectMapper;
     }
 
@@ -65,6 +68,50 @@ public class CloudBindController {
     }
 
     public record UnbindRequest(Long projectId) {
+    }
+
+    public record CloudConfigRequest(String url, String username, String password) {
+    }
+
+    /** 云端连接配置（设置页 → 共享 → 云端连接）。密码不回传。 */
+    @GetMapping("/config")
+    public ApiResponse<Map<String, Object>> config() {
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("configured", settings.configured());
+        view.put("url", nullToEmpty(settings.url()));
+        view.put("username", nullToEmpty(settings.username()));
+        return ApiResponse.ok(view);
+    }
+
+    /**
+     * 保存云端连接配置并立即试登录。失败抛 400 把原因带回前端（配置已保存，
+     * 用户改对地址/密码再保存一次即可，不用回滚）。
+     */
+    @PostMapping("/config")
+    public ApiResponse<Map<String, Object>> saveConfig(@RequestBody CloudConfigRequest req) {
+        if (req.url() == null || req.url().isBlank()) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "云端地址不能为空");
+        }
+        if (req.username() == null || req.username().isBlank()) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "云端账号不能为空");
+        }
+        try {
+            settings.update(req.url(), req.username(), req.password());
+            client.testLogin();
+        } catch (Exception ex) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "云端连接失败：" + ex.getMessage());
+        }
+        // 配置变了：桥接已被清空，重新按绑定关系拉起
+        resumeBridgesOnBoot();
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("configured", settings.configured());
+        view.put("url", nullToEmpty(settings.url()));
+        view.put("username", nullToEmpty(settings.username()));
+        return ApiResponse.ok(view);
+    }
+
+    private static String nullToEmpty(String value) {
+        return value == null ? "" : value;
     }
 
     /** 已绑定的项目与画布映射，附带桥接实时状态。 */
@@ -223,6 +270,9 @@ public class CloudBindController {
     @org.springframework.context.event.EventListener(
             org.springframework.boot.context.event.ApplicationReadyEvent.class)
     public void resumeBridgesOnBoot() {
+        if (!client.configured()) {
+            return; // 云端还没配：不拉桥接，避免空转重试；配置保存成功后会再次调用
+        }
         try {
             List<Project> projects = projectMapper.selectList(new LambdaQueryWrapper<Project>()
                     .eq(Project::getDeleted, 0)

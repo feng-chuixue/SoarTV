@@ -462,6 +462,13 @@ export interface CloudRemoteProject {
   canvases?: number
 }
 
+/** 云端连接配置（密码不回传）。 */
+export interface CloudConfig {
+  configured: boolean
+  url: string
+  username: string
+}
+
 /** 已绑定项目：本地项目 ↔ 云端项目，画布按名称对齐到云端同一张。 */
 export interface CloudBinding {
   projectId: number

@@ -106,10 +106,44 @@
     <section class="surface card">
       <header class="card-head">
         <div>
+          <h3>云端连接</h3>
+          <p class="hint sm">
+            填云端服务地址和账号（账号在云端服务的注册页创建，与本地账号互不相干）。
+            连接后画布快照自动备份到云端，下方即可绑定项目开启跨网络协同。
+          </p>
+        </div>
+        <span class="state" :class="cloudConnected ? 'on' : 'off'">
+          {{ cloudConnected ? '已连接' : '未连接' }}
+        </span>
+      </header>
+      <div class="cloud-cfg-row">
+        <el-input
+          v-model="cloudUrl"
+          placeholder="云端地址，如 https://soarapi.nmhmt.com"
+          :disabled="savingCloud"
+        />
+        <el-input v-model="cloudUsername" placeholder="云端账号" style="width: 200px" :disabled="savingCloud" />
+        <el-input
+          v-model="cloudPassword"
+          type="password"
+          show-password
+          :placeholder="cloudConnected ? '密码已保存，重填可修改' : '云端密码'"
+          style="width: 190px"
+          :disabled="savingCloud"
+        />
+        <el-button type="primary" :loading="savingCloud" @click="doSaveCloudConfig">
+          {{ cloudConnected ? '更新连接' : '保存并测试' }}
+        </el-button>
+      </div>
+    </section>
+
+    <section class="surface card">
+      <header class="card-head">
+        <div>
           <h3>云端协同</h3>
           <p class="hint sm">
             把本地项目绑到云端项目后，两台桌面机（都要绑定同名画布）就能跨网络实时同屏改同一张画布；
-            画布快照同时备份到云端。需要先在启动配置里填好云端地址和账号（CLOUD_SYNC_*）。
+            画布快照同时备份到云端。先在上方「云端连接」里保存云端地址和账号。
           </p>
         </div>
         <span class="state" :class="bindings.some((b) => b.canvases.some((c) => c.bridging)) ? 'on' : 'off'">
@@ -120,6 +154,10 @@
       <p class="hint sm storage-note">
         素材默认只存本机。桥接在线时新素材会自动上传云存储（设置 → 存储）供协作者拉取；
         也可以在下面手动把项目已有素材批量上云；模型要求公网地址时会自动转传。
+      </p>
+
+      <p v-if="!cloudConfigured" class="hint sm storage-note">
+        尚未连接云端——先在上方「云端连接」里保存云端地址和账号，这里才能选择要绑定的项目。
       </p>
 
       <div class="cloud-bind-row">
@@ -155,7 +193,7 @@
       </div>
 
       <p v-if="cloudUnavailable" class="err">
-        云端协同不可用：{{ cloudUnavailable }}（检查启动配置里的 CLOUD_SYNC_ENABLED / CLOUD_SYNC_URL / 账号）
+        云端协同不可用：{{ cloudUnavailable }}（检查云端地址与账号，或网络是否可达）
       </p>
 
       <div v-if="bindings.length" class="bindings">
@@ -199,6 +237,7 @@ import { desktopApi, assetApi, projectApi } from '@/api'
 import { apiErrorMessage } from '@/api/http'
 import type {
   CloudBinding,
+  CloudConfig,
   CloudRemoteProject,
   DesktopRelayState,
   DesktopShareState,
@@ -224,6 +263,50 @@ const busyShare = ref(false)
 const busyPassword = ref(false)
 const busyRelay = ref(false)
 
+/* ---- 云端连接（机器级配置，设置页运行时可填） ---- */
+const cloudConfigured = ref(false)
+const cloudConnected = ref(false)
+const cloudUrl = ref('')
+const cloudUsername = ref('')
+const cloudPassword = ref('')
+const savingCloud = ref(false)
+
+async function loadCloudConfig() {
+  try {
+    const cfg: CloudConfig = await desktopApi.cloudConfig()
+    cloudConfigured.value = cfg.configured
+    cloudConnected.value = cfg.configured
+    cloudUrl.value = cfg.url
+    cloudUsername.value = cfg.username
+  } catch {
+    // 接口不存在（服务端部署形态）：面板退回「靠启动配置」的旧行为
+  }
+}
+
+async function doSaveCloudConfig() {
+  if (!cloudUrl.value.trim() || !cloudUsername.value.trim() || !cloudPassword.value) {
+    ElMessage.warning('请填写云端地址、账号和密码')
+    return
+  }
+  savingCloud.value = true
+  try {
+    const cfg = await desktopApi.saveCloudConfig({
+      url: cloudUrl.value.trim(),
+      username: cloudUsername.value.trim(),
+      password: cloudPassword.value
+    })
+    cloudConfigured.value = cfg.configured
+    cloudConnected.value = true
+    cloudPassword.value = ''
+    ElMessage.success('云端连接成功，快照备份与绑定协同已就绪')
+    await loadCloud()
+  } catch (error) {
+    ElMessage.error(apiErrorMessage(error))
+  } finally {
+    savingCloud.value = false
+  }
+}
+
 /* ---- 云端协同 ---- */
 const bindings = ref<CloudBinding[]>([])
 const localProjects = ref<ProjectView[]>([])
@@ -237,7 +320,14 @@ const cloudUnavailable = ref('')
 async function loadCloud() {
   loadingCloud.value = true
   try {
-    // 云端协同依赖 app.cloud-sync.*（地址/账号/开关），后端没配时接口不存在（404）
+    // 云端没连接时不打云端接口（会报「云端连接未配置」），绑定区留空并给引导
+    if (!cloudConfigured.value) {
+      bindings.value = []
+      remoteProjects.value = []
+      localProjects.value = []
+      cloudUnavailable.value = ''
+      return
+    }
     const [bindingList, remote, projects] = await Promise.all([
       desktopApi.cloudBindings(),
       desktopApi.cloudRemoteProjects(),
@@ -456,6 +546,7 @@ async function copy(text: string) {
 
 onMounted(async () => {
   try {
+    await loadCloudConfig()
     await Promise.all([loadShare(), loadRelay(), loadCloud()])
     if (relay.value.enabled && !relay.value.connected) {
       startPolling()
@@ -626,6 +717,19 @@ onBeforeUnmount(stopPolling)
   color: #d9534f;
   font-size: 11.5px;
   line-height: 1.6;
+}
+
+.cloud-cfg-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 4px;
+}
+
+.cloud-cfg-row .el-input:first-child {
+  flex: 1;
+  min-width: 240px;
 }
 
 .cloud-bind-row {

@@ -2,10 +2,9 @@ package com.soartv.cloud.client;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.soartv.config.AppProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
 
 import java.net.URI;
@@ -21,24 +20,41 @@ import java.time.Duration;
  * 过期就重新登录（桌面端把账号密码放在本机配置里，浏览器标签页登录的是本地系统，两者互不相干）。
  */
 @Component
-@ConditionalOnProperty(name = "app.cloud-sync.enabled", havingValue = "true")
+@Conditional(CloudSyncAvailable.class)
 public class CloudSyncClient {
 
     private static final Logger log = LoggerFactory.getLogger(CloudSyncClient.class);
 
-    private final AppProperties properties;
+    private final CloudSyncSettings settings;
     private final ObjectMapper objectMapper;
     private final HttpClient http;
 
     private volatile String accessToken;
     private volatile long tokenExpiresAt;
 
-    public CloudSyncClient(AppProperties properties, ObjectMapper objectMapper) {
-        this.properties = properties;
+    public CloudSyncClient(CloudSyncSettings settings, ObjectMapper objectMapper) {
+        this.settings = settings;
         this.objectMapper = objectMapper;
         this.http = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(10))
                 .build();
+        // 账号/地址被改：旧 token 作废，下次请求用新凭据重登
+        settings.addListener(() -> {
+            accessToken = null;
+            tokenExpiresAt = 0;
+        });
+    }
+
+    /** 云端连接是否已配置（设置页保存或启动配置注入）。 */
+    public boolean configured() {
+        return settings.configured();
+    }
+
+    /** 保存配置后立刻试登录，失败把原因抛给上层展示。 */
+    public void testLogin() throws Exception {
+        accessToken = null;
+        tokenExpiresAt = 0;
+        ensureToken();
     }
 
     /** 推一版快照。返回 true 表示云端确认写入（含重复跳过）。 */
@@ -99,9 +115,9 @@ public class CloudSyncClient {
     }
 
     private JsonNode call(String method, String path, String body) throws Exception {
-        String base = properties.getCloudSync().getUrl();
+        String base = settings.url();
         if (base == null || base.isBlank()) {
-            throw new IllegalStateException("app.cloud-sync.url 未配置");
+            throw new IllegalStateException("云端地址未配置（设置 → 共享 → 云端连接）");
         }
         String url = base.endsWith("/") ? base.substring(0, base.length() - 1) + path : base + path;
         HttpRequest.Builder builder = HttpRequest.newBuilder()
@@ -143,12 +159,16 @@ public class CloudSyncClient {
         if (accessToken != null && System.currentTimeMillis() < tokenExpiresAt) {
             return accessToken;
         }
-        AppProperties.CloudSync conf = properties.getCloudSync();
+        String url = settings.url();
+        String username = settings.username();
+        if (url == null || url.isBlank() || username == null || username.isBlank()) {
+            throw new CloudSyncException("云端连接未配置（地址/账号为空）");
+        }
         String body = objectMapper.writeValueAsString(java.util.Map.of(
-                "username", conf.getUsername() == null ? "" : conf.getUsername(),
-                "password", conf.getPassword() == null ? "" : conf.getPassword()));
+                "username", username,
+                "password", settings.password() == null ? "" : settings.password()));
         HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(conf.getUrl() + "/api/auth/login"))
+                .uri(URI.create(url + "/api/auth/login"))
                 .timeout(Duration.ofSeconds(15))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body))

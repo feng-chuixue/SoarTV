@@ -3,10 +3,9 @@ package com.soartv.cloud.client;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.soartv.collab.CanvasCollabHub;
-import com.soartv.config.AppProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Service;
 
 import jakarta.annotation.PreDestroy;
@@ -53,7 +52,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * 由绑定接口维护；应用启动时扫描已绑画布自动拉起桥接。
  */
 @Service
-@ConditionalOnProperty(name = "app.cloud-sync.enabled", havingValue = "true")
+@Conditional(CloudSyncAvailable.class)
 public class CloudBridgeService {
 
     private static final Logger log = LoggerFactory.getLogger(CloudBridgeService.class);
@@ -62,7 +61,7 @@ public class CloudBridgeService {
     private static final long RETRY_MAX_MILLIS = 30000;
     private static final long PING_INTERVAL_MILLIS = 20000;
 
-    private final AppProperties properties;
+    private final CloudSyncSettings settings;
     private final CloudSyncClient client;
     private final CanvasCollabHub hub;
     private final ObjectMapper objectMapper;
@@ -72,9 +71,9 @@ public class CloudBridgeService {
     /** localCanvasId → 桥接连接。绑定时创建，解绑时关闭。 */
     private final Map<Long, Bridge> bridges = new ConcurrentHashMap<>();
 
-    public CloudBridgeService(AppProperties properties, CloudSyncClient client,
+    public CloudBridgeService(CloudSyncSettings settings, CloudSyncClient client,
                               CanvasCollabHub hub, ObjectMapper objectMapper) {
-        this.properties = properties;
+        this.settings = settings;
         this.client = client;
         this.hub = hub;
         this.objectMapper = objectMapper;
@@ -86,6 +85,16 @@ public class CloudBridgeService {
         String dataDir = System.getenv("SOARTV_DATA_DIR");
         this.machineIdFile = Path.of((dataDir == null || dataDir.isBlank()
                 ? System.getProperty("user.home") + "/.soartv" : dataDir), "machine-id");
+        // 云端地址/账号被改：断开所有桥接，等待绑定侧的下一次重连（桥接内部自带退避重试）
+        settings.addListener(() -> {
+            for (Long canvasId : bridges.keySet().toArray(new Long[0])) {
+                Bridge bridge = bridges.get(canvasId);
+                if (bridge != null) {
+                    bridge.stop();
+                }
+            }
+            bridges.clear();
+        });
     }
 
     /** 每台机器一个稳定 id：云端 clientId 用它区分来源，也用于部署侧排查。 */
@@ -207,9 +216,12 @@ public class CloudBridgeService {
                 }
                 try {
                     JsonNode ticket = client.collabTicket(cloudCanvasId);
-                    String base = properties.getCloudSync().getUrl()
+                    String base = settings.url() == null ? "" : settings.url()
                             .replaceFirst("^http", "ws")
                             .replaceAll("/+$", "");
+                    if (base.isBlank()) {
+                        throw new IllegalStateException("云端地址未配置");
+                    }
                     long since = cloudSeq.get();
                     String url = base + "/ws/canvas/" + cloudCanvasId
                             + "?ticket=" + ticket.path("ticket").asText()

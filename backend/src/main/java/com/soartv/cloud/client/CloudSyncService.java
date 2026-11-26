@@ -12,7 +12,7 @@ import com.soartv.project.mapper.CanvasMapper;
 import com.soartv.project.mapper.ProjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionPhase;
@@ -39,7 +39,7 @@ import java.util.concurrent.TimeUnit;
  * </ul>
  */
 @Service
-@ConditionalOnProperty(name = "app.cloud-sync.enabled", havingValue = "true")
+@Conditional(CloudSyncAvailable.class)
 public class CloudSyncService {
 
     private static final Logger log = LoggerFactory.getLogger(CloudSyncService.class);
@@ -100,6 +100,10 @@ public class CloudSyncService {
     }
 
     private void pushNow(long canvasId) {
+        // 云端连接没配好（设置页还没填地址/账号）：静默跳过，配好后会因新保存事件再次触发
+        if (!client.configured()) {
+            return;
+        }
         Canvas canvas = canvasMapper.selectById(canvasId);
         // 已删除 / 没绑云端 / 关闭了同步：都不推
         if (canvas == null || canvas.getDeleted() != null && canvas.getDeleted() == 1) {

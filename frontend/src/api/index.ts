@@ -13,6 +13,7 @@ import type {
   ChannelTestResult,
   ChannelView,
   CloudBinding,
+  CloudConfig,
   CloudRemoteProject,
   CollabTicket,
   DesktopInfo,
@@ -158,6 +159,9 @@ export const desktopApi = {
   changePassword: (payload: { oldPassword: string; newPassword: string }) =>
     http.post('/auth/password', payload),
   cloudBindings: () => unwrap<CloudBinding[]>(http.get('/cloud/bindings')),
+  cloudConfig: () => unwrap<CloudConfig>(http.get('/cloud/config')),
+  saveCloudConfig: (payload: { url: string; username: string; password: string }) =>
+    unwrap<CloudConfig>(http.post('/cloud/config', payload)),
   cloudRemoteProjects: () =>
     unwrap<{ records: CloudRemoteProject[] }>(http.get('/cloud/remote-projects')),
   cloudBind: (payload: { projectId: number; cloudProjectId?: number | null }) =>
