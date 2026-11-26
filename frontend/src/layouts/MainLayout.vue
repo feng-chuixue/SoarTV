@@ -179,8 +179,11 @@ async function applyUpdate() {
     if (r.applied) {
       updateDot.value = false
       ElMessage.success(`已更新到 ${r.version}，正在刷新…`)
-      // 新前端产物已由后端热切换生效，整页刷新即加载新版本
-      setTimeout(() => window.location.reload(), 800)
+      // 新前端产物已由后端热切换生效。带时间戳强制绕过 webview 缓存，
+      // 避免复用旧 index.html 引用已被清理的旧 hash 资源导致白屏。
+      setTimeout(() => {
+        window.location.replace(`${window.location.pathname}?_v=${Date.now()}${window.location.hash}`)
+      }, 800)
     } else {
       updateState.value = 'ready'
       ElMessage.warning('更新未生效，请重试')

@@ -1,5 +1,5 @@
 {
-  "version": "1.1.7",
-  "notes": "隐藏云端连接/云端协同卡片，协作提示改为应用自动连接云端",
+  "version": "1.1.8",
+  "notes": "修复热更新后白屏：入口页禁缓存，刷新加时间戳破坏缓存",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }

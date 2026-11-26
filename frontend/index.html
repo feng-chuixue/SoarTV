@@ -4,6 +4,11 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- 热更新会切换 UI 目录并更换带 hash 的资源文件名；入口页必须每次重新拉取，
+         否则 webview 复用旧 index.html 会引用已被清理的旧 hash 资源，导致白屏 -->
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+    <meta http-equiv="Pragma" content="no-cache" />
+    <meta http-equiv="Expires" content="0" />
     <title>SoarTV · AI 视频创作工作台</title>
   </head>
   <body>
