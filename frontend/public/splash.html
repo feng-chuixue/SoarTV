@@ -6,87 +6,130 @@
     <style>
       :root {
         color-scheme: dark;
-        --bg: #0f1218;
-        --panel: #171c25;
-        --text: #e8ecf4;
-        --muted: #8b96aa;
-        --accent: #7c9cff;
+        --bg: #0d0f14;
+        --text: #e9e6f8;
+        --muted: #9aa0b5;
+        --accent: #8b5cf6;
+        --accent-2: #a78bfa;
+        --lime: #d6ff3f;
       }
-      * {
-        box-sizing: border-box;
-      }
-      html,
-      body {
+      * { box-sizing: border-box; }
+      html, body {
         margin: 0;
         height: 100%;
-        background: radial-gradient(120% 100% at 20% 0%, #1b2333 0%, var(--bg) 60%);
+        background: var(--bg);
         color: var(--text);
         font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', sans-serif;
         -webkit-user-select: none;
         user-select: none;
+        overflow: hidden;
+      }
+      /* 品牌氛围：右上紫色光晕 + 左下冷色微光 */
+      .glow {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+      }
+      .glow::before,
+      .glow::after {
+        content: '';
+        position: absolute;
+        border-radius: 50%;
+        filter: blur(70px);
+        opacity: 0.5;
+      }
+      .glow::before {
+        width: 420px; height: 420px;
+        right: -140px; top: -160px;
+        background: radial-gradient(circle, rgba(139, 92, 246, 0.45), transparent 65%);
+        animation: breathe 5s ease-in-out infinite;
+      }
+      .glow::after {
+        width: 360px; height: 360px;
+        left: -150px; bottom: -180px;
+        background: radial-gradient(circle, rgba(96, 165, 250, 0.18), transparent 65%);
+        animation: breathe 7s ease-in-out 1.2s infinite;
+      }
+      @keyframes breathe {
+        0%, 100% { opacity: 0.42; transform: scale(1); }
+        50% { opacity: 0.6; transform: scale(1.08); }
       }
       body {
         display: flex;
         align-items: center;
         justify-content: center;
         padding: 28px;
+        position: relative;
       }
       .card {
         width: 100%;
         max-width: 380px;
         text-align: center;
       }
+      /* 品牌图标：与 .app 图标同款（紫渐变圆角方 + 白色山形 + 黄绿圆点） */
       .mark {
-        width: 64px;
-        height: 64px;
-        margin: 0 auto 18px;
+        width: 76px;
+        height: 76px;
+        margin: 0 auto 20px;
+        filter: drop-shadow(0 10px 26px rgba(139, 92, 246, 0.38));
+        animation: rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
       }
-      h1 {
-        font-size: 20px;
-        font-weight: 600;
-        letter-spacing: 0.04em;
-        margin: 0 0 6px;
+      @keyframes rise {
+        from { opacity: 0; transform: translateY(14px) scale(0.92); }
+        to { opacity: 1; transform: none; }
       }
-      p {
+      .wordmark {
+        font-size: 26px;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+        margin: 0 0 10px;
+        background: linear-gradient(100deg, #e9e6f8 30%, var(--accent-2) 75%, var(--lime) 105%);
+        -webkit-background-clip: text;
+        background-clip: text;
+        -webkit-text-fill-color: transparent;
+        animation: rise 0.7s 0.08s cubic-bezier(0.22, 1, 0.36, 1) both;
+      }
+      .status {
         margin: 0;
         font-size: 13px;
         line-height: 1.7;
         color: var(--muted);
+        animation: rise 0.7s 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
       }
       .bar {
         position: relative;
-        height: 3px;
-        margin: 22px auto 16px;
+        height: 4px;
+        margin: 26px auto 18px;
         width: 100%;
-        max-width: 240px;
+        max-width: 250px;
         border-radius: 999px;
-        background: #232a36;
+        background: rgba(139, 92, 246, 0.14);
         overflow: hidden;
+        animation: rise 0.7s 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
       }
       .bar i {
         position: absolute;
         inset: 0 auto 0 0;
-        width: 40%;
+        width: 36%;
         border-radius: 999px;
-        background: linear-gradient(90deg, transparent, var(--accent), transparent);
-        animation: slide 1.25s ease-in-out infinite;
+        background: linear-gradient(90deg, transparent, var(--accent) 45%, var(--accent-2) 70%, transparent);
+        box-shadow: 0 0 12px rgba(139, 92, 246, 0.55);
+        animation: slide 1.3s cubic-bezier(0.45, 0, 0.55, 1) infinite;
       }
       @keyframes slide {
-        0% {
-          transform: translateX(-100%);
-        }
-        100% {
-          transform: translateX(250%);
-        }
+        0% { transform: translateX(-110%); }
+        100% { transform: translateX(320%); }
       }
       .hint {
-        font-size: 12px;
-        color: #5d6679;
-        margin-top: 14px;
+        font-size: 11.5px;
+        color: #6a7086;
+        margin-top: 4px;
+        letter-spacing: 0.02em;
+        animation: rise 0.7s 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
       }
       .error {
         display: none;
-        margin-top: 16px;
+        margin-top: 18px;
         padding: 12px 14px;
         border-radius: 10px;
         background: rgba(235, 87, 87, 0.12);
@@ -100,33 +143,34 @@
         user-select: text;
       }
       body.failed .bar,
-      body.failed .hint {
-        display: none;
+      body.failed .hint { display: none; }
+      body.failed .error { display: block; }
+      body.failed .wordmark {
+        -webkit-text-fill-color: #ffb4b4;
+        background: none;
       }
-      body.failed .error {
-        display: block;
-      }
-      body.failed .title {
-        color: #ffb4b4;
-      }
+      body.failed .status { color: #c98a8a; }
     </style>
   </head>
   <body>
+    <div class="glow"></div>
     <div class="card">
-      <svg class="mark" viewBox="0 0 64 64" aria-hidden="true">
+      <svg class="mark" viewBox="0 0 1024 1024" aria-hidden="true">
         <defs>
-          <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stop-color="#78a7ff" />
-            <stop offset="1" stop-color="#c07bff" />
+          <linearGradient id="bg" x1="0" y1="0" x2="0.6" y2="1">
+            <stop offset="0" stop-color="#9d6bff" />
+            <stop offset="1" stop-color="#5b3bb8" />
           </linearGradient>
         </defs>
-        <rect x="1" y="1" width="62" height="62" rx="16" fill="#121826" stroke="#28303f" />
-        <path d="M25 19 L48 32 L25 45 Z" fill="url(#g)" />
+        <rect x="72" y="72" width="880" height="880" rx="200" fill="url(#bg)" />
+        <path d="M 316 706 L 512 338 L 708 706" fill="none" stroke="#ffffff" stroke-width="52" stroke-linecap="round" stroke-linejoin="round" />
+        <circle cx="418" cy="706" r="34" fill="#d6ff3f" />
       </svg>
-      <h1 class="title" id="title">正在启动本地服务</h1>
-      <p id="desc">数据库与素材都在本机，第一次启动会建库，稍等几秒。</p>
+      <h1 class="wordmark">SoarTV</h1>
+      <p class="status" id="title">正在启动本地服务…</p>
+      <p id="desc" style="display:none"></p>
       <div class="bar"><i></i></div>
-      <p class="hint" id="hint">首次启动约 5–10 秒（数据库初始化）</p>
+      <p class="hint" id="hint">首次启动约 5–10 秒 · 数据库与素材都在本机</p>
       <div class="error" id="error"></div>
     </div>
 
@@ -135,7 +179,10 @@
       window.bootError = function (message) {
         document.body.classList.add('failed')
         document.getElementById('title').textContent = '本地服务没能启动'
-        document.getElementById('desc').textContent = '数据没有丢，可以先关掉应用再试一次。'
+        var desc = document.getElementById('desc')
+        desc.style.display = 'block'
+        desc.style.marginTop = '8px'
+        desc.textContent = '数据没有丢，可以先关掉应用再试一次。'
         document.getElementById('error').textContent = String(message || '未知错误')
       }
       setTimeout(function () {
