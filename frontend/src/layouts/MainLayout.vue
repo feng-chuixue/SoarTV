@@ -36,7 +36,7 @@
             </button>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item command="update">
+                <el-dropdown-item v-if="isDesktop" command="update">
                   <el-icon style="margin-right: 6px"><Download /></el-icon>
                   检查更新
                 </el-dropdown-item>
@@ -130,14 +130,23 @@ const updateDot = ref(false)
 const updateDialog = ref(false)
 const updateState = ref<'checking' | 'ready' | 'downloading' | 'latest'>('checking')
 const updateInfo = ref<UpdateCheck | null>(null)
+/** 只有桌面端（Tauri 壳）才提供 /api/desktop/* 接口，网页访问时隐藏更新入口 */
+const isDesktop = ref(false)
 
 onMounted(async () => {
+  try {
+    const info = await desktopApi.info()
+    isDesktop.value = !!info.desktop
+  } catch {
+    isDesktop.value = false
+  }
   // 静默检查：有新版本就在菜单按钮上挂个红点，不打扰用户
+  if (!isDesktop.value) return
   try {
     const r = await desktopApi.updateCheck()
     if (r.updatable) updateDot.value = true
   } catch {
-    // 没网/非桌面端/清单未发布：静默忽略
+    // 没网/清单未发布：静默忽略
   }
 })
 
