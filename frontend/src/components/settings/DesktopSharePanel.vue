@@ -266,7 +266,9 @@ const busyRelay = ref(false)
 /* ---- 云端连接（机器级配置，设置页运行时可填） ---- */
 const cloudConfigured = ref(false)
 const cloudConnected = ref(false)
-const cloudUrl = ref('')
+// 云端服务已固定部署，默认预填地址，用户只需填账号密码
+const DEFAULT_CLOUD_URL = 'https://soarapi.nmhmt.com'
+const cloudUrl = ref(DEFAULT_CLOUD_URL)
 const cloudUsername = ref('')
 const cloudPassword = ref('')
 const savingCloud = ref(false)
@@ -276,7 +278,7 @@ async function loadCloudConfig() {
     const cfg: CloudConfig = await desktopApi.cloudConfig()
     cloudConfigured.value = cfg.configured
     cloudConnected.value = cfg.configured
-    cloudUrl.value = cfg.url
+    cloudUrl.value = cfg.url || DEFAULT_CLOUD_URL
     cloudUsername.value = cfg.username
   } catch {
     // 接口不存在（服务端部署形态）：面板退回「靠启动配置」的旧行为
