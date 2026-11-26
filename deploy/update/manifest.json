@@ -1,5 +1,5 @@
 {
-  "version": "1.1.5",
-  "notes": "协作按钮新增协作机制说明提示",
+  "version": "1.1.6",
+  "notes": "协作提示区分局域网/云端两种方式，设置页隐藏公网中继卡片",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }

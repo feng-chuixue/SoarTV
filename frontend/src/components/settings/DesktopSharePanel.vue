@@ -49,7 +49,8 @@
       </p>
     </section>
 
-    <section class="surface card">
+    <!-- 公网中继入口暂不展示：异地协同统一走下方云端连接 -->
+    <section v-if="false" class="surface card">
       <header class="card-head">
         <div>
           <h3>公网中继</h3>

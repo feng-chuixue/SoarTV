@@ -684,7 +684,7 @@ const assetsVisible = ref(false)
 const membersOpen = ref(false)
 
 /** 协作说明提示：首次点击弹出，之后直接打开面板 */
-const COLLAB_TIP_KEY = 'soartv.collab.tip.seen'
+const COLLAB_TIP_KEY = 'soartv.collab.tip.v2.seen'
 function openMembers() {
   let seen = false
   try {
@@ -697,9 +697,10 @@ function openMembers() {
     return
   }
   ElMessageBox.confirm(
-    '协作让多人实时编辑同一张画布，改动通过云端同步。<br><br>' +
-      '跨设备协作需先在「设置 → 共享 → 云端连接」登录云端（账号只需配置一次，以后自动登录）。' +
-      '然后在下方把同事的用户名添加为成员并设好权限，对方登录后即可一起编辑。',
+    '协作让多人实时编辑同一张画布，有两种方式：<br><br>' +
+      '<b>局域网协同</b>：同一 Wi-Fi / 网线下，在「设置 → 共享」开启局域网共享，同事用给你的地址打开即可一起改。<br>' +
+      '<b>云端协同</b>：不在同一网络时，在「设置 → 共享 → 云端连接」登录云端（只需配置一次，以后自动登录），跨地点也能实时同步。<br><br>' +
+      '无论哪种，都要在下方把同事的用户名添加为成员并设好权限，对方登录后即可一起编辑。',
     '协作说明',
     {
       dangerouslyUseHTMLString: true,
