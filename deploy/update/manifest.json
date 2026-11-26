@@ -1,5 +1,5 @@
 {
-  "version": "1.1.0",
-  "notes": "新增：桌面端热更新（检查更新/一键升级）；画布对齐参照线与吸附；多选胶囊工具栏与批量关联；导出确认弹窗",
+  "version": "1.1.1",
+  "notes": "全新启动页视觉（品牌图标+光晕氛围）；修复普通用户检查更新的权限问题",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
