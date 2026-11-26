@@ -73,7 +73,15 @@ if [ -d "$app" ] && command -v hdiutil >/dev/null; then
   echo "==> 生成 dmg"
   mkdir -p "$dmg_dir"
   rm -f "$dmg"
-  hdiutil create -volname "SoarTV" -srcfolder "$app" -ov -format UDZO "$dmg" >/dev/null
+  # 标准拖拽安装布局：app 旁边放一个 Applications 快捷方式，
+  # 用户打开 dmg 就知道把 app 拖进去安装（否则找不到装哪）
+  stage="$dmg_dir/.stage-SoarTV"
+  rm -rf "$stage"
+  mkdir -p "$stage"
+  cp -R "$app" "$stage/"
+  ln -s /Applications "$stage/Applications"
+  hdiutil create -volname "SoarTV" -srcfolder "$stage" -ov -format UDZO "$dmg" >/dev/null
+  rm -rf "$stage"
 fi
 
 echo
