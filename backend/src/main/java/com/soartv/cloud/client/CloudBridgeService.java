@@ -1,0 +1,434 @@
+package com.soartv.cloud.client;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.soartv.collab.CanvasCollabHub;
+import com.soartv.config.AppProperties;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.stereotype.Service;
+
+import jakarta.annotation.PreDestroy;
+import java.net.URI;
+import java.net.http.WebSocket;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * 桌面 ↔ 云实时协同桥接器。
+ *
+ * <p>让两台互不相通的桌面机，通过云端房间共享同一张画布的实时编辑。设计要点：
+ *
+ * <ul>
+ *   <li><b>双身份</b>：对本机 Hub 是旁听者（{@link CanvasCollabHub.RoomListener}，只收本机成员
+ *       产生的事件）；对云端房间是一个普通 WS 客户端（票据登录，clientId = bridge-机器号）。</li>
+ *   <li><b>op 流向</b>：本机成员编辑 → Hub 广播 → 监听器 → 转发云端 → 云端定 seq →
+ *       广播到所有桥接器/云端浏览器 → 对端桥接器 {@code ingestRemoteOp} 注入本地房间（重拿本地 seq）。
+ *       云端 Hub 广播时排除发送者，加上 ingest 不触发监听器，两边都不会形成回环。</li>
+ *   <li><b>不做权威</b>：桥接器不理解 op 内容，也不落库——画布真相仍在各自本地库，
+ *       由快照同步器兜底收敛。两台机器同时改同一字段，后到云端者胜（字段级 last-write-wins），
+ *       和局域网同屏的语义一致。</li>
+ *   <li><b>presence 直通</b>：光标/选区转发到云端并注入本地， clientId 加 "cloud:" 前缀
+ *       避免和本机标签页冲突；本机的 join/leave 不转发（桥接器本身就代表这台机器在线）。</li>
+ *   <li><b>自愈</b>：断线 2s→30s 退避重连，重连带 since=云端 seq 补发；ping 心跳防被
+ *       云端 75 秒空闲清扫踢掉。</li>
+ * </ul>
+ *
+ * <p>画布绑定关系存本地库（canvas.cloud_canvas_id / project.cloud_project_id），
+ * 由绑定接口维护；应用启动时扫描已绑画布自动拉起桥接。
+ */
+@Service
+@ConditionalOnProperty(name = "app.cloud-sync.enabled", havingValue = "true")
+public class CloudBridgeService {
+
+    private static final Logger log = LoggerFactory.getLogger(CloudBridgeService.class);
+
+    private static final long RETRY_BASE_MILLIS = 2000;
+    private static final long RETRY_MAX_MILLIS = 30000;
+    private static final long PING_INTERVAL_MILLIS = 20000;
+
+    private final AppProperties properties;
+    private final CloudSyncClient client;
+    private final CanvasCollabHub hub;
+    private final ObjectMapper objectMapper;
+    private final ScheduledExecutorService executor;
+    private final Path machineIdFile;
+
+    /** localCanvasId → 桥接连接。绑定时创建，解绑时关闭。 */
+    private final Map<Long, Bridge> bridges = new ConcurrentHashMap<>();
+
+    public CloudBridgeService(AppProperties properties, CloudSyncClient client,
+                              CanvasCollabHub hub, ObjectMapper objectMapper) {
+        this.properties = properties;
+        this.client = client;
+        this.hub = hub;
+        this.objectMapper = objectMapper;
+        this.executor = Executors.newScheduledThreadPool(1, r -> {
+            Thread thread = new Thread(r, "cloud-bridge");
+            thread.setDaemon(true);
+            return thread;
+        });
+        String dataDir = System.getenv("SOARTV_DATA_DIR");
+        this.machineIdFile = Path.of((dataDir == null || dataDir.isBlank()
+                ? System.getProperty("user.home") + "/.soartv" : dataDir), "machine-id");
+    }
+
+    /** 每台机器一个稳定 id：云端 clientId 用它区分来源，也用于部署侧排查。 */
+    public String machineId() {
+        try {
+            if (Files.exists(machineIdFile)) {
+                String id = Files.readString(machineIdFile, StandardCharsets.UTF_8).trim();
+                if (!id.isBlank()) {
+                    return id;
+                }
+            }
+            String id = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+            Files.createDirectories(machineIdFile.getParent());
+            Files.writeString(machineIdFile, id, StandardCharsets.UTF_8);
+            return id;
+        } catch (Exception e) {
+            return "unknown" + Integer.toHexString(hashCode());
+        }
+    }
+
+    /** 绑定关系生效后调用：为一张画布拉起桥接（已在桥接中则忽略）。 */
+    public void startBridge(long localCanvasId, long cloudCanvasId) {
+        bridges.computeIfAbsent(localCanvasId, id -> new Bridge(id, cloudCanvasId)).start();
+    }
+
+    public void stopBridge(long localCanvasId) {
+        Bridge bridge = bridges.remove(localCanvasId);
+        if (bridge != null) {
+            bridge.stop();
+        }
+    }
+
+    public boolean isBridging(long localCanvasId) {
+        Bridge bridge = bridges.get(localCanvasId);
+        return bridge != null && bridge.connected.get();
+    }
+
+    /** 本机是否有任意画布桥接在线——素材上云的触发条件之一（协作者要从云存储拉素材）。 */
+    public boolean isAnyBridging() {
+        for (Bridge bridge : bridges.values()) {
+            if (bridge.connected.get()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 应用启动 / 绑定后扫描：把所有已绑画布拉起来。 */
+    public void startAll(java.util.List<long[]> pairs) {
+        for (long[] pair : pairs) {
+            startBridge(pair[0], pair[1]);
+        }
+    }
+
+    @PreDestroy
+    public void shutdown() {
+        for (Bridge bridge : bridges.values()) {
+            bridge.stop();
+        }
+        bridges.clear();
+        executor.shutdownNow();
+    }
+
+    /* ---------------- 单张画布的桥接连接 ---------------- */
+
+    private final class Bridge implements CanvasCollabHub.RoomListener {
+
+        private final long localCanvasId;
+        private final long cloudCanvasId;
+        private final String clientId;
+
+        private final AtomicBoolean running = new AtomicBoolean(false);
+        private final AtomicBoolean connected = new AtomicBoolean(false);
+        private final AtomicReference<WebSocket> ws = new AtomicReference<>();
+        /** 云端房间 seq：重连时带 since 补发错过的 op。 */
+        private final AtomicLong cloudSeq = new AtomicLong(-1);
+        private volatile ScheduledFuture<?> pingTask;
+        private volatile ScheduledFuture<?> retryTask;
+        private volatile String lastError = "";
+        private int failures = 0;
+
+        private Bridge(long localCanvasId, long cloudCanvasId) {
+            this.localCanvasId = localCanvasId;
+            this.cloudCanvasId = cloudCanvasId;
+            this.clientId = "bridge-" + machineId();
+        }
+
+        synchronized void start() {
+            if (!running.compareAndSet(false, true)) {
+                return;
+            }
+            failures = 0;
+            hub.addListener(localCanvasId, this);
+            connect();
+        }
+
+        synchronized void stop() {
+            if (!running.compareAndSet(true, false)) {
+                return;
+            }
+            hub.removeListener(localCanvasId, this);
+            cancel(pingTask);
+            cancel(retryTask);
+            WebSocket socket = ws.getAndSet(null);
+            if (socket != null) {
+                try {
+                    socket.sendClose(WebSocket.NORMAL_CLOSURE, "unbind");
+                } catch (Exception ignored) {
+                    // 已经断了
+                }
+            }
+            connected.set(false);
+        }
+
+        private void connect() {
+            executor.execute(() -> {
+                if (!running.get()) {
+                    return;
+                }
+                try {
+                    JsonNode ticket = client.collabTicket(cloudCanvasId);
+                    String base = properties.getCloudSync().getUrl()
+                            .replaceFirst("^http", "ws")
+                            .replaceAll("/+$", "");
+                    long since = cloudSeq.get();
+                    String url = base + "/ws/canvas/" + cloudCanvasId
+                            + "?ticket=" + ticket.path("ticket").asText()
+                            + "&client=" + clientId
+                            + (since > 0 ? "&since=" + since : "");
+                    WebSocket.Listener listener = new WebSocket.Listener() {
+                        private final StringBuilder buffer = new StringBuilder();
+
+                        @Override
+                        public CompletionStage<?> onText(WebSocket socket, CharSequence data, boolean last) {
+                            buffer.append(data);
+                            if (last) {
+                                String message = buffer.toString();
+                                buffer.setLength(0);
+                                try {
+                                    handleCloudMessage(message);
+                                } catch (Exception ex) {
+                                    log.warn("桥接消息处理失败 canvas={} cloudCanvas={}: {}",
+                                            localCanvasId, cloudCanvasId, ex.getMessage());
+                                }
+                            }
+                            socket.request(1);
+                            return null;
+                        }
+
+                        @Override
+                        public CompletionStage<?> onClose(WebSocket socket, int statusCode, String reason) {
+                            scheduleReconnect("云端关闭连接 " + statusCode + " " + reason);
+                            return null;
+                        }
+
+                        @Override
+                        public void onError(WebSocket socket, Throwable error) {
+                            scheduleReconnect("云端连接错误 " + error.getMessage());
+                        }
+                    };
+                    WebSocket socket = java.net.http.HttpClient.newHttpClient()
+                            .newWebSocketBuilder()
+                            .connectTimeout(java.time.Duration.ofSeconds(10))
+                            .buildAsync(URI.create(url), listener)
+                            .get(15, TimeUnit.SECONDS);
+                    ws.set(socket);
+                    connected.set(true);
+                    failures = 0;
+                    lastError = "";
+                    startPing();
+                    log.info("云桥接已连接 canvas={} cloudCanvas={} client={}", localCanvasId, cloudCanvasId, clientId);
+                } catch (Exception ex) {
+                    scheduleReconnect(ex.getMessage());
+                }
+            });
+        }
+
+        private synchronized void scheduleReconnect(String reason) {
+            if (!running.get()) {
+                return;
+            }
+            if (connected.getAndSet(false)) {
+                log.warn("云桥接断开 canvas={} cloudCanvas={}: {}", localCanvasId, cloudCanvasId, reason);
+            }
+            lastError = reason;
+            cancel(pingTask);
+            WebSocket current = ws.getAndSet(null);
+            if (current != null) {
+                try {
+                    current.abort();
+                } catch (Exception ignored) {
+                    // 已经断了
+                }
+            }
+            failures++;
+            long delay = Math.min(RETRY_BASE_MILLIS * (1L << Math.min(failures, 5)), RETRY_MAX_MILLIS);
+            cancel(retryTask);
+            retryTask = executor.schedule(this::connect, delay, TimeUnit.MILLISECONDS);
+        }
+
+        private synchronized void startPing() {
+            cancel(pingTask);
+            pingTask = executor.scheduleAtFixedRate(() -> {
+                WebSocket socket = ws.get();
+                if (socket != null && connected.get()) {
+                    try {
+                        socket.sendText("{\"t\":\"ping\"}", true);
+                    } catch (Exception ex) {
+                        scheduleReconnect("ping 失败 " + ex.getMessage());
+                    }
+                }
+            }, PING_INTERVAL_MILLIS, PING_INTERVAL_MILLIS, TimeUnit.MILLISECONDS);
+        }
+
+        private void cancel(ScheduledFuture<?> task) {
+            if (task != null) {
+                task.cancel(false);
+            }
+        }
+
+        /* ---- 云端 → 本机 ---- */
+
+        private void handleCloudMessage(String message) throws Exception {
+            JsonNode node = objectMapper.readTree(message);
+            String type = node.path("t").asText("");
+            switch (type) {
+                case "welcome" -> cloudSeq.set(node.path("seq").asLong(cloudSeq.get()));
+                case "op" -> {
+                    cloudSeq.set(node.path("seq").asLong(cloudSeq.get()));
+                    String from = node.path("from").asText("");
+                    if (from.equals(clientId)) {
+                        // 理论上云端会排除发送者；防万一自家回环
+                        return;
+                    }
+                    JsonNode op = node.get("op");
+                    if (op == null || !op.isObject()) {
+                        return;
+                    }
+                    hub.ingestRemoteOp(localCanvasId, op, "cloud:" + from, userBrief(node));
+                }
+                case "join" -> hub.ingestBroadcast(localCanvasId, prefixedUserEvent(node, "join"));
+                case "leave" -> hub.ingestBroadcast(localCanvasId, prefixedUserEvent(node, "leave"));
+                case "presence" -> {
+                    JsonNode user = node.path("user").isObject()
+                            ? node.path("user")
+                            : objectMapper.createObjectNode();
+                    Map<String, Object> out = new LinkedHashMap<>();
+                    out.put("t", "presence");
+                    out.put("clientId", "cloud:" + node.path("clientId").asText(""));
+                    out.put("userId", user.path("userId").asLong(0));
+                    out.put("cursor", node.get("cursor"));
+                    out.put("selection", node.path("selection").isArray()
+                            ? objectMapper.convertValue(node.path("selection"), java.util.List.class)
+                            : java.util.List.of());
+                    hub.ingestBroadcast(localCanvasId, out);
+                }
+                case "saved", "node", "pong", "error", "evicted" -> {
+                    // saved/node 是云端自己的版本与任务状态，和本地 seq/version 无关，不注入
+                    if ("evicted".equals(type)) {
+                        log.warn("云桥接被踢 canvas={} cloudCanvas={}: {}",
+                                localCanvasId, cloudCanvasId, node.path("message").asText(""));
+                        lastError = "被云端踢出：" + node.path("message").asText("");
+                    }
+                }
+                default -> {
+                    // 未知消息忽略
+                }
+            }
+        }
+
+        private Map<String, Object> userBrief(JsonNode envelope) {
+            JsonNode user = envelope.path("user");
+            Map<String, Object> brief = new LinkedHashMap<>();
+            if (user.isObject()) {
+                brief.put("clientId", "cloud:" + user.path("clientId").asText(""));
+                brief.put("userId", user.path("userId").asLong(0));
+                brief.put("username", user.path("username").asText(""));
+                brief.put("nickname", user.path("nickname").asText(""));
+                brief.put("color", user.path("color").asText(""));
+                brief.put("role", user.path("role").asText(""));
+            } else {
+                brief.put("clientId", "cloud:unknown");
+                brief.put("userId", 0L);
+                brief.put("nickname", "云端用户");
+                brief.put("color", "#7c9cff");
+            }
+            return brief;
+        }
+
+        private Map<String, Object> prefixedUserEvent(JsonNode node, String type) {
+            JsonNode user = node.path("user");
+            Map<String, Object> brief = userBrief(node);
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("t", type);
+            out.put("clientId", "cloud:" + node.path("clientId").asText(
+                    user.isObject() ? user.path("clientId").asText("") : ""));
+            out.put("user", brief);
+            return out;
+        }
+
+        /* ---- 本机 → 云端 ---- */
+
+        @Override
+        public void onLocalEvent(long canvasId, String json) {
+            WebSocket socket = ws.get();
+            if (socket == null || !connected.get()) {
+                // 桥没通：本机 op 继续在本地生效（Hub 已广播），云端等快照收敛
+                return;
+            }
+            try {
+                JsonNode event = objectMapper.readTree(json);
+                String type = event.path("t").asText("");
+                if ("op".equals(type)) {
+                    Map<String, Object> out = new HashMap<>();
+                    out.put("t", "op");
+                    out.put("op", event.get("op"));
+                    socket.sendText(objectMapper.writeValueAsString(out), true);
+                } else if ("presence".equals(type)) {
+                    Map<String, Object> out = new HashMap<>();
+                    out.put("t", "presence");
+                    out.put("cursor", event.get("cursor"));
+                    out.put("selection", event.path("selection").isArray()
+                            ? objectMapper.convertValue(event.path("selection"), java.util.List.class)
+                            : java.util.List.of());
+                    socket.sendText(objectMapper.writeValueAsString(out), true);
+                }
+                // join / leave 不转发：云端视角里这台机器的在线状态由桥接连接本身表示
+            } catch (Exception ex) {
+                log.warn("桥接转发失败 canvas={}: {}", canvasId, ex.getMessage());
+            }
+        }
+    }
+
+    /* ---- 状态查询（绑定接口用） ---- */
+
+    public record BridgeStatus(boolean bridging, String clientId, String lastError) {
+    }
+
+    public BridgeStatus statusOf(long localCanvasId) {
+        Bridge bridge = bridges.get(localCanvasId);
+        if (bridge == null) {
+            return new BridgeStatus(false, "", "");
+        }
+        return new BridgeStatus(bridge.connected.get(), bridge.clientId, bridge.lastError);
+    }
+}

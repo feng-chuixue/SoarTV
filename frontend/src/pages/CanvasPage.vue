@@ -1,0 +1,5614 @@
+<template>
+  <div
+    class="canvas-root"
+    :data-theme="appearance.theme"
+    @contextmenu.prevent
+    @dragover.prevent="dragging = true"
+    @dragleave.self="dragging = false"
+    @drop.prevent="onDrop"
+  >
+    <div ref="stageRef" class="stage" @pointermove="onStagePointerMove" @pointerleave="onStageLeave">
+      <VueFlow
+        v-model:nodes="nodes"
+        v-model:edges="edges"
+        :node-types="nodeTypes"
+        :default-viewport="initialViewport"
+        :min-zoom="0.12"
+        :max-zoom="2.6"
+        :snap-to-grid="appearance.snapToGrid"
+        :snap-grid="[16, 16]"
+        :pan-on-drag="toolMode === 'move'"
+        :selection-key-code="toolMode === 'box-select' ? true : null"
+        :selection-mode="SelectionMode.Partial"
+        :pan-on-scroll="!zoomWithWheel"
+        :zoom-on-scroll="zoomWithWheel"
+        :zoom-on-pinch="toolMode === 'box-select'"
+        :delete-key-code="null"
+        :multi-selection-key-code="['Meta', 'Control', 'Shift']"
+        :select-nodes-on-drag="false"
+        :nodes-draggable="canEdit"
+        :nodes-connectable="canEdit"
+        :connection-line-style="{ stroke: 'var(--cv-accent)', strokeWidth: 1.5 }"
+        :connection-line-type="ConnectionLineType.Bezier"
+        :connection-mode="ConnectionMode.Loose"
+        :edges-updatable="false"
+        @connect="onConnect"
+        @connect-start="onConnectStart"
+        @connect-end="onConnectEnd"
+        @node-click="onNodeClick"
+        @pane-click="onPaneClick"
+        @node-drag-start="onNodeDragStart"
+        @node-drag="onNodeDrag"
+        @node-drag-stop="onNodeDragStop"
+        @node-context-menu="onNodeContextMenu"
+        @pane-context-menu="onPaneContextMenu"
+        @viewport-change="onViewportChange"
+      >
+        <Background
+          v-if="appearance.background !== 'blank'"
+          :variant="appearance.background === 'dots' ? 'dots' : 'lines'"
+          :gap="appearance.background === 'dots' ? 22 : 18"
+          :size="1.2"
+          :pattern-color="appearance.theme === 'dark' ? 'rgba(255,255,255,0.085)' : 'rgba(17,24,39,0.085)'"
+        />
+        <MiniMap
+          v-if="minimapVisible"
+          pannable
+          zoomable
+          :node-color="miniMapColor"
+          :mask-color="appearance.theme === 'dark' ? 'rgba(10,11,14,0.62)' : 'rgba(240,240,238,0.7)'"
+          class="cv-minimap"
+        />
+      </VueFlow>
+
+      <!-- 拖动对齐参照线：与其他节点的边/中心对齐时吸附并显示 -->
+      <div v-if="guides.x !== null" class="snap-guide v" :style="{ left: `${vp.x + guides.x * vp.zoom}px` }" />
+      <div v-if="guides.y !== null" class="snap-guide h" :style="{ top: `${vp.y + guides.y * vp.zoom}px` }" />
+
+      <!-- 多选胶囊工具栏：浮在选区上方 -->
+      <div
+        v-if="selectionCapsule"
+        class="selection-capsule"
+        :style="{
+          left: `${selectionCapsule.left + selectionCapsule.width / 2}px`,
+          top: `${Math.max(8, selectionCapsule.top - 46)}px`
+        }"
+        @pointerdown.stop
+      >
+        <div class="cap-group">
+          <button type="button" class="cap-btn strong" @click.stop="groupSelection">
+            <el-icon :size="13"><Collection /></el-icon> 打组
+          </button>
+          <button type="button" class="cap-caret" title="组操作" @click.stop="groupMenuOpen = !groupMenuOpen">
+            <el-icon :size="10"><ArrowDown /></el-icon>
+          </button>
+          <div v-if="groupMenuOpen" class="cap-menu">
+            <button type="button" :disabled="!hasGroupedSelection" @click.stop="ungroupSelection">
+              解散打组
+            </button>
+          </div>
+        </div>
+        <span class="cap-divider" />
+        <button type="button" class="cap-btn" @click.stop="duplicateSelection">
+          <el-icon :size="13"><CopyDocument /></el-icon> 创建副本
+        </button>
+        <button type="button" class="cap-btn" @click.stop="downloadSelection">
+          <el-icon :size="13"><Download /></el-icon> 下载
+        </button>
+        <button type="button" class="cap-btn" @click.stop="saveSelectionToAssets">
+          <el-icon :size="13"><FolderAdd /></el-icon> 保存到资产
+        </button>
+      </div>
+      <!-- 选框右侧批量关联 -->
+      <button
+        v-if="selectionCapsule"
+        type="button"
+        class="selection-plus"
+        :class="{ on: batchConnectActive }"
+        :style="{
+          left: `${selectionCapsule.left + selectionCapsule.width + 16}px`,
+          top: `${selectionCapsule.top + selectionCapsule.height / 2}px`
+        }"
+        :title="batchConnectActive ? '批量关联中：点目标节点完成连线' : '批量关联：把选中的节点都连到另一个节点'"
+        @pointerdown.stop
+        @click.stop="startBatchConnect"
+      >
+        <el-icon :size="16"><Plus /></el-icon>
+      </button>
+
+      <CanvasPresence
+        v-if="peers.length"
+        :peers="peers"
+        :viewport="vp"
+        :pane="{ left: 0, top: 0 }"
+        :node-boxes="nodeBoxes"
+      />
+
+      <div v-if="!loading && nodes.length === 0" class="empty-hint">
+        <p class="empty-title">空白画布</p>
+        <p class="empty-desc">双击空白处，或点底部「添加节点」开始</p>
+        <div class="empty-actions">
+          <button type="button" @click="addNode('IMAGE')">+ 生成图片</button>
+          <button type="button" @click="addNode('VIDEO')">+ 生成视频</button>
+          <button type="button" @click="addNode('SCRIPT')">+ 分镜脚本</button>
+        </div>
+      </div>
+
+      <div v-if="dragging" class="drop-mask">
+        <p>松手导入素材</p>
+        <span>图片、视频、音频都会落到画布上并存入素材库</span>
+      </div>
+
+      <div v-if="searchOpen" class="node-search">
+        <div class="search-row">
+          <el-icon :size="13"><Search /></el-icon>
+          <input
+            ref="searchInput"
+            v-model="searchQuery"
+            placeholder="搜索画布里的节点"
+            @keydown.esc="searchOpen = false"
+            @keydown.enter="focusFirstMatch"
+          />
+          <button type="button" @click="searchOpen = false"><el-icon :size="12"><Close /></el-icon></button>
+        </div>
+        <button
+          v-for="item in searchResults"
+          :key="item.id"
+          type="button"
+          class="search-item"
+          @click="focusNode(item.id)"
+        >
+          <span class="dot" :style="{ background: colorOf(item.data.type) }" />
+          <span class="name">{{ item.data.title || specOf(item.data.type).label }}</span>
+          <em>{{ specOf(item.data.type).label }}</em>
+        </button>
+        <p v-if="searchResults.length === 0" class="search-empty">没有匹配的节点</p>
+      </div>
+
+      <header class="topbar">
+        <div class="tb-left">
+          <button type="button" class="tb-icon" title="返回项目库" @click="leaveCanvas">
+            <el-icon :size="15"><ArrowLeft /></el-icon>
+          </button>
+          <div class="crumb">
+            <input
+              v-if="editingProject"
+              ref="projectNameInput"
+              v-model="projectNameDraft"
+              class="crumb-input"
+              maxlength="200"
+              @keydown.enter="saveProjectName"
+              @keydown.esc="editingProject = false"
+              @keydown.stop
+              @blur="saveProjectName"
+            />
+            <strong v-else class="crumb-name" title="点击重命名项目" @click="startEditProject">
+              {{ projectName || '项目' }}
+            </strong>
+            <span class="slash">/</span>
+            <div ref="canvasMenuRef" class="canvas-switch">
+              <button
+                type="button"
+                class="tb-canvas"
+                :class="{ open: canvasMenuOpen }"
+                title="切换 / 管理画布"
+                @click="toggleCanvasMenu"
+              >
+                {{ canvasName || '画布' }}
+                <el-icon :size="11"><ArrowDown /></el-icon>
+              </button>
+
+              <!-- 画布菜单：新建 + 列表，选中打勾，右侧「…」展开画布管理 -->
+              <div v-if="canvasMenuOpen" class="canvas-menu" @pointerdown.stop @wheel.stop>
+                <div class="cm-head">
+                  <span>画布</span>
+                  <button type="button" class="cm-add" title="新建画布" :disabled="canvasBusy" @click="createCanvasFromMenu">
+                    <el-icon :size="18"><Plus /></el-icon>
+                  </button>
+                </div>
+                <div class="cm-list nowheel" @scroll.passive="canvasActionId = null">
+                  <div
+                    v-for="(item, index) in canvases"
+                    :key="item.id"
+                    class="cm-row"
+                    :class="{ current: item.id === canvasId, renaming: renamingCanvasId === item.id }"
+                  >
+                    <input
+                      v-if="renamingCanvasId === item.id"
+                      v-model="canvasNameDraft"
+                      class="cm-rename"
+                      maxlength="60"
+                      @keydown.enter.prevent="commitCanvasRename"
+                      @keydown.esc.prevent="cancelCanvasRename"
+                      @blur="commitCanvasRename"
+                    />
+                    <button v-else type="button" class="cm-name" @click="switchCanvasTo(item.id)">
+                      {{ item.name || `画布 ${index + 1}` }}
+                    </button>
+                    <span class="cm-end">
+                      <el-icon v-if="item.id === canvasId" class="cm-check" :size="16"><Check /></el-icon>
+                      <button type="button" class="cm-more" title="画布操作" @click.stop="toggleCanvasActions(item.id, $event)">
+                        <el-icon :size="16"><MoreFilled /></el-icon>
+                      </button>
+                    </span>
+                  </div>
+                  <p v-if="canvases.length === 0" class="cm-empty">还没有画布，点右上角 + 新建</p>
+                </div>
+
+                <!-- 每张画布的管理菜单：挂在面板层，避免被列表滚动裁掉 -->
+                <div v-if="canvasActionId !== null" class="cm-actions" :style="canvasActionStyle" @pointerdown.stop>
+                  <button type="button" @click="openCanvasInNewWindow(canvasActionId)">在新窗口打开</button>
+                  <button type="button" @click="startRenameCanvas(canvasActionId)">重命名画布</button>
+                  <button type="button" :disabled="canvasBusy" @click="duplicateCanvas(canvasActionId)">复制画布</button>
+                  <button type="button" :disabled="exporting" @click="exportCanvasById(canvasActionId)">导出画布（含素材）</button>
+                  <button type="button" class="danger" @click="removeCanvas(canvasActionId)">删除画布</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="saveConflict" class="tb-conflict">
+          <el-icon :size="13"><WarningFilled /></el-icon>
+          <span>画布已被其他成员修改</span>
+          <button type="button" @click="reloadFromServer">载入最新</button>
+          <button type="button" class="danger" @click="overwriteFromLocal">覆盖保存</button>
+        </div>
+
+        <div class="tb-right">
+          <div v-if="collabStatus !== 'offline' || peers.length" class="collab-strip" :title="collabTitle">
+            <span class="collab-dot" :class="collabStatus" />
+            <span
+              v-for="peer in peers.slice(0, 4)"
+              :key="peer.clientId"
+              class="collab-avatar"
+              :style="{ background: peer.color }"
+              :title="`${peer.nickname}（${peer.role === 'VIEWER' ? '只读' : '可编辑'}）`"
+            >{{ initialOf(peer.nickname) }}</span>
+            <span v-if="peers.length > 4" class="collab-more">+{{ peers.length - 4 }}</span>
+          </div>
+          <span class="save" :class="saveState"><i />{{ saveLabel }}</span>
+          <button type="button" class="tb-btn" :disabled="exporting" title="导出画布压缩包（canvas.json + 全部素材）" @click="exportCanvas">
+            <el-icon :size="13"><Download /></el-icon> 导出
+          </button>
+          <button type="button" class="tb-btn" title="协作成员与权限" @click="membersOpen = true">
+            <el-icon :size="13"><User /></el-icon> 协作
+          </button>
+          <button type="button" class="tb-btn" @click="openAssets">
+            <el-icon :size="13"><FolderOpened /></el-icon> 素材
+          </button>
+          <button type="button" class="tb-btn" @click="openHistory">
+            <el-icon :size="13"><Clock /></el-icon> 历史
+          </button>
+          <button type="button" class="tb-agent" :class="{ on: agentOpen }" title="Agent：用一句话改这张画布" @click="toggleAgent">
+            <span class="orb"><el-icon :size="12"><MagicStick /></el-icon></span>
+            Agent
+            <i class="live" />
+          </button>
+        </div>
+      </header>
+
+      <div class="zoom-slot">
+        <CanvasZoomBar
+          :zoom="zoom"
+          @zoom-in="zoomIn({ duration: 160 })"
+          @zoom-out="zoomOut({ duration: 160 })"
+          @reset="resetZoom"
+          @fit="fitAll"
+        />
+      </div>
+
+      <div class="dock-slot">
+        <CanvasAddMenu
+          v-if="addOpen"
+          class="dock-popover"
+          @create="createFromMenu"
+          @close="addOpen = false"
+        />
+        <CanvasAppearancePanel
+          v-if="appearanceOpen"
+          class="dock-popover"
+          :state="appearance"
+          @change="patchAppearance"
+          @reset="resetAppearance"
+        />
+        <CanvasShortcutsPanel v-if="shortcutsOpen" class="dock-popover" />
+        <CanvasDock
+          :tool-mode="toolMode"
+          :can-undo="history.canUndo.value"
+          :can-redo="history.canRedo.value"
+          :add-open="addOpen"
+          :appearance-open="appearanceOpen"
+          :minimap-visible="minimapVisible"
+          :selected-count="selectedIds.length"
+          @toggle-add="toggleAdd"
+          @set-tool="setTool"
+          @toggle-appearance="toggleAppearance"
+          @undo="undo"
+          @redo="redo"
+          @assets="openAssets"
+          @history="toggleHistory"
+          @shortcuts="toggleShortcuts"
+          @fit="fitAll"
+          @toggle-minimap="minimapVisible = !minimapVisible"
+          @duplicate-selection="duplicateSelection"
+          @delete-selection="deleteSelection"
+        />
+      </div>
+
+      <CanvasPromptBar
+        v-if="promptNode && promptBarBox && !trimNodeId && canEdit && !nodeDragging"
+        :key="promptNode.id"
+        :node-key="promptNode.id"
+        :data="promptNode.data"
+        :left="promptBarBox.left"
+        :top="promptBarBox.top"
+        :width="promptBarBox.width"
+        :expanded="promptExpanded"
+        :pick-connect="pickConnectFor === promptNode.id"
+        :media-nodes="promptMediaNodes"
+        :linked-assets="promptLinkedAssets"
+        @close="closePrompt"
+        @toggle-expand="promptExpanded = !promptExpanded"
+        @toggle-pick="togglePickConnect"
+      />
+
+      <CanvasTrimBar
+        v-if="trimNode && trimBarBox"
+        :key="trimNode.id"
+        :node-key="trimNode.id"
+        :url="String(trimNode.data.url || '')"
+        :type="String(trimNode.data.type || 'VIDEO')"
+        :left="trimBarBox.left"
+        :top="trimBarBox.top"
+        :width="trimBarBox.width"
+        :busy="trimming"
+        @close="closeTrim"
+        @submit="applyTrim"
+      />
+
+      <CanvasGenerationHistory
+        v-if="historyOpen"
+        :jobs="canvasJobs"
+        @close="historyOpen = false"
+        @refresh="loadJobs"
+        @insert="insertJob"
+      />
+
+      <CanvasMembersDialog
+        v-model="membersOpen"
+        :project-id="projectId"
+        :role="canvasRole"
+      />
+
+      <CanvasAgentPanel
+        v-if="agentOpen"
+        :open="agentOpen"
+        :canvas-id="canvasId"
+        :selection="selectedIds"
+        :snapshot="agentSnapshot"
+        :model="agentModel"
+        @close="agentOpen = false"
+        @execute="runAgentActions"
+      />
+
+      <CanvasContextMenu v-if="menu.open" :x="menu.x" :y="menu.y" :items="menuItems" @run="runMenuCommand" />
+
+      <CanvasContextMenu
+        v-if="connectMenu.open"
+        :x="connectMenu.x"
+        :y="connectMenu.y"
+        :items="connectMenuItems"
+        @run="runConnectMenu"
+      />
+    </div>
+
+    <el-drawer v-model="assetsVisible" title="素材" size="560px" class="assets-drawer">
+      <div class="drawer-bar">
+        <button type="button" class="dtab" :class="{ on: assetTab === 'canvas' }" @click="assetTab = 'canvas'">
+          本画布<em>{{ canvasMedia.length }}</em>
+        </button>
+        <button type="button" class="dtab" :class="{ on: assetTab === 'library' }" @click="openLibrary">
+          资产库<em>{{ assets.length }}</em>
+        </button>
+        <label class="dbar-up">
+          <el-icon :size="13"><Upload /></el-icon>
+          {{ uploadingAsset ? '上传中…' : '上传' }}
+          <input type="file" hidden multiple accept="image/*,video/*,audio/*" @change="onDrawerUpload" />
+        </label>
+      </div>
+
+      <p class="drawer-hint">
+        <template v-if="assetTab === 'canvas'">
+          画布上的图片、视频、音频。右键可以把素材上传至资产库，或插入一份副本。
+        </template>
+        <template v-else>资产库是公用的，所有项目都能直接用；点卡片即插入当前画布。</template>
+      </p>
+
+      <div v-if="assetTab === 'canvas'" class="asset-grid">
+        <article
+          v-for="item in canvasMedia"
+          :key="item.id"
+          class="asset"
+          :class="{ picked: selectedIds.includes(item.id) }"
+          @click="pickMedia(item.id)"
+          @contextmenu.prevent="openAssetMenu($event, 'node', item)"
+        >
+          <div class="asset-thumb">
+            <img v-if="item.type === 'IMAGE'" :src="item.url" alt="" />
+            <video v-else-if="item.type === 'VIDEO'" :src="item.url" preload="metadata" />
+            <div v-else class="asset-ph"><el-icon :size="18"><Headset /></el-icon></div>
+            <span class="asset-tag">{{ mediaLabel(item.type) }}</span>
+            <span v-if="item.assetId || inLibrary(item.url)" class="asset-in">已入库</span>
+          </div>
+          <p>{{ item.title || '未命名素材' }}</p>
+        </article>
+        <div v-if="canvasMedia.length === 0" class="asset-empty">
+          画布上还没有图片 / 视频 / 音频。生成一张，或把文件拖进画布。
+        </div>
+      </div>
+
+      <div v-else v-loading="assetsLoading" class="asset-grid">
+        <article
+          v-for="asset in assets"
+          :key="asset.id"
+          class="asset"
+          @click="insertAsset(asset)"
+          @contextmenu.prevent="openAssetMenu($event, 'asset', { id: String(asset.id), type: asset.type, url: asset.url, title: asset.name })"
+        >
+          <div class="asset-thumb">
+            <img v-if="asset.type === 'IMAGE'" :src="asset.thumbUrl || asset.url" alt="" />
+            <video v-else-if="asset.type === 'VIDEO'" :src="asset.url" preload="metadata" />
+            <div v-else class="asset-ph"><el-icon :size="18"><Headset /></el-icon></div>
+            <span class="asset-tag">{{ mediaLabel(asset.type) }}</span>
+          </div>
+          <p>{{ asset.name }}</p>
+        </article>
+        <div v-if="!assetsLoading && assets.length === 0" class="asset-empty">
+          资产库还是空的，先上传文件，或在「本画布」里右键把素材收进来。
+        </div>
+      </div>
+    </el-drawer>
+
+    <!-- 节点产物放大预览 -->
+    <el-dialog
+      v-model="previewOpen"
+      class="node-preview-dialog"
+      :show-close="false"
+      width="min(92vw, 1280px)"
+      top="4vh"
+      destroy-on-close
+    >
+      <template #header>
+        <div class="np-head">
+          <span class="np-title">{{ previewData?.title || '产物预览' }}</span>
+          <button type="button" class="np-close" title="关闭" @click="previewOpen = false">
+            <el-icon :size="16"><Close /></el-icon>
+          </button>
+        </div>
+      </template>
+      <div v-if="previewData?.url" class="np-stage">
+        <img v-if="previewData.type === 'IMAGE'" :src="previewData.url" alt="预览" />
+        <video v-else-if="previewData.type === 'VIDEO'" :src="previewData.url" controls autoplay />
+        <audio v-else-if="previewData.type === 'AUDIO'" :src="previewData.url" controls autoplay />
+      </div>
+      <p v-else class="np-empty">这个节点还没有产物。</p>
+      <template #footer>
+        <div class="np-foot">
+          <span v-if="previewData?.versions && previewData.versions.length > 1">
+            第 {{ (previewData.versionIndex ?? 0) + 1 }} / {{ previewData.versions.length }} 版
+          </span>
+          <button type="button" class="np-btn" @click="previewOpen = false">关闭</button>
+        </div>
+      </template>
+    </el-dialog>
+
+    <!-- 节点信息 -->
+    <el-dialog v-model="infoOpen" title="节点信息" width="min(92vw, 560px)" class="node-info-dialog" destroy-on-close>
+      <dl v-if="infoData" class="ni-list">
+        <div><dt>类型</dt><dd>{{ infoData.type }}</dd></div>
+        <div><dt>标题</dt><dd>{{ infoData.title || '—' }}</dd></div>
+        <div><dt>状态</dt><dd>{{ infoData.status || 'IDLE' }}</dd></div>
+        <div v-if="infoData.size"><dt>画幅</dt><dd>{{ infoData.size }}</dd></div>
+        <div v-if="infoData.modelKey"><dt>模型</dt><dd>{{ infoData.modelKey }}</dd></div>
+        <div v-if="infoData.quality"><dt>清晰度</dt><dd>{{ infoData.quality }}</dd></div>
+        <div v-if="infoData.duration && infoData.type === 'VIDEO'"><dt>时长</dt><dd>{{ infoData.duration }}s</dd></div>
+        <div v-if="infoData.versions && infoData.versions.length"><dt>产物版本</dt><dd>{{ infoData.versions.length }} 版（当前第 {{ (infoData.versionIndex ?? 0) + 1 }} 版）</dd></div>
+        <div v-if="infoData.assetId"><dt>关联资产</dt><dd>资产 #{{ infoData.assetId }}（已入库）</dd></div>
+        <div v-if="infoLinked.length"><dt>连线资产</dt><dd>{{ infoLinked.map((item) => item.title || mediaLabel(item.type)).join('、') }}</dd></div>
+        <div class="ni-prompt"><dt>提示词</dt><dd>{{ infoData.prompt || infoData.text || '—' }}</dd></div>
+        <div v-if="infoData.error" class="ni-error"><dt>错误</dt><dd>{{ infoData.error }}</dd></div>
+      </dl>
+      <template #footer>
+        <button type="button" class="np-btn" @click="infoOpen = false">关闭</button>
+      </template>
+    </el-dialog>
+
+    <CanvasContextMenu
+      v-if="assetMenu.open"
+      :x="assetMenu.x"
+      :y="assetMenu.y"
+      :items="assetMenuItems"
+      :z-index="3200"
+      @run="runAssetMenu"
+    />
+
+    <input ref="fileInput" type="file" multiple accept="image/*,video/*,audio/*" hidden @change="onFilePicked" />
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, markRaw, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ConnectionLineType, ConnectionMode, SelectionMode, VueFlow, useVueFlow, type Edge, type Node } from '@vue-flow/core'
+import { Background } from '@vue-flow/background'
+import { MiniMap } from '@vue-flow/minimap'
+import { ElLoading, ElMessage, ElMessageBox } from 'element-plus'
+import {
+  Aim,
+  ArrowDown,
+  ArrowLeft,
+  Check,
+  Clock,
+  Close,
+  Collection,
+  Connection,
+  CopyDocument,
+  Delete,
+  Download,
+  Film,
+  FolderAdd,
+  FolderOpened,
+  FullScreen,
+  Headset,
+  MagicStick,
+  MoreFilled,
+  Picture,
+  Plus,
+  Refresh,
+  Scissor,
+  Search,
+  Tickets,
+  Upload,
+  User,
+  VideoCamera,
+  WarningFilled
+} from '@element-plus/icons-vue'
+import dayjs from 'dayjs'
+import { assetApi, canvasApi, jobApi, modelApi, projectApi, skillApi } from '@/api'
+import { apiErrorStatus } from '@/api/http'
+import { apiErrorMessage } from '@/api/http'
+import type { AssetView, CanvasNodeDto, JobView, ModelView, MySkillView } from '@/api/types'
+import CanvasNodeCard from '@/components/canvas/CanvasNodeCard.vue'
+import CanvasDock from '@/components/canvas/CanvasDock.vue'
+import CanvasAddMenu from '@/components/canvas/CanvasAddMenu.vue'
+import CanvasZoomBar from '@/components/canvas/CanvasZoomBar.vue'
+import CanvasAppearancePanel from '@/components/canvas/CanvasAppearancePanel.vue'
+import CanvasShortcutsPanel from '@/components/canvas/CanvasShortcutsPanel.vue'
+import CanvasPromptBar from '@/components/canvas/CanvasPromptBar.vue'
+import CanvasTrimBar from '@/components/canvas/CanvasTrimBar.vue'
+import CanvasGenerationHistory from '@/components/canvas/CanvasGenerationHistory.vue'
+import CanvasContextMenu from '@/components/canvas/CanvasContextMenu.vue'
+import CanvasAgentPanel from '@/components/canvas/CanvasAgentPanel.vue'
+import CanvasMembersDialog from '@/components/canvas/CanvasMembersDialog.vue'
+import CanvasPresence from '@/components/canvas/CanvasPresence.vue'
+import { ACTION_LABEL, type AgentAction } from '@/components/canvas/agent'
+import type { ContextItem } from '@/components/canvas/contextMenu'
+import {
+  CANVAS_ACTIONS,
+  mediaDisplaySize,
+  ratioForPixels,
+  recordVersion,
+  VERSIONED_TYPES,
+  type CanvasActions,
+  type CanvasNodeData,
+  type ShotRow
+} from '@/components/canvas/actions'
+import { capabilityOf, COLOR_FOR_TYPE, isNodeKind, NODE_KINDS, specOf, type NodeKind } from '@/components/canvas/nodeRegistry'
+import {
+  DEFAULT_APPEARANCE,
+  readAppearance,
+  writeAppearance,
+  type AppearanceState
+} from '@/components/canvas/appearance'
+import type { CanvasToolMode } from '@/components/canvas/toolMode'
+import { useGraphHistory } from '@/composables/useGraphHistory'
+import { exportCanvasZip } from '@/utils/canvasFile'
+import { CanvasCollab, type CollabNodeState, type CollabOp, type CollabPeer, type CollabStatus } from '@/utils/collab'
+
+const route = useRoute()
+const router = useRouter()
+const { screenToFlowCoordinate, fitView, zoomIn, zoomOut, setViewport, getViewport, setCenter, updateNode, findNode: findGraphNode } =
+  useVueFlow()
+
+const canvasId = computed(() => Number(route.params.canvasId))
+const stageRef = ref<HTMLElement | null>(null)
+const fileInput = ref<HTMLInputElement | null>(null)
+const searchInput = ref<HTMLInputElement | null>(null)
+
+const nodes = ref<any[]>([])
+const edges = ref<any[]>([])
+const nodeTypes: Record<string, any> = markRaw(
+  Object.fromEntries(NODE_KINDS.map((kind) => [kind, markRaw(CanvasNodeCard)]))
+)
+
+const loading = ref(true)
+const projectId = ref<number | null>(null)
+const projectName = ref('')
+const canvasName = ref('')
+const editingProject = ref(false)
+const projectNameDraft = ref('')
+const projectNameInput = ref<HTMLInputElement | null>(null)
+const canvases = ref<Array<{ id: number; name: string }>>([])
+const initialViewport = ref({ x: 0, y: 0, zoom: 1 })
+const zoom = ref(1)
+const minimapVisible = ref(false)
+
+const selectedIds = ref<string[]>([])
+const models = ref<Record<string, ModelView[]>>({})
+const skills = ref<MySkillView[]>([])
+const enabledSkills = computed(() => skills.value.filter((item) => item.enabled))
+
+const saveState = ref<'saved' | 'dirty' | 'saving' | 'conflict'>('saved')
+/** 当前用户在该画布所属项目里的角色：VIEWER 只读，EDITOR/OWNER 可编辑 */
+const canvasRole = ref('OWNER')
+const canEdit = computed(() => canvasRole.value !== 'VIEWER')
+/** 画布乐观锁版本，由服务端返回，保存时原样回传 */
+const canvasVersion = ref(0)
+/** 拉库版本已被别人推进：暂停自动保存，等用户决定重新载入还是覆盖 */
+const saveConflict = ref(false)
+/** 导出压缩包（含素材）时禁用按钮，避免重复点击 */
+const exporting = ref(false)
+const saveLabel = computed(() => {
+  if (!canEdit.value) {
+    return '只读'
+  }
+  if (saveState.value === 'conflict') {
+    return '有冲突，已暂停保存'
+  }
+  return saveState.value === 'saving' ? '保存中…' : saveState.value === 'dirty' ? '有未保存改动' : '已保存'
+})
+
+const appearance = ref<AppearanceState>(readAppearance())
+const toolMode = ref<CanvasToolMode>('box-select')
+/** 只有框选工具允许滚轮缩放；抓手工具（含按住空格的临时抓手）滚轮一律平移画布。 */
+const zoomWithWheel = computed(() => appearance.value.wheelZoom && toolMode.value === 'box-select')
+const holdSpace = ref(false)
+const toolBeforeSpace = ref<CanvasToolMode>('box-select')
+
+const addOpen = ref(false)
+const appearanceOpen = ref(false)
+const shortcutsOpen = ref(false)
+const historyOpen = ref(false)
+const assetsVisible = ref(false)
+const membersOpen = ref(false)
+/** 实时协同：在线成员（不含自己）与连接状态 */
+const peers = ref<CollabPeer[]>([])
+const collabStatus = ref<CollabStatus>('offline')
+const collabTitle = computed(() => {
+  if (collabStatus.value === 'connecting') {
+    return '正在连接协同…'
+  }
+  if (collabStatus.value === 'offline') {
+    return '协同已断开，改动仍会保存；恢复连接后自动续上'
+  }
+  return peers.value.length ? `${peers.value.length + 1} 人在线` : '仅你一人在线'
+})
+const assetsLoading = ref(false)
+const assets = ref<AssetView[]>([])
+/** 素材抽屉的两段：本画布里的媒体，和公用资产库。 */
+const assetTab = ref<'canvas' | 'library'>('canvas')
+const uploadingAsset = ref(false)
+const assetMenu = ref<{
+  open: boolean
+  x: number
+  y: number
+  kind: 'node' | 'asset'
+  id: string
+  type: string
+  url: string
+  title: string
+  assetId?: number | null
+}>({ open: false, x: 0, y: 0, kind: 'node', id: '', type: 'IMAGE', url: '', title: '', assetId: null })
+
+type MediaItem = { id: string; type: string; url: string; title: string; assetId?: number | null }
+
+/** 画布上真正带画面的节点，抽屉第一段就列这些。 */
+const canvasMedia = computed<MediaItem[]>(() =>
+  nodes.value
+    .filter((node) => ['IMAGE', 'VIDEO', 'AUDIO'].includes(node.data?.type) && node.data?.url)
+    .map((node) => ({
+      id: node.id,
+      type: node.data.type as string,
+      url: node.data.url as string,
+      title: (node.data.title as string) || '',
+      assetId: (node.data.assetId as number | null) ?? null
+    }))
+)
+
+const assetUrls = computed(() => new Set(assets.value.map((item) => item.url)))
+const canvasJobs = ref<JobView[]>([])
+const dragging = ref(false)
+
+const searchOpen = ref(false)
+const searchQuery = ref('')
+
+const menu = ref<{ open: boolean; x: number; y: number; nodeId: string | null; point: { x: number; y: number } }>({
+  open: false,
+  x: 0,
+  y: 0,
+  nodeId: null,
+  point: { x: 0, y: 0 }
+})
+
+/** 拖动连线在空白处松手时弹出的「引用该节点生成」菜单。 */
+const connectMenu = ref<{
+  open: boolean
+  x: number
+  y: number
+  /** 松手处的画布坐标，新节点就长在这里 */
+  flow: { x: number; y: number }
+  sourceId: string
+  handleType: 'source' | 'target'
+}>({ open: false, x: 0, y: 0, flow: { x: 0, y: 0 }, sourceId: '', handleType: 'source' })
+
+/** 画布视口，用于把节点坐标换算成屏幕坐标（浮动提示词条要贴着节点下方）。 */
+const vp = ref({ x: 0, y: 0, zoom: 1 })
+const promptExpanded = ref(false)
+const pickConnectFor = ref<string | null>(null)
+function closePrompt() {
+  pickConnectFor.value = null
+  promptExpanded.value = false
+  nodes.value.forEach((node) => {
+    node.selected = false
+  })
+  selectedIds.value = []
+}
+
+function togglePickConnect() {
+  const node = promptNode.value
+  if (!node) {
+    return
+  }
+  pickConnectFor.value = pickConnectFor.value === node.id ? null : node.id
+  notify(
+    pickConnectFor.value ? '点另一个节点，把它连到当前节点' : '已退出点选连线',
+    'info'
+  )
+}
+
+const promptNode = computed<Node | null>(() => {
+  if (selectedIds.value.length !== 1) {
+    return null
+  }
+  const node = nodes.value.find((item) => item.id === selectedIds.value[0]) ?? null
+  if (!node || !capabilityOf(node.data.type)) {
+    return null
+  }
+  // 本地上传的素材节点没有要生成的提示词，选中只做查看/整理，不弹提示词条
+  if ((node.data as CanvasNodeData).uploaded) {
+    return null
+  }
+  return node
+})
+
+const PROMPT_BAR_GAP = 12
+const PROMPT_BAR_BOTTOM_MARGIN = 88
+
+function promptBarLayout(node: Node) {
+  const spec = specOf(node.data.type)
+  const style = (node.style ?? {}) as Record<string, unknown>
+  const width = Number.parseFloat(String(style.width ?? '')) || spec.size.width
+  const height = Number.parseFloat(String(style.height ?? '')) || spec.size.height
+  const view = vp.value
+  const scale = view.zoom || 1
+  const viewportWidth = window.innerWidth
+  const viewportHeight = window.innerHeight
+  const available = Math.max(320, viewportWidth - 80)
+  const barWidth = promptExpanded.value
+    ? Math.min(1200, available)
+    : Math.round(Math.min(960, Math.max(820, width * scale * 1.5), available))
+  const barHeight = promptExpanded.value ? 500 : 340
+  const nodeBottom = view.y + (node.position.y + height) * scale
+  return { view, scale, width, height, viewportWidth, viewportHeight, barWidth, barHeight, nodeBottom }
+}
+
+const promptBarBox = computed(() => {
+  const node = promptNode.value
+  if (!node) {
+    return null
+  }
+  const { view, scale, width, viewportWidth, barWidth, nodeBottom } = promptBarLayout(node)
+
+  let left = view.x + (node.position.x + width / 2) * scale - barWidth / 2
+  left = Math.min(Math.max(12, left), Math.max(12, viewportWidth - barWidth - 12))
+
+  // 始终贴在节点下方，不再翻到节点上方；空间不够时由 ensurePromptBarBelow 平移画布。
+  const top = Math.max(12, nodeBottom + PROMPT_BAR_GAP)
+  return { left: Math.round(left), top: Math.round(top), width: Math.round(barWidth) }
+})
+
+/** 下方放不下时把画布往上挪，保证提示词条仍显示在节点下方且不挡住节点。 */
+function ensurePromptBarBelow() {
+  const node = promptNode.value
+  if (!node) {
+    return
+  }
+  const { view, scale, barHeight, nodeBottom, viewportHeight } = promptBarLayout(node)
+  const maxTop = Math.max(64, viewportHeight - barHeight - PROMPT_BAR_BOTTOM_MARGIN)
+  const overflow = nodeBottom + PROMPT_BAR_GAP - maxTop
+  if (overflow <= 0) {
+    return
+  }
+  setViewport({ x: view.x, y: view.y - overflow, zoom: scale }, { duration: 180 })
+}
+
+watch(
+  () => promptNode.value?.id ?? null,
+  (id) => {
+    if (id) {
+      void nextTick(ensurePromptBarBelow)
+    }
+  }
+)
+
+watch(promptExpanded, (expanded) => {
+  if (expanded && promptNode.value) {
+    void nextTick(ensurePromptBarBelow)
+  }
+})
+
+const promptMediaNodes = computed(() =>
+  nodes.value
+    .filter((node) => node.id !== promptNode.value?.id && ['IMAGE', 'VIDEO', 'AUDIO'].includes(node.data?.type) && node.data?.url)
+    .map((node) => ({
+      id: node.id,
+      type: node.data.type as string,
+      url: node.data.url as string,
+      title: (node.data.title as string) || ''
+    }))
+)
+
+/**
+ * 当前节点「关联的资产」：所有连到它的上游媒体节点。
+ * 提示词条里单独列一条，和手动加入的参考素材区分开，避免连了线却看不见。
+ */
+const promptLinkedAssets = computed<MediaItem[]>(() => {
+  const node = promptNode.value
+  if (!node) {
+    return []
+  }
+  const seenUrl = new Set<string>()
+  return edges.value
+    .filter((edge) => edge.target === node.id)
+    .map((edge) => nodes.value.find((item) => item.id === edge.source))
+    .filter(
+      (item): item is NonNullable<typeof item> =>
+        !!item && ['IMAGE', 'VIDEO', 'AUDIO'].includes(item.data?.type) && !!item.data?.url
+    )
+    .filter((item) => {
+      const url = item.data.url as string
+      if (seenUrl.has(url)) {
+        return false
+      }
+      seenUrl.add(url)
+      return true
+    })
+    .map((item) => ({
+      id: item.id,
+      type: item.data.type as string,
+      url: item.data.url as string,
+      title: (item.data.title as string) || ''
+    }))
+})
+
+const history = useGraphHistory(60)
+let suppressHistory = false
+let hydrated = false
+let applyingHistory = false
+let saveTimer: ReturnType<typeof setTimeout> | null = null
+let historyTimer: ReturnType<typeof setTimeout> | null = null
+let enteringNodeId: string | null = null
+const pollTimers = new Map<string, ReturnType<typeof setTimeout>>()
+
+const inspectedNode = computed<any | null>(() => {
+  if (selectedIds.value.length !== 1) {
+    return null
+  }
+  return nodes.value.find((node) => node.id === selectedIds.value[0]) ?? null
+})
+
+const nodeMenu = computed(() => (menu.value.nodeId ? nodes.value.find((n) => n.id === menu.value.nodeId) ?? null : null))
+
+const searchResults = computed(() => {
+  const keyword = searchQuery.value.trim().toLowerCase()
+  const list = nodes.value.filter((node) => {
+    if (!keyword) {
+      return true
+    }
+    const title = (node.data.title || '').toLowerCase()
+    const label = specOf(node.data.type).label.toLowerCase()
+    const prompt = (node.data.prompt || '').toLowerCase()
+    return title.includes(keyword) || label.includes(keyword) || prompt.includes(keyword)
+  })
+  return list.slice(0, 8)
+})
+
+const menuItems = computed<ContextItem[]>(() => {
+  if (menu.value.nodeId) {
+    const node = nodeMenu.value
+    const items: ContextItem[] = []
+    if (node && specOf(node.data.type).capability) {
+      items.push({ id: 'generate', label: node.data.status === 'ERROR' ? '重新生成' : '生成', icon: MagicStick, shortcut: '⌘↵' })
+      items.push({ id: 'duplicate', label: '复制节点', icon: CopyDocument, shortcut: '⌘D' })
+      items.push({ id: 'copy-prompt', label: '复制提示词', icon: CopyDocument, disabled: !node.data.prompt })
+    } else {
+      items.push({ id: 'duplicate', label: '复制节点', icon: CopyDocument, shortcut: '⌘D' })
+    }
+    if (node?.data.url) {
+      items.push({ id: 'download', label: '下载结果', icon: Download })
+    }
+    items.push({ divider: true } as ContextItem)
+    items.push({ id: 'delete', label: '删除节点', icon: Delete, danger: true, shortcut: 'Delete' })
+    return items
+  }
+  const creatable = (['IMAGE', 'VIDEO', 'TEXT', 'AUDIO'] as NodeKind[]).map((kind) => ({
+    id: `add-${kind}`,
+    label: specOf(kind).label,
+    icon: specOf(kind).icon as ContextItem['icon']
+  }))
+  return [
+    { section: '创作节点' },
+    ...creatable,
+    { id: 'add-director', label: '导演台', icon: Collection, badge: '开发中', disabled: true },
+    { id: 'add-SCRIPT', label: specOf('SCRIPT').label, icon: specOf('SCRIPT').icon as ContextItem['icon'] },
+    { section: '导入资源' },
+    { id: 'upload', label: '上传', icon: Upload },
+    { id: 'history', label: '从生成历史选择', icon: Clock },
+    { id: 'assets', label: '素材库', icon: FolderOpened },
+    { section: '画布' },
+    { id: 'select-all', label: '全选', icon: CopyDocument, shortcut: '⌘A' },
+    { id: 'fit', label: '适应画布', icon: FullScreen, shortcut: '⌘0' },
+    { id: 'search', label: '搜索节点', icon: Search, shortcut: '⌘F' }
+  ]
+})
+
+/** 连线松手菜单（对齐 libTV）：上游已有产出，这里挑一个下游节点类型接着生成。 */
+const connectMenuItems = computed<ContextItem[]>(() => {
+  const upstream = connectMenu.value.handleType === 'target'
+  const add = (kind: NodeKind): ContextItem => ({
+    id: `add-${kind}`,
+    label: specOf(kind).label,
+    icon: specOf(kind).icon as ContextItem['icon']
+  })
+  return [
+    { heading: true, label: upstream ? '添加上游输入' : '引用该节点生成' },
+    add('TEXT'),
+    add('IMAGE'),
+    add('VIDEO'),
+    { id: 'add-edit', label: '智能剪辑', icon: Scissor, badge: 'Beta', disabled: true },
+    { id: 'add-director', label: '导演台', icon: Collection, badge: 'NEW', badgeTone: 'new', disabled: true },
+    { id: 'add-scan', label: '逐帧拉片', icon: Film, badge: 'SD 2.5', badgeTone: 'model', disabled: true },
+    add('AUDIO'),
+    { id: 'add-SCRIPT', label: '脚本', icon: Tickets, chevron: true },
+    { divider: true } as ContextItem,
+    { id: 'add-ref', label: '参考节点', icon: Connection, disabled: true }
+  ]
+})
+
+function runConnectMenu(id: string) {
+  const pending = connectMenu.value
+  connectMenu.value.open = false
+  if (!id.startsWith('add-')) {
+    return
+  }
+  const kind = id.slice(4)
+  if (!isNodeKind(kind)) {
+    return
+  }
+  const newId = addNode(kind, {}, pending.flow)
+  if (pending.handleType === 'target') {
+    connectNodes(newId, pending.sourceId)
+  } else {
+    connectNodes(pending.sourceId, newId)
+  }
+  notify('已创建并连线', 'success')
+}
+
+/* ---------- 载入与保存 ---------- */
+onMounted(async () => {
+  window.addEventListener('keydown', onKeydown)
+  window.addEventListener('keyup', onKeyup)
+  window.addEventListener('pointerdown', closeFloating, true)
+  window.addEventListener('pointerdown', onCanvasMenuPointerDown)
+  await load()
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('keyup', onKeyup)
+  window.removeEventListener('pointerdown', closeFloating, true)
+  window.removeEventListener('pointerdown', onCanvasMenuPointerDown)
+  if (saveTimer) {
+    clearTimeout(saveTimer)
+  }
+  if (historyTimer) {
+    clearTimeout(historyTimer)
+  }
+  pollTimers.forEach((timer) => clearTimeout(timer))
+  pollTimers.clear()
+  stopCollab()
+})
+
+function defaultData(type: string): CanvasNodeData {
+  const data: CanvasNodeData = {
+    type,
+    title: '',
+    status: 'IDLE',
+    prompt: '',
+    negativePrompt: '',
+    modelKey: '',
+    size: type === 'VIDEO' ? '1280x720' : '1792x1024',
+    duration: '5',
+    skillId: null,
+    voice: 'alloy',
+    format: 'mp3',
+    text: '',
+    url: '',
+    assetId: null,
+    jobId: null,
+    progress: 0,
+    error: '',
+    promptOpen: false,
+    quality: type === 'VIDEO' ? '720P' : type === 'AUDIO' ? '标准' : '2K',
+    count: '1',
+    referenceMode: 'all',
+    references: []
+  }
+  if (type === 'SCRIPT') {
+    data.shots = []
+  }
+  if (type === 'CONFIG') {
+    data.config = { size: '1024x1024', duration: '5', negativePrompt: '', suffix: '' }
+  }
+  return data
+}
+
+/** 早期 demo 数据里有 PROMPT / STORYBOARD / CHARACTER 等旧类型，
+ *  没注册节点组件时会退化成 Vue Flow 默认节点，顶/底各挂一个白点端口，
+ *  连线看着像跟卡片没接上。这里统一折算成现在的节点类型。 */
+const LEGACY_TYPE: Record<string, NodeKind> = {
+  PROMPT: 'TEXT',
+  NOTE: 'TEXT',
+  CHARACTER: 'IMAGE',
+  STORYBOARD: 'SCRIPT',
+  SHOT: 'IMAGE',
+  ASSET: 'IMAGE'
+}
+
+function normalizeType(raw: string): NodeKind {
+  return isNodeKind(raw) ? raw : LEGACY_TYPE[raw] ?? 'TEXT'
+}
+
+function toFlowNode(node: CanvasNodeDto): Node {
+  const kind = normalizeType(node.type)
+  const spec = specOf(kind)
+  let width = node.width && node.width >= spec.min.width ? Math.round(node.width) : spec.size.width
+  let height = node.height && node.height >= spec.min.height ? Math.round(node.height) : spec.size.height
+  // 媒体节点按产物真实比例（没有则用生成画幅）同时校正宽高：横屏基准宽 352，竖屏为一半 176。
+  if (VERSIONED_TYPES.has(kind)) {
+    const data = node.data as CanvasNodeData | null
+    const size = data?.mediaSize || data?.size
+    const display = mediaDisplaySize(size)
+    if (display) {
+      width = display.width
+      height = display.height
+    }
+  }
+  const data = {
+    ...defaultData(kind),
+    ...(node.data ?? {}),
+    type: kind,
+    title: node.title ?? (node.data as any)?.title ?? '',
+    status: node.status || 'IDLE'
+  } as CanvasNodeData
+  // 旧数据回填：媒体节点已有产物、但没有生成痕迹（无 jobId、无提示词）的都是
+  // 本地上传/素材库插入的素材（含提取音频、截帧的衍生产物），选中不出提示词条。
+  if (VERSIONED_TYPES.has(kind) && data.url && !data.jobId && !(data.prompt || '').trim()) {
+    data.uploaded = true
+  }
+  // 打组成员：parentNode 存在 data 里，恢复父子关系后坐标按背板相对定位
+  const parentKey = (data.parentNode as string | undefined) || undefined
+  return {
+    id: node.key,
+    type: kind,
+    position: { x: node.x, y: node.y },
+    style: { width: `${width}px`, height: `${height}px` },
+    data,
+    parentNode: parentKey
+  }
+}
+
+function toFlowEdge(edge: { key: string; source: string; target: string; sourceHandle?: string | null; targetHandle?: string | null }) {
+  return {
+    id: edge.key,
+    source: edge.source,
+    target: edge.target,
+    sourceHandle: edge.sourceHandle ?? undefined,
+    targetHandle: edge.targetHandle ?? undefined,
+    ...EDGE_STYLE
+  }
+}
+
+async function load() {
+  loading.value = true
+  selectedIds.value = []
+  closeCanvasMenu()
+  try {
+    // 必须先把模型缓存清掉再铺节点：节点挂载时会立刻请求模型，
+    // 晚一步清空会把已经回来的结果 wipe 掉，卡片就一直显示「未配置模型」。
+    models.value = {}
+    const detail = await canvasApi.detail(canvasId.value)
+    projectId.value = detail.canvas.projectId
+    canvasName.value = detail.canvas.name
+    // 角色决定能不能写；版本号决定这次保存会不会把别人的改动盖掉
+    canvasRole.value = detail.role || 'OWNER'
+    canvasVersion.value = detail.canvas.version ?? 0
+    saveConflict.value = false
+    nodes.value = detail.nodes.map(toFlowNode)
+    edges.value = detail.edges.map(toFlowEdge)
+    // 老节点可能没有 mediaSize，异步探测产物真实比例后再校正一次节点高度。
+    nodes.value.forEach((node) => fitNodeToMedia(node.id))
+    if (detail.canvas.viewport) {
+      try {
+        initialViewport.value = JSON.parse(detail.canvas.viewport)
+      } catch {
+        initialViewport.value = { x: 0, y: 0, zoom: 1 }
+      }
+    }
+    zoom.value = initialViewport.value.zoom || 1
+    vp.value = { ...initialViewport.value }
+    skillApi
+      .mine()
+      .then((rows) => (skills.value = rows))
+      .catch(() => undefined)
+    canvases.value = await projectApi.canvases(detail.canvas.projectId)
+    const projects = await projectApi.list({ page: 1, size: 100 })
+    projectName.value = projects.records.find((p) => p.id === detail.canvas.projectId)?.name ?? ''
+    hydrated = false
+    await nextTick()
+    hydrated = true
+    suppressHistory = true
+    history.reset(snapshot())
+    await nextTick()
+    // 节点首次量尺寸会再触发一次 structureKey，等一下再放开，免得开局就多一步历史
+    setTimeout(() => {
+      suppressHistory = false
+    }, 500)
+    if (nodes.value.length > 0) {
+      setTimeout(() => fitView({ padding: 0.16, duration: 280 }), 120)
+    }
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  } finally {
+    loading.value = false
+  }
+  // 刷新/重新进入画布时，轮询定时器是内存态、不会随画布恢复。
+  // 把持久化的 RUNNING 节点按后端 job 真实状态对账，避免"生成成功却一直转圈"。
+  void reconcileRunningJobs()
+  await nextTick()
+  await applyEntryPreset()
+  // 图铺好了再接协同：避免把「刚载入的整图」当成一批新增 op 广播出去
+  startCollab()
+}
+
+/**
+ * 对账所有卡在 RUNNING 的节点：查后端 job 真实状态并同步。
+ * 覆盖三种历史遗留：job 已成功但状态没落库、产物没回填、刷新后轮询丢失。
+ */
+async function reconcileRunningJobs() {
+  const pending = nodes.value.filter((node) => node.data.status === 'RUNNING' && node.data.jobId)
+  if (!pending.length) {
+    return
+  }
+  await Promise.all(
+    pending.map(async (node) => {
+      const jobId = Number(node.data.jobId)
+      if (!jobId) {
+        return
+      }
+      try {
+        const job = await jobApi.get(jobId)
+        if (job.status === 'SUCCEEDED') {
+          applyResult(node, job)
+        } else if (job.status === 'FAILED' || job.status === 'CANCELED') {
+          node.data.status = 'ERROR'
+          node.data.error = job.errorMessage || '任务已取消（重新打开画布时同步）'
+          commit()
+        } else if (job.status === 'RUNNING' || job.status === 'QUEUED') {
+          // 后端还在跑，续上轮询把结果接回来
+          node.data.progress = job.progress ?? node.data.progress
+          pollJob(jobId, node.id)
+        }
+      } catch {
+        // 查不到 job（记录已清理）时，别让节点永远转圈
+        node.data.status = 'ERROR'
+        node.data.error = '生成任务已失效，请重新生成'
+        commit()
+      }
+    })
+  )
+}
+
+const ENTRY_TYPES = NODE_KINDS
+
+async function applyEntryPreset() {
+  const raw = route.query.add
+  const type = typeof raw === 'string' ? raw.toUpperCase() : ''
+  if (!type || !ENTRY_TYPES.includes(type as NodeKind)) {
+    return
+  }
+  if (!nodes.value.some((node) => node.data.type === type)) {
+    addNode(type)
+  }
+  const query = { ...route.query }
+  delete query.add
+  await router.replace({ query })
+}
+
+function nodeSize(node: any) {
+  const spec = specOf(node.data.type)
+  const styleWidth = parseFloat(String(node.style?.width ?? ''))
+  const styleHeight = parseFloat(String(node.style?.height ?? ''))
+  return {
+    width: Math.round(styleWidth || node.dimensions?.width || spec.size.width),
+    height: Math.round(styleHeight || node.dimensions?.height || spec.size.height)
+  }
+}
+
+function nodeDtoOf(node: any): CanvasNodeDto {
+  const size = nodeSize(node)
+  return {
+    key: node.id,
+    type: node.data.type,
+    title: node.data.title ?? null,
+    x: Math.round(node.position.x),
+    y: Math.round(node.position.y),
+    width: size.width,
+    height: size.height,
+    zIndex: 0,
+    status: node.data.status ?? 'IDLE',
+    data: { ...node.data }
+  }
+}
+
+function edgeDtoOf(edge: any) {
+  return {
+    key: edge.id,
+    source: edge.source,
+    target: edge.target,
+    sourceHandle: (edge.sourceHandle as string) ?? null,
+    targetHandle: (edge.targetHandle as string) ?? null,
+    label: typeof edge.label === 'string' ? edge.label : null,
+    data: null
+  }
+}
+
+function serializeNodes(): CanvasNodeDto[] {
+  return nodes.value.map(nodeDtoOf)
+}
+
+function serializeEdges() {
+  return edges.value.map(edgeDtoOf)
+}
+
+function snapshot() {
+  return JSON.stringify({ nodes: serializeNodes(), edges: serializeEdges() })
+}
+
+/* ---------- 实时协同 ---------- */
+
+/** 这些字段是本机生成状态：同步过去只会让对方卡在假进度上，产物 url 才需要同步。 */
+const SYNC_SKIP = new Set(['status', 'progress', 'error', 'jobId'])
+
+interface NodeSync {
+  x: number
+  y: number
+  w: number
+  h: number
+  data: Record<string, unknown>
+}
+
+let collab: CanvasCollab | null = null
+let collabCanvasId = 0
+/** >0 表示正在应用远端 op：此时不回发、不保存、不记历史 */
+let remoteDepth = 0
+let flushTimer: ReturnType<typeof setTimeout> | null = null
+let syncBaseline = new Map<string, NodeSync>()
+let edgeBaseline = new Set<string>()
+let lastCursor: { x: number; y: number } | null = null
+
+/** 远端选区的定位基准：节点在画布坐标系里的位置与尺寸。 */
+const nodeBoxes = computed(() => {
+  const boxes: Record<string, { x: number; y: number; width: number; height: number }> = {}
+  for (const node of nodes.value) {
+    const size = nodeSize(node)
+    boxes[node.id] = { x: node.position.x, y: node.position.y, width: size.width, height: size.height }
+  }
+  return boxes
+})
+
+function initialOf(name: string) {
+  return (name || '?').trim().slice(0, 1).toUpperCase()
+}
+
+function captureNode(node: any): NodeSync {
+  const size = nodeSize(node)
+  const data: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(node.data ?? {})) {
+    if (!SYNC_SKIP.has(key)) {
+      data[key] = value
+    }
+  }
+  return { x: Math.round(node.position.x), y: Math.round(node.position.y), w: size.width, h: size.height, data }
+}
+
+/** 基线 = 上一次同步后的状态，用来算差异，也用来避免把远端改动回发出去。 */
+function rebuildBaseline() {
+  syncBaseline = new Map()
+  for (const node of nodes.value) {
+    syncBaseline.set(node.id, captureNode(node))
+  }
+  edgeBaseline = new Set(edges.value.map((edge) => edge.id))
+}
+
+function sameValue(a: unknown, b: unknown) {
+  return a === b || JSON.stringify(a) === JSON.stringify(b)
+}
+
+/** 把本地图差异翻译成节点级 op：只带变了的字段，拖动一个节点不会把整张画布发出去。 */
+function flushCollabOps() {
+  if (!collab || !collab.canSendOps) {
+    rebuildBaseline()
+    return
+  }
+  const ops: CollabOp[] = []
+  const nextNodes = new Map<string, NodeSync>()
+  for (const node of nodes.value) {
+    const current = captureNode(node)
+    nextNodes.set(node.id, current)
+    const previous = syncBaseline.get(node.id)
+    if (!previous) {
+      ops.push({ k: 'node.add', id: node.id, node: nodeDtoOf(node) })
+      continue
+    }
+    const patch: Extract<CollabOp, { k: 'node.patch' }> = { k: 'node.patch', id: node.id }
+    if (previous.x !== current.x || previous.y !== current.y) {
+      patch.pos = { x: current.x, y: current.y }
+    }
+    if (previous.w !== current.w || previous.h !== current.h) {
+      patch.size = { w: current.w, h: current.h }
+    }
+    const dataPatch: Record<string, unknown> = {}
+    for (const [key, value] of Object.entries(current.data)) {
+      if (!sameValue(previous.data[key], value)) {
+        dataPatch[key] = value
+      }
+    }
+    for (const key of Object.keys(previous.data)) {
+      if (!(key in current.data)) {
+        // null 表示这个字段被删掉了：远端要跟着删，而不是留一个空串
+        dataPatch[key] = null
+      }
+    }
+    if (Object.keys(dataPatch).length) {
+      patch.data = dataPatch
+    }
+    if (patch.pos || patch.size || patch.data) {
+      ops.push(patch)
+    }
+  }
+  for (const id of syncBaseline.keys()) {
+    if (!nextNodes.has(id)) {
+      ops.push({ k: 'node.remove', id })
+    }
+  }
+  const nextEdges = new Set<string>()
+  for (const edge of edges.value) {
+    nextEdges.add(edge.id)
+    if (!edgeBaseline.has(edge.id)) {
+      ops.push({ k: 'edge.add', id: edge.id, edge: edgeDtoOf(edge) })
+    }
+  }
+  for (const id of edgeBaseline) {
+    if (!nextEdges.has(id)) {
+      ops.push({ k: 'edge.remove', id })
+    }
+  }
+  syncBaseline = nextNodes
+  edgeBaseline = nextEdges
+  for (const op of ops) {
+    collab.send(op)
+  }
+}
+
+/** 拖动时 deep watch 会连发几十次，攒 60ms 再算差异。 */
+function scheduleCollabFlush() {
+  if (flushTimer) {
+    return
+  }
+  flushTimer = setTimeout(() => {
+    flushTimer = null
+    flushCollabOps()
+  }, 60)
+}
+
+function applyRemoteOp(op: CollabOp) {
+  switch (op.k) {
+    case 'node.add': {
+      if (nodes.value.some((node) => node.id === op.id)) {
+        return
+      }
+      nodes.value.push(toFlowNode(op.node as CanvasNodeDto))
+      break
+    }
+    case 'node.remove': {
+      nodes.value = nodes.value.filter((node) => node.id !== op.id)
+      edges.value = edges.value.filter((edge) => edge.source !== op.id && edge.target !== op.id)
+      break
+    }
+    case 'node.patch': {
+      const node = nodes.value.find((item) => item.id === op.id)
+      if (!node) {
+        return
+      }
+      if (op.pos) {
+        node.position = { x: op.pos.x, y: op.pos.y }
+      }
+      if (op.size) {
+        node.style = { ...(node.style ?? {}), width: `${op.size.w}px`, height: `${op.size.h}px` }
+      }
+      if (op.data) {
+        for (const [key, value] of Object.entries(op.data)) {
+          if (value === null) {
+            delete node.data[key]
+          } else {
+            node.data[key] = value
+          }
+        }
+      }
+      break
+    }
+    case 'edge.add': {
+      if (edges.value.some((edge) => edge.id === op.id)) {
+        return
+      }
+      edges.value.push(toFlowEdge(op.edge as any))
+      break
+    }
+    case 'edge.remove': {
+      edges.value = edges.value.filter((edge) => edge.id !== op.id)
+      break
+    }
+  }
+}
+
+/**
+ * 生成状态由服务端广播（status / progress / jobId 都在 SYNC_SKIP 里，不走 op 流）：
+ * 别人点的「生成」在我这边也要转圈、也要出结果，不能只有发起端看得见。
+ */
+function applyNodeState(state: CollabNodeState) {
+  const node = nodes.value.find((item) => item.id === state.nodeKey)
+  if (!node) {
+    return
+  }
+  withRemote(() => {
+    if (state.status) {
+      node.data.status = state.status
+      if (state.status === 'RUNNING' || state.status === 'DONE') {
+        node.data.error = ''
+      }
+      if (state.status === 'DONE') {
+        node.data.progress = 100
+      }
+    }
+    if (typeof state.progress === 'number') {
+      node.data.progress = state.progress
+    }
+    for (const [key, value] of Object.entries(state.data ?? {})) {
+      node.data[key] = value
+    }
+  })
+}
+
+/** 应用远端改动期间把「回发 / 保存 / 历史」全部按住，等下一个 tick 再放开。 */
+function withRemote(apply: () => void) {
+  remoteDepth += 1
+  try {
+    apply()
+  } finally {
+    void nextTick(() => {
+      remoteDepth = Math.max(0, remoteDepth - 1)
+      if (remoteDepth === 0) {
+        rebuildBaseline()
+      }
+    })
+  }
+}
+
+function startCollab() {
+  if (collab && collabCanvasId === canvasId.value) {
+    return
+  }
+  stopCollab()
+  collabCanvasId = canvasId.value
+  collab = new CanvasCollab(canvasId.value, {
+    onStatus: (status) => {
+      collabStatus.value = status
+    },
+    onPeers: (list) => {
+      peers.value = list
+    },
+    onOp: (op, from) => {
+      if (from === collab?.clientId) {
+        return
+      }
+      // 本地还有攒着没发的差异时先发出去，否则会被远端这笔改动顺手算进新基线
+      if (flushTimer) {
+        clearTimeout(flushTimer)
+        flushTimer = null
+        flushCollabOps()
+      }
+      withRemote(() => applyRemoteOp(op))
+    },
+    onNodeState: (state) => {
+      applyNodeState(state)
+    },
+    onSaved: (version) => {
+      if (!version) {
+        return
+      }
+      // 别人保存成功：跟上版本号，否则自己下次保存会被判成冲突
+      canvasVersion.value = Math.max(canvasVersion.value, version)
+      if (saveConflict.value) {
+        // 冲突其实是「两侧都在改」：对方的快照已包含转发过去的 op，
+        // 用新版本号再存一次，把本地这份也落库，然后回到正常状态
+        saveConflict.value = false
+        saveState.value = 'saved'
+        void save()
+        return
+      }
+      if (saveState.value === 'dirty') {
+        // 自己有没存完的改动：趁版本号是新的，补一次保存
+        void save()
+      }
+    },
+    onResync: () => {
+      // 离线太久补不齐：本地干净就直接重新拉一遍；本地还有没保存的改动时先落库，
+      // 版本对不上会走冲突条，把「谁覆盖谁」交给用户决定，而不是默默把别人的改动冲掉
+      if (saveConflict.value) {
+        return
+      }
+      if (saveState.value === 'saved') {
+        void load()
+        return
+      }
+      void save()
+    },
+    onEvicted: (message) => {
+      ElMessage.error(message)
+      canvasRole.value = 'VIEWER'
+    }
+  })
+  collab.start()
+  rebuildBaseline()
+}
+
+function stopCollab() {
+  if (collab) {
+    collab.stop()
+    collab = null
+  }
+  peers.value = []
+  collabStatus.value = 'offline'
+  collabCanvasId = 0
+  if (flushTimer) {
+    clearTimeout(flushTimer)
+    flushTimer = null
+  }
+}
+
+function onStagePointerMove(event: PointerEvent) {
+  if (!collab) {
+    return
+  }
+  const point = screenToFlowCoordinate({ x: event.clientX, y: event.clientY })
+  lastCursor = { x: Math.round(point.x), y: Math.round(point.y) }
+  collab.presence(lastCursor, selectedIds.value)
+}
+
+function onStageLeave() {
+  collab?.presence(null, selectedIds.value, true)
+}
+
+/** 只把结构相关的字段纳入历史对比，避免进度条刷新产生一堆无意义的历史步。 */
+const structureKey = computed(() => {
+  const brief = nodes.value.map((node) => {
+    const { status, progress, error, jobId, ...rest } = node.data
+    const size = nodeSize(node)
+    return [node.id, node.data.type, Math.round(node.position.x), Math.round(node.position.y), size.width, size.height, rest]
+  })
+  const links = edges.value.map((edge) => [edge.id, edge.source, edge.target])
+  return JSON.stringify({ brief, links })
+})
+
+watch(structureKey, () => {
+  // 远端改动不该进本地撤销栈，否则 ⌘Z 会把别人的操作一起撤掉
+  if (suppressHistory || applyingHistory || !hydrated || remoteDepth > 0) {
+    return
+  }
+  scheduleHistory()
+})
+
+watch(
+  () => [nodes.value, edges.value],
+  () => {
+    if (!hydrated) {
+      return
+    }
+    // 远端改动照原样应用即可：对方会保存，自己不需要再存一遍
+    if (remoteDepth > 0) {
+      return
+    }
+    scheduleCollabFlush()
+    // 冲突期间不再排自动保存：先把「载入最新 / 覆盖保存」的决定交给用户
+    if (saveConflict.value) {
+      return
+    }
+    saveState.value = 'dirty'
+    if (saveTimer) {
+      clearTimeout(saveTimer)
+    }
+    saveTimer = setTimeout(save, 900)
+  },
+  { deep: true }
+)
+
+function touch() {
+  if (saveConflict.value) {
+    return
+  }
+  saveState.value = 'dirty'
+  if (saveTimer) {
+    clearTimeout(saveTimer)
+  }
+  saveTimer = setTimeout(save, 900)
+}
+
+/**
+ * 保存整图。默认带 baseVersion 走乐观锁。
+ * force=true 时丢掉版本比对，明确用本地这份覆盖服务端（用户手动确认过的场景）。
+ */
+async function save(force = false) {
+  if (!hydrated) {
+    return
+  }
+  if (!canEdit.value) {
+    saveState.value = 'saved'
+    return
+  }
+  // 有冲突时自动保存必须停下，否则下一个 900ms 又会把提示刷掉
+  if (saveConflict.value && !force) {
+    return
+  }
+  saveState.value = 'saving'
+  try {
+    const result = await canvasApi.saveGraph(canvasId.value, {
+      nodes: serializeNodes(),
+      edges: serializeEdges(),
+      viewport: JSON.stringify(getViewport()),
+      baseVersion: force ? undefined : canvasVersion.value
+    })
+    canvasVersion.value = result?.version ?? canvasVersion.value + 1
+    saveConflict.value = false
+    saveState.value = 'saved'
+  } catch (e) {
+    if (apiErrorStatus(e) === 409) {
+      saveConflict.value = true
+      saveState.value = 'conflict'
+      return
+    }
+    saveState.value = 'dirty'
+    ElMessage.error(apiErrorMessage(e))
+  }
+}
+
+/** 冲突后重新拉取服务端版本，本地未保存的改动会被丢弃（按钮上已写明）。 */
+async function reloadFromServer() {
+  saveConflict.value = false
+  saveState.value = 'saved'
+  await load()
+  ElMessage.success('已载入最新版本')
+}
+
+/** 冲突后仍然要保留本地这份：不带版本比对直接覆盖，并把版本推到服务端新值。 */
+async function overwriteFromLocal() {
+  if (!canEdit.value) {
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      '将用当前画布覆盖服务器上的最新版本，其他人的改动会丢失。确认继续？',
+      '覆盖保存',
+      { type: 'warning', confirmButtonText: '覆盖', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  await save(true)
+  if (!saveConflict.value) {
+    ElMessage.success('已覆盖为当前版本')
+  }
+}
+
+/** 导出画布压缩包：先把当前画布落库，再由服务端把图数据和素材一起打包下载。 */
+async function exportCanvas() {
+  if (exporting.value) {
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      '将把当前画布与全部素材打包成 zip 下载，导出前会先保存画布；素材较多时打包耗时较长。',
+      '导出画布',
+      { confirmButtonText: '开始导出', cancelButtonText: '取消', type: 'info' }
+    )
+  } catch {
+    return
+  }
+  exporting.value = true
+  const loading = ElLoading.service({ text: '正在打包画布与素材…', background: 'rgba(10,10,20,0.72)' })
+  try {
+    await save()
+    // 服务端版本已被别人推进时导出的会是旧图，先让用户处理冲突
+    if (saveConflict.value) {
+      ElMessage.warning('画布有未解决的冲突，请先「载入最新」或「覆盖保存」再导出')
+      return
+    }
+    await exportCanvasZip(canvasId.value, canvasName.value)
+    ElMessage.success('画布已导出为压缩包（含素材）')
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  } finally {
+    loading.close()
+    exporting.value = false
+  }
+}
+
+function scheduleHistory() {
+  if (historyTimer) {
+    clearTimeout(historyTimer)
+  }
+  historyTimer = setTimeout(() => {
+    history.push(snapshot())
+  }, 320)
+}
+
+function commit() {
+  if (suppressHistory || applyingHistory) {
+    return
+  }
+  // 统一交给防抖入口：commit 自己再压一次会让同一次改动记两步，⌘Z 看起来没反应
+  scheduleHistory()
+  touch()
+}
+
+// 同一个画布组件内切换画板时路由参数会变，组件被复用，需要主动重新载入。
+watch(
+  () => route.params.canvasId,
+  (next, prev) => {
+    if (next && prev && next !== prev) {
+      load()
+    }
+  }
+)
+
+function undo() {
+  const raw = history.undo()
+  if (!raw) {
+    return
+  }
+  applySnapshot(raw)
+}
+
+function redo() {
+  const raw = history.redo()
+  if (!raw) {
+    return
+  }
+  applySnapshot(raw)
+}
+
+function applySnapshot(raw: string) {
+  applyingHistory = true
+  suppressHistory = true
+  try {
+    const parsed = JSON.parse(raw) as { nodes: CanvasNodeDto[]; edges: any[] }
+    nodes.value = parsed.nodes.map(toFlowNode)
+    edges.value = parsed.edges.map(toFlowEdge)
+    selectedIds.value = []
+  } finally {
+    nextTick(() => {
+      applyingHistory = false
+      setTimeout(() => {
+        suppressHistory = false
+      }, 60)
+    })
+  }
+  touch()
+}
+
+/* ---------- 节点操作 ---------- */
+
+/** 只读成员的结构性操作统一在这里拦一下，顺手提示一次（不反复刷屏）。 */
+let readonlyHintAt = 0
+function ensureEditable(): boolean {
+  if (canEdit.value) {
+    return true
+  }
+  if (Date.now() - readonlyHintAt > 3000) {
+    readonlyHintAt = Date.now()
+    ElMessage.warning('你对这个项目只有只读权限，改动不会保存')
+  }
+  return false
+}
+
+function addNode(type: string, preset: Partial<CanvasNodeData> = {}, position?: { x: number; y: number }) {
+  const spec = specOf(type)
+  const rect = stageRef.value?.getBoundingClientRect()
+  const center = position
+    ? position
+    : rect
+      ? screenToFlowCoordinate({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
+      : { x: 120, y: 120 }
+  const offset = (nodes.value.length % 5) * 26
+  const id = `${type.toLowerCase()}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`
+  const node: Node = {
+    id,
+    type,
+    position: { x: Math.round(center.x - spec.size.width / 2 + offset), y: Math.round(center.y - spec.size.height / 2 + offset) },
+    style: { width: `${spec.size.width}px`, height: `${spec.size.height}px` },
+    data: { ...defaultData(type), title: '', ...preset }
+  }
+  // 选中态以 Vue Flow 的 node.selected 为准：直接在模型节点上标记，
+  // 否则下方 selected 位图 watcher 会用全 false 位图把选中清掉，新节点不出浮层。
+  nodes.value.forEach((item) => {
+    if (item.selected) {
+      item.selected = false
+    }
+  })
+  nodes.value.push({ ...node, selected: true })
+  ensureModels(type)
+  commit()
+  return id
+}
+
+function createFromMenu(type: NodeKind) {
+  if (!ensureEditable()) {
+    return
+  }
+  addNode(type)
+  addOpen.value = false
+}
+
+function ensureModels(type: string) {
+  const capability = capabilityOf(type)
+  if (!capability || models.value[capability]) {
+    return
+  }
+  modelApi
+    .models(capability)
+    .then((rows) => (models.value[capability] = rows))
+    .catch((e) => ElMessage.error(apiErrorMessage(e)))
+}
+
+function modelsFor(type: string) {
+  const capability = capabilityOf(type)
+  return capability ? models.value[capability] ?? [] : []
+}
+
+/** 线型对齐 libTV：细的贝塞尔曲线，两端从端口中心（正好是节点边框）起笔，不留缝。 */
+const EDGE_STYLE = {
+  type: 'default',
+  animated: false,
+  pathOptions: { curvature: 0.42 },
+  style: { strokeWidth: 1.25 }
+} as const
+
+/** 连线 id 独立生成，不拼接两端节点 id，避免长度随节点 id 膨胀。 */
+function edgeId() {
+  return `e-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+}
+
+function connectNodes(source: string | null | undefined, target: string | null | undefined, sourceHandle?: string | null, targetHandle?: string | null) {
+  if (!source || !target || source === target) {
+    return false
+  }
+  if (edges.value.some((edge) => edge.source === source && edge.target === target)) {
+    return false
+  }
+  edges.value.push({
+    id: edgeId(),
+    source,
+    target,
+    sourceHandle: sourceHandle ?? undefined,
+    targetHandle: targetHandle ?? undefined,
+    ...EDGE_STYLE
+  })
+  commit()
+  return true
+}
+
+/** 拖线过程中记下起点，松手落在节点任意位置都能连上（Vue Flow 默认只认端口）。 */
+let draggedFrom: { nodeId: string; handleType: string } | null = null
+let lastConnectAt = 0
+
+function onConnectStart(params: { nodeId?: string | null; handleType?: string | null }) {
+  draggedFrom = params.nodeId ? { nodeId: params.nodeId, handleType: params.handleType ?? 'source' } : null
+}
+
+function onConnect(params: { source?: string | null; target?: string | null; sourceHandle?: string | null; targetHandle?: string | null }) {
+  if (!ensureEditable()) {
+    return
+  }
+  lastConnectAt = Date.now()
+  connectNodes(params.source, params.target, params.sourceHandle, params.targetHandle)
+}
+
+function onConnectEnd(event: MouseEvent | TouchEvent | undefined) {
+  const from = draggedFrom
+  draggedFrom = null
+  if (!event || !from || Date.now() - lastConnectAt < 160) {
+    return
+  }
+  const point = 'changedTouches' in event ? event.changedTouches[0] : event
+  if (!point) {
+    return
+  }
+  const hit = document.elementFromPoint(point.clientX, point.clientY)
+  // 落在 Dock / 顶栏这类浮层上不算画布空白，避免误弹菜单
+  if (hit?.closest('.dock, .canvas-top, .sidebar')) {
+    return
+  }
+  const target = hit?.closest('.vue-flow__node')
+  const nodeId = target?.getAttribute('data-id')
+  if (nodeId && nodeId !== from.nodeId) {
+    const linked =
+      from.handleType === 'target' ? connectNodes(nodeId, from.nodeId) : connectNodes(from.nodeId, nodeId)
+    if (linked) {
+      notify('已连线', 'success')
+    }
+    return
+  }
+  if (nodeId === from.nodeId) {
+    return
+  }
+  // 空白处松手：在落点弹出「引用该节点生成」，选完就在那里长出新节点并连上
+  connectMenu.value = {
+    open: true,
+    x: Math.round(point.clientX + 10),
+    y: Math.round(point.clientY + 10),
+    flow: screenToFlowCoordinate({ x: point.clientX, y: point.clientY }),
+    sourceId: from.nodeId,
+    handleType: from.handleType === 'target' ? 'target' : 'source'
+  }
+}
+
+/**
+ * 选中状态以 Vue Flow 的 node.selected 为准（它负责处理 ⌘/Ctrl/Shift 点选、
+ * 框选、Esc 取消），这里只把它同步到 selectedIds，供底部 Dock、删除、复制读。
+ */
+function syncSelectionFromNodes() {
+  selectedIds.value = nodes.value.filter((node) => node.selected).map((node) => node.id)
+}
+
+function applySelection(ids: string[]) {
+  const set = new Set(ids)
+  nodes.value.forEach((node) => {
+    const on = set.has(node.id)
+    if (!!node.selected !== on) {
+      node.selected = on
+    }
+  })
+  selectedIds.value = [...ids]
+}
+
+// Vue Flow 1.x 没有 selection-change 事件，框选/点选只会改 node.selected，
+// 这里监听选中位图，把结果同步给 selectedIds（Dock、删除、复制都读它）。
+watch(
+  () => nodes.value.reduce((mask, node) => `${mask}${node.selected ? '1' : '0'}`, ''),
+  () => syncSelectionFromNodes()
+)
+
+function onNodeClick(payload: { node: Node; event: MouseEvent | TouchEvent }) {
+  // 批量关联：把选中的节点都连到点中的目标节点
+  if (batchConnectActive.value) {
+    if (payload.node.type === 'FRAME' || selectedIds.value.includes(payload.node.id)) {
+      return
+    }
+    batchConnectActive.value = false
+    const sources = nodes.value.filter(
+      (n) => selectedIds.value.includes(n.id) && n.type !== 'FRAME'
+    )
+    let linked = 0
+    for (const source of sources) {
+      if (connectNodes(source.id, payload.node.id)) {
+        linked++
+      }
+    }
+    const label = (payload.node.data.title as string) || specOf(payload.node.data.type).label
+    notify(linked ? `已把 ${linked} 个节点连到「${label}」` : '这些连线已经存在', linked ? 'success' : 'info')
+    return
+  }
+  if (pickConnectFor.value && payload.node.id !== pickConnectFor.value) {
+    const target = pickConnectFor.value
+    pickConnectFor.value = null
+    if (connectNodes(payload.node.id, target)) {
+      notify('已连线', 'success')
+    } else {
+      notify('这两个节点已经连过了', 'info')
+    }
+    return
+  }
+  // 选中集合交给 watch(nodes.selected) 同步，这里不再写死成单选，
+  // 否则 Ctrl/Shift 点选出来的多选会被这一行清掉。
+  // 但多选状态下单击其中一个（没按修饰键），收敛成只选它，符合直觉。
+  const native = payload.event as MouseEvent
+  const additive = !!(native && (native.metaKey || native.ctrlKey || native.shiftKey))
+  if (!additive && selectedIds.value.length > 1) {
+    applySelection([payload.node.id])
+  }
+  ensureModels(payload.node.data.type)
+  closePanels()
+}
+
+let lastPaneClick = 0
+
+function onPaneClick(event?: MouseEvent) {
+  applySelection([])
+  closePanels()
+  const now = Date.now()
+  if (event && now - lastPaneClick < 320) {
+    lastPaneClick = 0
+    const rect = stageRef.value?.getBoundingClientRect()
+    const point = rect
+      ? screenToFlowCoordinate({ x: event.clientX, y: event.clientY })
+      : { x: 200, y: 200 }
+    addNode('IMAGE', {}, point)
+    return
+  }
+  lastPaneClick = now
+}
+
+/** 拖动过程中胶囊与提示词条都不出现，松手（dragStop 重新选中）后才回来。 */
+const nodeDragging = ref(false)
+
+/* ---------- 拖动对齐参照线 ---------- */
+
+/** 参照线位置（flow 坐标）：x=竖线所在列，y=横线所在行，null 表示当前没有对齐。 */
+const guides = ref<{ x: number | null; y: number | null }>({ x: null, y: null })
+/** 吸附半径（flow 坐标），缩放时会跟着变屏幕像素，够用。 */
+const SNAP_DISTANCE = 8
+
+
+function onNodeDragStart() {
+  nodeDragging.value = true
+}
+
+/** 节点绝对坐标：挂组的成员按父背板位置换算。 */
+function absPos(n: Node) {
+  const parentKey = n.data.parentNode as string | undefined
+  if (parentKey) {
+    const parent = nodes.value.find((item) => item.id === parentKey)
+    if (parent) {
+      return { x: parent.position.x + n.position.x, y: parent.position.y + n.position.y }
+    }
+  }
+  return { x: n.position.x, y: n.position.y }
+}
+
+/** 节点对齐线候选：左/中/右 与 上/中/下（绝对坐标）。 */
+function nodeAlignLines(n: Node) {
+  const spec = specOf(String(n.type))
+  const style = (n.style ?? {}) as Record<string, unknown>
+  const w = Number.parseFloat(String(style.width ?? '')) || spec.size.width
+  const h = Number.parseFloat(String(style.height ?? '')) || spec.size.height
+  const p = absPos(n)
+  return {
+    xs: [p.x, p.x + w / 2, p.x + w],
+    ys: [p.y, p.y + h / 2, p.y + h]
+  }
+}
+
+function onNodeDrag({ node, nodes: draggedNodes }: { node: Node; nodes: Node[] }) {
+  if (!canEdit.value || draggedNodes.length > 1) {
+    guides.value = { x: null, y: null }
+    return
+  }
+  // 整组拖动不做吸附：多节点组合各自找线会互相拉扯
+  const snap = computeSnap(node)
+  guides.value = { x: snap.gx, y: snap.gy }
+  // 拖动中只做视觉吸附（每次 mousemove 会被拖拽重算覆盖，最终落点由 dragStop 保证）
+  if (snap.dx) {
+    node.position.x += snap.dx
+  }
+  if (snap.dy) {
+    node.position.y += snap.dy
+  }
+}
+
+/** 在其余节点中找最近的边/中心对齐线，返回吸附位移与参照线位置。 */
+function computeSnap(node: Node): { dx: number; dy: number; gx: number | null; gy: number | null } {
+  const self = nodeAlignLines(node)
+  let bestX: { delta: number; at: number } | null = null
+  let bestY: { delta: number; at: number } | null = null
+  for (const other of nodes.value) {
+    if (other.id === node.id) {
+      continue
+    }
+    const otherLines = nodeAlignLines(other)
+    for (const x of self.xs) {
+      for (const cx of otherLines.xs) {
+        const d = cx - x
+        if (Math.abs(d) <= SNAP_DISTANCE && (!bestX || Math.abs(d) < Math.abs(bestX.delta))) {
+          bestX = { delta: d, at: cx }
+        }
+      }
+    }
+    for (const y of self.ys) {
+      for (const cy of otherLines.ys) {
+        const d = cy - y
+        if (Math.abs(d) <= SNAP_DISTANCE && (!bestY || Math.abs(d) < Math.abs(bestY.delta))) {
+          bestY = { delta: d, at: cy }
+        }
+      }
+    }
+  }
+  return { dx: bestX?.delta ?? 0, dy: bestY?.delta ?? 0, gx: bestX?.at ?? null, gy: bestY?.at ?? null }
+}
+
+function onNodeDragStop(payload: { node: Node; nodes: Node[] }) {
+  nodeDragging.value = false
+  // 松手时最终吸附：事件流末尾可能丢帧，落点必须保证对齐。
+  // 渲染跟 payload 节点走，保存跟模型节点走，两边都要改。
+  if (canEdit.value && payload.nodes.length === 1) {
+    const snap = computeSnap(payload.node)
+    if (snap.dx || snap.dy) {
+      payload.node.position.x += snap.dx
+      payload.node.position.y += snap.dy
+      const modelNode = nodes.value.find((item) => item.id === payload.node.id)
+      if (modelNode && modelNode !== payload.node) {
+        modelNode.position.x = payload.node.position.x
+        modelNode.position.y = payload.node.position.y
+      }
+    }
+  }
+  guides.value = { x: null, y: null }
+  // 松手才选中被拖的节点：胶囊与提示词条在松开时出现（按下/拖动过程中不出现）。
+  // 整组拖动（nodes.length > 1）时保留原多选，不收敛。
+  if (payload.nodes.length <= 1) {
+    applySelection([payload.node.id])
+  }
+  commit()
+}
+
+function onViewportChange(viewport: { x: number; y: number; zoom: number }) {
+  zoom.value = viewport.zoom
+  vp.value = { x: viewport.x, y: viewport.y, zoom: viewport.zoom }
+}
+
+/* ---------- 多选胶囊工具栏 / 打组 / 批量关联 ---------- */
+
+const groupMenuOpen = ref(false)
+const batchConnectActive = ref(false)
+
+/** 多选节点的包围盒（flow 坐标）。 */
+const selectionBox = computed(() => {
+  if (selectedIds.value.length < 2 || nodeDragging.value) {
+    return null
+  }
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const id of selectedIds.value) {
+    const node = nodes.value.find((item) => item.id === id)
+    if (!node) continue
+    const size = nodeSize(node)
+    const p = absPos(node)
+    minX = Math.min(minX, p.x)
+    minY = Math.min(minY, p.y)
+    maxX = Math.max(maxX, p.x + size.width)
+    maxY = Math.max(maxY, p.y + size.height)
+  }
+  if (!Number.isFinite(minX)) {
+    return null
+  }
+  return { minX, minY, maxX, maxY }
+})
+
+/** 选区胶囊的屏幕定位。 */
+const selectionCapsule = computed(() => {
+  const box = selectionBox.value
+  if (!box || !canEdit.value) {
+    return null
+  }
+  const zoom = vp.value.zoom
+  return {
+    left: vp.value.x + box.minX * zoom,
+    top: vp.value.y + box.minY * zoom,
+    width: (box.maxX - box.minX) * zoom,
+    height: (box.maxY - box.minY) * zoom
+  }
+})
+
+const hasGroupedSelection = computed(() =>
+  nodes.value.some(
+    (node) => selectedIds.value.includes(node.id) && (node.type === 'FRAME' || node.data.parentNode)
+  )
+)
+
+watch([selectedIds, nodeDragging], () => {
+  groupMenuOpen.value = false
+  if (batchConnectActive.value && selectedIds.value.length < 2) {
+    batchConnectActive.value = false
+  }
+})
+
+function groupSelection() {
+  if (!ensureEditable() || selectedIds.value.length < 2) {
+    return
+  }
+  groupMenuOpen.value = false
+  const members = nodes.value.filter(
+    (n) => selectedIds.value.includes(n.id) && n.type !== 'FRAME'
+  )
+  if (members.length < 2) {
+    notify('至少选中两个内容节点才能打组', 'info')
+    return
+  }
+  const boxes = members.map((n) => {
+    const size = nodeSize(n)
+    const p = absPos(n)
+    return { n, x: p.x, y: p.y, w: size.width, h: size.height }
+  })
+  const pad = 28
+  const titleSpace = 40
+  const minX = Math.min(...boxes.map((b) => b.x)) - pad
+  const minY = Math.min(...boxes.map((b) => b.y)) - titleSpace
+  const maxX = Math.max(...boxes.map((b) => b.x + b.w)) + pad
+  const maxY = Math.max(...boxes.map((b) => b.y + b.h)) + pad
+  const groupIndex = nodes.value.filter((n) => n.type === 'FRAME').length + 1
+  const id = `frame-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`
+  // 挂组：成员坐标转成相对背板，Vue Flow 的 parentNode 会带着整组一起拖动
+  for (const b of boxes) {
+    b.n.data.parentNode = id
+    b.n.position.x -= minX
+    b.n.position.y -= minY
+  }
+  nodes.value.push({
+    id,
+    type: 'FRAME',
+    position: { x: minX, y: minY },
+    style: { width: `${maxX - minX}px`, height: `${maxY - minY}px` },
+    data: { ...defaultData('FRAME'), title: `Group ${groupIndex}` }
+  })
+  commit()
+  notify(`已打组为 Group ${groupIndex}，拖动背板可整组移动`, 'success')
+}
+
+function ungroupSelection() {
+  if (!ensureEditable()) {
+    return
+  }
+  groupMenuOpen.value = false
+  const frames = nodes.value.filter((n) => n.type === 'FRAME' && selectedIds.value.includes(n.id))
+  if (!frames.length) {
+    notify('选区里没有可解散的组', 'info')
+    return
+  }
+  const freed: string[] = []
+  for (const frame of frames) {
+    for (const child of nodes.value) {
+      if (child.data.parentNode !== frame.id) continue
+      child.position.x += frame.position.x
+      child.position.y += frame.position.y
+      delete child.data.parentNode
+      freed.push(child.id)
+    }
+  }
+  const frameIds = new Set(frames.map((f) => f.id))
+  nodes.value = nodes.value.filter((n) => !frameIds.has(n.id))
+  nodes.value.forEach((n) => {
+    n.selected = freed.includes(n.id)
+  })
+  selectedIds.value = freed
+  commit()
+  notify('已解散打组', 'success')
+}
+
+function downloadSelection() {
+  const media = nodes.value.filter((n) => selectedIds.value.includes(n.id) && n.data.url)
+  if (!media.length) {
+    notify('选区里没有可下载的媒体产物', 'info')
+    return
+  }
+  media.forEach((n) => downloadNode(n.id))
+}
+
+async function saveSelectionToAssets() {
+  const media = nodes.value.filter(
+    (n) => selectedIds.value.includes(n.id) && n.data.url && !n.data.assetId
+  )
+  if (!media.length) {
+    notify('选区里的产物都已入库，或没有媒体', 'info')
+    return
+  }
+  for (const n of media) {
+    await uploadMediaToAssets({
+      id: n.id,
+      url: n.data.url as string,
+      title: (n.data.title as string) || ''
+    })
+  }
+}
+
+function startBatchConnect() {
+  if (!ensureEditable() || selectedIds.value.length < 2) {
+    return
+  }
+  batchConnectActive.value = true
+  notify(`点一个目标节点，把选中的 ${selectedIds.value.length} 个节点都连到它；Esc 取消`, 'info')
+}
+
+function removeNode(nodeId: string) {  nodes.value = nodes.value.filter((node) => node.id !== nodeId)
+  edges.value = edges.value.filter((edge) => edge.source !== nodeId && edge.target !== nodeId)
+  selectedIds.value = selectedIds.value.filter((id) => id !== nodeId)
+  commit()
+}
+
+function deleteSelection() {
+  if (!ensureEditable() || !selectedIds.value.length) {
+    return
+  }
+  const removing = new Set(selectedIds.value)
+  nodes.value = nodes.value.filter((node) => !removing.has(node.id))
+  edges.value = edges.value.filter((edge) => !removing.has(edge.source) && !removing.has(edge.target))
+  selectedIds.value = []
+  commit()
+}
+
+/**
+ * 克隆节点并带上关联关系（对齐参考项目）：
+ * - 内部边（两端都在被复制集合里）：两端 id 都映射到副本；
+ * - 入边（外部节点 → 被复制节点）：保留原上游，只把目标换成副本，等于副本沿用同一份参考来源；
+ * - 出边（被复制节点 → 外部节点）：不复制，避免让原有下游突然引用副本。
+ */
+function cloneNodesWithEdges(sourceIds: string[], offset: { x: number; y: number }): string[] {
+  const sources = sourceIds
+    .map((id) => nodes.value.find((node) => node.id === id))
+    .filter((node): node is Node => !!node)
+  if (!sources.length) {
+    return []
+  }
+  const stamp = Date.now().toString(36)
+  const idMap = new Map<string, string>()
+  const newIds: string[] = []
+  sources.forEach((source, index) => {
+    const newId = `${source.data.type.toLowerCase()}-${stamp}-${index}-${Math.random().toString(36).slice(2, 5)}`
+    idMap.set(source.id, newId)
+    newIds.push(newId)
+    const copy = JSON.parse(JSON.stringify(source.data)) as CanvasNodeData
+    copy.status = 'IDLE'
+    copy.progress = 0
+    copy.error = ''
+    copy.jobId = null
+    const size = nodeSize(source)
+    nodes.value.push({
+      id: newId,
+      type: source.type,
+      position: { x: source.position.x + offset.x, y: source.position.y + offset.y },
+      style: { width: `${size.width}px`, height: `${size.height}px` },
+      data: copy
+    })
+  })
+
+  const copiedSet = new Set(sources.map((node) => node.id))
+  // 副本的组归属：父背板也一起复制了就挂新背板，否则脱离原组转绝对坐标
+  for (const newId of newIds) {
+    const node = nodes.value.find((item) => item.id === newId)
+    if (!node) continue
+    const parentKey = node.data.parentNode as string | undefined
+    if (!parentKey) continue
+    const mapped = idMap.get(parentKey)
+    if (mapped) {
+      node.data.parentNode = mapped
+    } else {
+      const parent = sources.find((s) => s.id === parentKey)
+      if (parent) {
+        node.position.x += parent.position.x
+        node.position.y += parent.position.y
+      }
+      delete node.data.parentNode
+    }
+  }
+  const nodeExists = (id: string) => nodes.value.some((node) => node.id === id)
+  const newEdges: any[] = []
+  edges.value.forEach((edge) => {
+    if (copiedSet.has(edge.source) && copiedSet.has(edge.target)) {
+      newEdges.push({
+        ...edge,
+        id: edgeId(),
+        source: idMap.get(edge.source) ?? edge.source,
+        target: idMap.get(edge.target) ?? edge.target
+      })
+    } else if (copiedSet.has(edge.target) && !copiedSet.has(edge.source) && nodeExists(edge.source)) {
+      newEdges.push({ ...edge, id: edgeId(), target: idMap.get(edge.target) ?? edge.target })
+    }
+  })
+  edges.value.push(...newEdges)
+  return newIds
+}
+
+function duplicateNode(nodeId: string) {
+  const newIds = cloneNodesWithEdges([nodeId], { x: 44, y: 44 })
+  if (!newIds.length) {
+    return
+  }
+  selectedIds.value = [newIds[0]]
+  commit()
+}
+
+function duplicateSelection() {
+  if (!ensureEditable()) {
+    return
+  }
+  const newIds = cloneNodesWithEdges([...selectedIds.value], { x: 44, y: 44 })
+  if (!newIds.length) {
+    return
+  }
+  selectedIds.value = newIds
+  commit()
+}
+
+function resizeNode(nodeId: string, width: number, height: number) {
+  const node = findGraphNode(nodeId) ?? findNode(nodeId)
+  if (!node) {
+    return
+  }
+  const spec = specOf(node.data.type)
+  const style = {
+    ...(node.style ?? {}),
+    width: `${Math.round(Math.max(spec.min.width, width))}px`,
+    height: `${Math.round(Math.max(spec.min.height, height))}px`
+  }
+  node.style = style
+  updateNode(nodeId, { style })
+}
+
+/** 按画幅同步媒体节点宽高：横屏基准宽 352、竖屏取一半，另一边按比例推算。 */
+function syncNodeRatio(nodeId: string, size: string) {
+  const node = findNode(nodeId)
+  if (!node || !VERSIONED_TYPES.has(node.data.type)) {
+    return
+  }
+  const display = mediaDisplaySize(size)
+  if (!display) {
+    return
+  }
+  const style = { ...(node.style ?? {}), width: `${display.width}px`, height: `${display.height}px` }
+  node.style = style
+  updateNode(nodeId, { style })
+}
+
+const mediaSizePromises = new Map<string, Promise<string | null>>()
+
+/** 读取图片/视频产物的真实像素尺寸，用来把节点比例调到和画面一致。 */
+function detectMediaSize(url: string, type: 'IMAGE' | 'VIDEO'): Promise<string | null> {
+  const cached = mediaSizePromises.get(url)
+  if (cached) {
+    return cached
+  }
+  const pending = new Promise<string | null>((resolve) => {
+    let settled = false
+    const finish = (width: number, height: number) => {
+      if (settled) {
+        return
+      }
+      settled = true
+      resolve(width > 0 && height > 0 ? `${width}x${height}` : null)
+    }
+    if (type === 'IMAGE') {
+      const image = new Image()
+      image.onload = () => finish(image.naturalWidth, image.naturalHeight)
+      image.onerror = () => finish(0, 0)
+      image.src = url
+    } else {
+      const video = document.createElement('video')
+      video.preload = 'metadata'
+      video.muted = true
+      video.onloadedmetadata = () => {
+        finish(video.videoWidth, video.videoHeight)
+        video.removeAttribute('src')
+        video.load()
+      }
+      video.onerror = () => finish(0, 0)
+      video.src = url
+    }
+  })
+  mediaSizePromises.set(url, pending)
+  return pending
+}
+
+/** 产物挂上节点后：按真实尺寸重设显示比例，不改写生成参数 size。 */
+async function fitNodeToMedia(nodeId: string) {
+  const node = findNode(nodeId)
+  if (!node || !node.data.url || !VERSIONED_TYPES.has(node.data.type)) {
+    return
+  }
+  const url = node.data.url
+  const type = node.data.type as 'IMAGE' | 'VIDEO'
+  const size = await detectMediaSize(url, type)
+  if (!size) {
+    return
+  }
+  const current = findNode(nodeId)
+  if (!current || current.data.url !== url) {
+    return
+  }
+  current.data.mediaSize = size
+  syncNodeRatio(nodeId, size)
+  commit()
+}
+
+function currentZoom() {
+  return getViewport().zoom || 1
+}
+
+function selectAll() {
+  applySelection(nodes.value.map((node) => node.id))
+}
+
+/* ---------- 生成 ---------- */
+
+function findNode(nodeId: string) {
+  return nodes.value.find((node) => node.id === nodeId) ?? null
+}
+
+function upstreamNodes(nodeId: string): any[] {
+  const result: any[] = []
+  const seen = new Set<string>([nodeId])
+  const queue = [nodeId]
+  while (queue.length) {
+    const current = queue.shift()!
+    edges.value
+      .filter((edge) => edge.target === current)
+      .forEach((edge) => {
+        if (seen.has(edge.source)) {
+          return
+        }
+        seen.add(edge.source)
+        const source = findNode(edge.source)
+        if (source) {
+          result.push(source)
+          queue.push(source.id)
+        }
+      })
+  }
+  return result
+}
+
+function buildParams(data: CanvasNodeData) {
+  // 提示词条里平铺的配置项都会随生成任务一起提交，服务商不认的字段由后端忽略。
+  const common = {
+    quality: data.quality || '',
+    count: Number(data.count || 1) || 1,
+    negativePrompt: data.negativePrompt || '',
+    referenceMode: data.referenceMode || 'all',
+    references: (data.references ?? []).map((item) => item.url).filter(Boolean)
+  }
+  switch (data.type) {
+    case 'IMAGE':
+      return {
+        ...common,
+        size: data.size ?? '1792x1024',
+        // 比例字段单独提交：多数服务商文档要求 aspect_ratio 是 16:9 这类枚举，像素走 size。
+        ratio: (data.ratio as string) || ratioForPixels(data.size) || '16:9'
+      }
+    case 'VIDEO':
+      return {
+        ...common,
+        size: data.size ?? '1280x720',
+        duration: String(data.duration ?? '5'),
+        ratio: (data.ratio as string) || ratioForPixels(data.size) || '16:9'
+      }
+    case 'AUDIO':
+      return { ...common, voice: data.voice ?? 'alloy', format: data.format ?? 'mp3' }
+    default:
+      return common
+  }
+}
+
+/** 把上游「生成配置」「技能」节点合并进来，让连线真正影响生成参数。 */
+function collectContext(nodeId: string) {
+  const node = findNode(nodeId)!
+  const ups = upstreamNodes(nodeId)
+  const config = ups.find((item) => item.data.type === 'CONFIG')?.data.config as
+    | { size?: string; duration?: string; negativePrompt?: string; suffix?: string }
+    | undefined
+  const skillNode = ups.find((item) => item.data.type === 'SKILL')
+  const promptParts = [node.data.prompt?.trim(), config?.suffix?.trim()].filter(Boolean) as string[]
+  const params: Record<string, unknown> = { ...buildParams(node.data) }
+  if (config?.size && node.data.type !== 'AUDIO' && node.data.type !== 'TEXT') {
+    params.size = config.size
+  }
+  if (config?.duration && node.data.type === 'VIDEO') {
+    params.duration = config.duration
+  }
+  if (config?.negativePrompt) {
+    params.negativePrompt = config.negativePrompt
+  }
+  // 连线上的上游图片 / 视频就是这次生成的关联资产，作为参考素材一起提交；
+  // 之前只画了线却没进 references，模型拿不到任何参考图。
+  if (node.data.type === 'IMAGE' || node.data.type === 'VIDEO') {
+    const linked = ups
+      .filter((item) => ['IMAGE', 'VIDEO'].includes(item.data.type) && item.data.url)
+      .map((item) => item.data.url as string)
+    if (linked.length) {
+      const merged = new Set<string>([...(params.references as string[]), ...linked])
+      params.references = [...merged]
+    }
+  }
+  const skillId = node.data.skillId ?? skillNode?.data.skillId ?? null
+  return { prompt: promptParts.join('\n'), params, skillId: skillId ?? undefined }
+}
+
+async function generate(nodeId: string) {
+  const node = findNode(nodeId)
+  if (!node) {
+    return
+  }
+  const capability = capabilityOf(node.data.type)
+  if (!capability) {
+    return
+  }
+  const pool = modelsFor(node.data.type)
+  const model = pool.find((item) => item.modelKey === node.data.modelKey) ?? pool[0]
+  if (!model) {
+    ElMessage.warning('先在设置里添加可用模型渠道')
+    return
+  }
+  const context = collectContext(nodeId)
+  if (!context.prompt) {
+    ElMessage.warning('先填写提示词')
+    node.data.promptOpen = true
+    return
+  }
+  node.data.modelKey = model.modelKey
+  node.data.status = 'RUNNING'
+  node.data.progress = 6
+  node.data.error = ''
+  node.data.jobId = null
+  touch()
+  try {
+    const job = await jobApi.create({
+      capability,
+      channelId: model.channelId,
+      modelKey: model.modelKey,
+      prompt: context.prompt,
+      params: context.params,
+      projectId: projectId.value,
+      canvasId: canvasId.value,
+      nodeKey: node.id,
+      skillId: context.skillId
+    })
+    node.data.jobId = job.id
+    pollJob(job.id, node.id)
+  } catch (e) {
+    node.data.status = 'ERROR'
+    node.data.error = apiErrorMessage(e)
+    ElMessage.error(node.data.error)
+  }
+}
+
+function pollJob(jobId: number, nodeId: string) {
+  const started = Date.now()
+  const tick = async () => {
+    const node = findNode(nodeId)
+    if (!node) {
+      pollTimers.delete(nodeId)
+      return
+    }
+    try {
+      const job = await jobApi.get(jobId)
+      if (job.status === 'SUCCEEDED') {
+        applyResult(node, job)
+        pollTimers.delete(nodeId)
+        return
+      }
+      if (job.status === 'FAILED' || job.status === 'CANCELED') {
+        node.data.status = 'ERROR'
+        node.data.error = job.errorMessage || '任务已取消'
+        ElMessage.error(node.data.error)
+        pollTimers.delete(nodeId)
+        commit()
+        return
+      }
+      node.data.progress = job.progress ?? node.data.progress
+    } catch (e) {
+      node.data.status = 'ERROR'
+      node.data.error = apiErrorMessage(e)
+      pollTimers.delete(nodeId)
+      return
+    }
+    if (Date.now() - started < 20 * 60 * 1000) {
+      pollTimers.set(nodeId, setTimeout(tick, 1800))
+    }
+  }
+  pollTimers.set(nodeId, setTimeout(tick, 1200))
+}
+
+function applyResult(node: any, job: JobView) {
+  node.data.status = 'DONE'
+  node.data.progress = 100
+  node.data.text = job.resultText ?? node.data.text
+  if (job.resultAssetUrl) {
+    recordVersion(node.data, job.resultAssetUrl, job.resultAssetId ?? node.data.assetId ?? null)
+    fitNodeToMedia(node.id)
+  }
+  if (node.data.type === 'SCRIPT' && job.resultText) {
+    const shots = parseShots(job.resultText)
+    if (shots.length) {
+      node.data.shots = shots
+      node.data.title = node.data.title || '分镜脚本'
+    }
+  }
+  ElMessage.success('生成完成')
+  commit()
+  loadJobs()
+}
+
+/** 从模型输出里抠出分镜数组，容忍 ``` 包裹、字段别名与多余说明。 */
+function parseShots(text: string): ShotRow[] {
+  const start = text.indexOf('[')
+  const end = text.lastIndexOf(']')
+  if (start < 0 || end <= start) {
+    return []
+  }
+  try {
+    const rows = JSON.parse(text.slice(start, end + 1)) as Array<Record<string, any>>
+    if (!Array.isArray(rows)) {
+      return []
+    }
+    return rows.slice(0, 24).map((row, index) => ({
+      id: `shot-${Date.now().toString(36)}-${index}`,
+      no: Number(row.shotNumber ?? row.no ?? index + 1),
+      duration: Number(row.durationSeconds ?? row.duration ?? 5),
+      shotSize: String(row.shotSize ?? row.size ?? ''),
+      description: String(row.plotDescription ?? row.description ?? ''),
+      dialogue: String(row.dialogue ?? row.audio ?? ''),
+      camera: String(row.camera ?? row.motion ?? ''),
+      imagePrompt: String(row.imageGenerationPrompt ?? row.imagePrompt ?? row.plotDescription ?? ''),
+      videoPrompt: String(row.videoMotionPrompt ?? row.videoPrompt ?? '')
+    }))
+  } catch {
+    return []
+  }
+}
+
+function cancelRun(nodeId: string) {
+  const node = findNode(nodeId)
+  if (!node?.data.jobId) {
+    return
+  }
+  jobApi
+    .cancel(node.data.jobId)
+    .then(() => {
+      node.data.status = 'ERROR'
+      node.data.error = '已取消'
+      notify('已取消这次生成', 'info')
+    })
+    .catch((e) => ElMessage.error(apiErrorMessage(e)))
+}
+
+/* ---------- 分镜派生 ---------- */
+
+function spawnFromShot(nodeId: string, shotIndex: number, kind: 'IMAGE' | 'VIDEO') {
+  const script = findNode(nodeId)
+  const shot = script?.data.shots?.[shotIndex]
+  if (!script || !shot) {
+    return
+  }
+  const prompt = kind === 'IMAGE' ? shot.imagePrompt || shot.description : shot.videoPrompt || shot.description
+  const position = {
+    x: script.position.x + nodeSize(script).width + 48,
+    y: script.position.y + shotIndex * 220
+  }
+  const id = addNode(
+    kind,
+    {
+      title: `${String(shot.no).padStart(2, '0')} · ${shot.shotSize || (kind === 'IMAGE' ? '分镜图' : '镜头')}`,
+      prompt,
+      promptOpen: true
+    },
+    position
+  )
+  edges.value.push({
+    id: edgeId(),
+    source: nodeId,
+    target: id,
+    ...EDGE_STYLE
+  })
+  commit()
+}
+
+function addShot(nodeId: string) {
+  const node = findNode(nodeId)
+  if (!node) {
+    return
+  }
+  const shots: ShotRow[] = node.data.shots ?? []
+  shots.push({
+    id: `shot-${Date.now().toString(36)}-${shots.length}`,
+    no: shots.length + 1,
+    duration: 5,
+    shotSize: '',
+    description: '',
+    dialogue: '',
+    camera: '',
+    imagePrompt: '',
+    videoPrompt: ''
+  })
+  node.data.shots = shots
+  commit()
+}
+
+function removeShot(nodeId: string, index: number) {
+  const node = findNode(nodeId)
+  if (!node?.data.shots) {
+    return
+  }
+  node.data.shots.splice(index, 1)
+  node.data.shots.forEach((shot: ShotRow, i: number) => {
+    shot.no = i + 1
+  })
+  commit()
+}
+
+/* ---------- 素材 ---------- */
+
+function triggerUpload() {
+  enteringNodeId = selectedIds.value[0] ?? null
+  fileInput.value?.click()
+}
+
+async function onFilePicked(event: Event) {
+  const input = event.target as HTMLInputElement
+  const files = Array.from(input.files ?? [])
+  input.value = ''
+  if (!files.length) {
+    return
+  }
+  const node = enteringNodeId ? findNode(enteringNodeId) : null
+  try {
+    let first = true
+    for (const file of files) {
+      const asset = await assetApi.upload(file, projectId.value ?? undefined)
+      if (node) {
+        recordVersion(node.data, asset.url, asset.id)
+        if (first && !node.data.title) {
+          node.data.title = asset.name
+        }
+        fitNodeToMedia(node.id)
+      } else {
+        const kind = asset.type === 'VIDEO' ? 'VIDEO' : asset.type === 'AUDIO' ? 'AUDIO' : 'IMAGE'
+        const newId = addNode(kind, { url: asset.url, assetId: asset.id, title: asset.name, uploaded: true })
+        fitNodeToMedia(newId)
+      }
+      first = false
+    }
+    commit()
+    ElMessage.success(node ? (files.length > 1 ? `已挂 ${files.length} 个素材到节点` : '已挂到节点上') : '已上传并放到画布')
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  } finally {
+    enteringNodeId = null
+  }
+}
+
+async function onDrop(event: DragEvent) {
+  dragging.value = false
+  if (!ensureEditable()) {
+    return
+  }
+  const files = Array.from(event.dataTransfer?.files ?? [])
+  if (!files.length) {
+    return
+  }
+  const rect = stageRef.value?.getBoundingClientRect()
+  const point = rect
+    ? screenToFlowCoordinate({ x: event.clientX, y: event.clientY })
+    : { x: 100, y: 100 }
+  let index = 0
+  for (const file of files.slice(0, 6)) {
+    try {
+      const asset = await assetApi.upload(file, projectId.value ?? undefined)
+      const kind = asset.type === 'VIDEO' ? 'VIDEO' : asset.type === 'AUDIO' ? 'AUDIO' : 'IMAGE'
+      const newId = addNode(
+        kind,
+        { url: asset.url, assetId: asset.id, title: asset.name, uploaded: true },
+        { x: point.x + index * 40, y: point.y + index * 40 }
+      )
+      fitNodeToMedia(newId)
+      index += 1
+    } catch (e) {
+      ElMessage.error(apiErrorMessage(e))
+    }
+  }
+  if (index > 0) {
+    ElMessage.success(`已导入 ${index} 个素材`)
+  }
+}
+
+
+function clearAsset(nodeId: string) {
+  const node = findNode(nodeId)
+  if (!node) {
+    return
+  }
+  node.data.url = ''
+  node.data.assetId = null
+  node.data.versions = []
+  node.data.versionIndex = 0
+  delete node.data.mediaSize
+  commit()
+}
+
+function downloadNode(nodeId: string) {
+  const node = findNode(nodeId)
+  if (!node?.data.url) {
+    return
+  }
+  const link = document.createElement('a')
+  link.href = node.data.url
+  link.download = `${node.data.title || node.data.type.toLowerCase()}-${dayjs().format('YYYYMMDDHHmmss')}`
+  link.target = '_blank'
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+}
+
+function openAssetsForNode() {
+  assetsVisible.value = true
+  assetTab.value = 'canvas'
+  loadAssets()
+}
+
+/* ---------- 节点产物预览 / 节点信息 ---------- */
+
+const previewOpen = ref(false)
+const infoOpen = ref(false)
+const previewData = ref<CanvasNodeData | null>(null)
+const infoData = ref<CanvasNodeData | null>(null)
+const infoLinked = ref<MediaItem[]>([])
+
+function openPreview(nodeId: string) {
+  const node = findNode(nodeId)
+  if (!node) {
+    return
+  }
+  previewData.value = node.data
+  previewOpen.value = true
+}
+
+function openInfo(nodeId: string) {
+  const node = findNode(nodeId)
+  if (!node) {
+    return
+  }
+  // 复制一份静态快照，避免弹窗打开后节点变化导致内容跳动。
+  infoData.value = JSON.parse(JSON.stringify(node.data)) as CanvasNodeData
+  // 同时把连进这个节点的上游素材一起记下来，信息面板里能看到关联资产
+  infoLinked.value = edges.value
+    .filter((edge) => edge.target === nodeId)
+    .map((edge) => nodes.value.find((item) => item.id === edge.source))
+    .filter(
+      (item): item is NonNullable<typeof item> =>
+        !!item && ['IMAGE', 'VIDEO', 'AUDIO'].includes(item.data?.type) && !!item.data?.url
+    )
+    .map((item) => ({
+      id: item.id,
+      type: item.data.type as string,
+      url: item.data.url as string,
+      title: (item.data.title as string) || ''
+    }))
+  infoOpen.value = true
+}
+
+const extractingAudio = ref(false)
+
+/** 音视频分离：把视频节点的音轨提取成独立的音频节点，放到视频节点右侧。 */
+async function extractAudioNode(nodeId: string) {
+  if (extractingAudio.value) {
+    return
+  }
+  const node = findNode(nodeId)
+  if (!node || !node.data.url) {
+    ElMessage.warning('这个视频还没有产物，无法提取音频')
+    return
+  }
+  extractingAudio.value = true
+  try {
+    const asset = await assetApi.extractAudio(
+      node.data.url,
+      (node.data.title as string) || '视频音频'
+    )
+    const spec = specOf('AUDIO')
+    const videoW = Number(String((node.style as Record<string, unknown> | undefined)?.width ?? '').replace('px', '')) || spec.size.width
+    const pos = {
+      x: (node.position?.x ?? 0) + videoW + 40,
+      y: node.position?.y ?? 0
+    }
+    const audioId = addNode('AUDIO', {
+      title: `${(node.data.title as string) || '视频'} · 音频`,
+      url: asset.url,
+      assetId: asset.id,
+      status: 'DONE'
+    }, pos)
+    // 提取出的音轨属于这个视频的产物，补一条 视频 → 音频 的关联线。
+    connectNodes(nodeId, audioId)
+    ElMessage.success('音频已提取，已放到画布并连接视频节点')
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  } finally {
+    extractingAudio.value = false
+  }
+}
+
+const extractingFrame = ref(false)
+const FRAME_LABELS: Record<'CURRENT' | 'FIRST' | 'LAST', string> = {
+  CURRENT: '当前帧',
+  FIRST: '首帧',
+  LAST: '尾帧'
+}
+
+/** 视频关键帧截取：生成图片节点，并补一条 视频 → 图片 的关联线。 */
+async function extractFrameNode(nodeId: string, mode: 'CURRENT' | 'FIRST' | 'LAST') {
+  if (extractingFrame.value) {
+    return
+  }
+  const node = findNode(nodeId)
+  if (!node || !node.data.url) {
+    ElMessage.warning('这个视频还没有产物，无法截取关键帧')
+    return
+  }
+  extractingFrame.value = true
+  try {
+    const title = (node.data.title as string) || '视频'
+    const asset = await assetApi.extractFrame(node.data.url, `${title} · ${FRAME_LABELS[mode]}`, mode)
+    const videoSpec = specOf('VIDEO')
+    const imageSpec = specOf('IMAGE')
+    const videoW = Number(String((node.style as Record<string, unknown> | undefined)?.width ?? '').replace('px', '')) || videoSpec.size.width
+    const videoH = Number(String((node.style as Record<string, unknown> | undefined)?.height ?? '').replace('px', '')) || videoSpec.size.height
+    const childCount = edges.value.filter((edge) => edge.source === nodeId).length
+    const pos = {
+      x: (node.position?.x ?? 0) + videoW + 40 + imageSpec.size.width / 2,
+      y: (node.position?.y ?? 0) + videoH + 20 + childCount * 60 + imageSpec.size.height / 2
+    }
+    const imageId = addNode('IMAGE', {
+      title: `${title} · ${FRAME_LABELS[mode]}`,
+      url: asset.url,
+      assetId: asset.id,
+      status: 'DONE'
+    }, pos)
+    connectNodes(nodeId, imageId)
+    fitNodeToMedia(imageId)
+    ElMessage.success(`${FRAME_LABELS[mode]}已截取，已放到画布并连接视频节点`)
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  } finally {
+    extractingFrame.value = false
+  }
+}
+
+/* ---------- 截取（按时间区间裁剪音视频） ---------- */
+
+const trimNodeId = ref<string | null>(null)
+const trimming = ref(false)
+
+const trimNode = computed<Node | null>(() => {
+  if (!trimNodeId.value) {
+    return null
+  }
+  const node = nodes.value.find((item) => item.id === trimNodeId.value) ?? null
+  if (!node || !node.data?.url) {
+    return null
+  }
+  return node
+})
+
+const TRIM_BAR_WIDTH = 520
+
+/** 截取浮条贴在节点下边缘居中；超出视口时贴边收进来。 */
+const trimBarBox = computed(() => {
+  const node = trimNode.value
+  if (!node) {
+    return null
+  }
+  const style = (node.style ?? {}) as Record<string, unknown>
+  const width = Number.parseFloat(String(style.width ?? '')) || specOf(node.data.type).size.width
+  const height = Number.parseFloat(String(style.height ?? '')) || specOf(node.data.type).size.height
+  const scale = vp.value.zoom || 1
+  const viewportWidth = window.innerWidth
+  const viewportHeight = window.innerHeight
+  const nodeBottom = vp.value.y + (node.position.y + height) * scale
+  let left = vp.value.x + (node.position.x + width / 2) * scale - TRIM_BAR_WIDTH / 2
+  left = Math.min(Math.max(12, left), Math.max(12, viewportWidth - TRIM_BAR_WIDTH - 12))
+  const top = Math.min(Math.max(12, nodeBottom + 12), Math.max(12, viewportHeight - 64))
+  return { left: Math.round(left), top: Math.round(top), width: TRIM_BAR_WIDTH }
+})
+
+function openTrim(nodeId: string) {
+  const node = findNode(nodeId)
+  if (!node || !node.data.url) {
+    ElMessage.warning('这个节点还没有产物，无法截取')
+    return
+  }
+  if (node.data.type !== 'VIDEO' && node.data.type !== 'AUDIO') {
+    ElMessage.warning('只有音频/视频节点支持截取')
+    return
+  }
+  trimNodeId.value = nodeId
+}
+
+function closeTrim() {
+  trimNodeId.value = null
+}
+
+/** 截取成功后生成同类型节点，放到原节点右侧并连线。 */
+async function applyTrim(start: number, end: number) {
+  const node = trimNode.value
+  if (!node || trimming.value) {
+    return
+  }
+  const type = node.data.type === 'AUDIO' ? 'AUDIO' : 'VIDEO'
+  trimming.value = true
+  try {
+    const title = String(node.data.title || (type === 'AUDIO' ? '音频' : '视频'))
+    const range = `${formatClock(start)}-${formatClock(end)}`
+    const asset = await assetApi.trim(node.data.url, start, end, type, `${title} · 截取 ${range}`)
+    const spec = specOf(type)
+    const style = (node.style ?? {}) as Record<string, unknown>
+    const nodeW = Number.parseFloat(String(style.width ?? '')) || spec.size.width
+    const nodeH = Number.parseFloat(String(style.height ?? '')) || spec.size.height
+    const childCount = edges.value.filter((edge) => edge.source === node.id).length
+    const pos = {
+      x: (node.position?.x ?? 0) + nodeW + 40 + spec.size.width / 2,
+      y: (node.position?.y ?? 0) + nodeH + 20 + childCount * 60 + spec.size.height / 2
+    }
+    const newId = addNode(type, {
+      title: `${title} · 截取 ${range}`,
+      url: asset.url,
+      assetId: asset.id,
+      status: 'DONE'
+    }, pos)
+    connectNodes(node.id, newId)
+    fitNodeToMedia(newId)
+    ElMessage.success('已截取，新片段已放到画布并连接原节点')
+    closeTrim()
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  } finally {
+    trimming.value = false
+  }
+}
+
+/** 秒 → mm:ss，用于片段标题。 */
+function formatClock(seconds: number) {
+  const total = Math.max(0, Math.round(seconds))
+  const m = String(Math.floor(total / 60)).padStart(2, '0')
+  const s = String(total % 60).padStart(2, '0')
+  return `${m}:${s}`
+}
+
+/** 选中别的节点 / 切换画布时收起截取浮条。 */
+watch(
+  selectedIds,
+  (ids) => {
+    collab?.presence(lastCursor, ids, true)
+  },
+  { deep: true }
+)
+
+watch(selectedIds, (ids) => {
+  if (trimNodeId.value && !ids.includes(trimNodeId.value)) {
+    trimNodeId.value = null
+  }
+})
+
+/* ---------- Agent ---------- */
+
+const agentOpen = ref(false)
+
+/** 给助手看的画布快照：只带它决策需要的字段，提示词截断，避免整份图上传。 */
+const agentSnapshot = computed(() => ({
+  nodes: nodes.value.slice(0, 120).map((node) => {
+    const spec = specOf(node.data.type)
+    const style = node.style as Record<string, unknown> | undefined
+    return {
+      id: node.id,
+      type: node.data.type,
+      title: node.data.title || '',
+      prompt: String(node.data.prompt || node.data.text || '').slice(0, 1200),
+      x: Math.round(node.position?.x ?? 0),
+      y: Math.round(node.position?.y ?? 0),
+      width: Number(String(style?.width ?? '').replace('px', '')) || spec.size.width,
+      height: Number(String(style?.height ?? '').replace('px', '')) || spec.size.height,
+      status: node.data.status,
+      hasMedia: !!node.data.url
+    }
+  }),
+  edges: edges.value.map((edge) => ({ id: edge.id, source: edge.source, target: edge.target })),
+  selection: [...selectedIds.value]
+}))
+
+const agentModel = computed(() => {
+  const pool = models.value.TEXT ?? []
+  return (pool.find((item) => item.isDefault) ?? pool[0])?.displayName || ''
+})
+
+function toggleAgent() {
+  agentOpen.value = !agentOpen.value
+  if (agentOpen.value) {
+    historyOpen.value = false
+    addOpen.value = false
+    appearanceOpen.value = false
+    shortcutsOpen.value = false
+  }
+}
+
+function idsOf(raw: unknown): string[] {
+  return Array.isArray(raw) ? raw.map((item) => String(item)).filter(Boolean) : []
+}
+
+/** 助手一次加多个节点时，从画布右侧空位往下排，别叠成一坨。 */
+let agentSlot = 0
+let agentOrigin = { x: 120, y: 120 }
+let agentCreated: string[] = []
+
+function nodeBox(node: any) {
+  const spec = specOf(node.data.type)
+  const style = node.style as Record<string, unknown> | undefined
+  return {
+    x: node.position?.x ?? 0,
+    y: node.position?.y ?? 0,
+    w: Number(String(style?.width ?? '').replace('px', '')) || spec.size.width,
+    h: Number(String(style?.height ?? '').replace('px', '')) || spec.size.height
+  }
+}
+
+function beginAgentLayout() {
+  agentSlot = 0
+  agentCreated = []
+  const rect = stageRef.value?.getBoundingClientRect()
+  const view = getViewport()
+  const zoom = view.zoom || 1
+  if (!rect) {
+    agentOrigin = { x: 120, y: 120 }
+    return
+  }
+  // 落在当前视口里、Agent 面板左侧，用户不用再找新节点；坐标用屏幕点反算回画布。
+  const rightScreenX = Math.max(260, rect.width - 400 - 28)
+  const topScreenY = Math.max(100, rect.height * 0.18)
+  agentOrigin = {
+    x: (rightScreenX - view.x) / zoom,
+    y: (topScreenY - view.y) / zoom
+  }
+}
+
+/** 逐个执行助手给的动作；单个失败不中断，最后把结果回给对话面板。 */
+async function runAgentActions(actions: AgentAction[], done: (summary: string, ok: boolean) => void) {
+  if (!ensureEditable()) {
+    done('只读权限，未执行', false)
+    return
+  }
+  beginAgentLayout()
+  const notes: string[] = []
+  let failed = 0
+  for (const action of actions) {
+    try {
+      const note = await applyAgentAction(action)
+      if (note) {
+        notes.push(note)
+      }
+    } catch (e) {
+      failed++
+      notes.push(`${ACTION_LABEL[action.action] ?? action.action}：${apiErrorMessage(e)}`)
+    }
+  }
+  commit()
+  touch()
+  if (agentCreated.length > 1) {
+    // 一次建多个时别停在被选中的最后一个上，否则提示词条会挡住刚建的节点。
+    selectedIds.value = []
+  }
+  const ok = failed === 0
+  if (!ok) {
+    done(notes.join('；'), false)
+    return
+  }
+  done(notes.length > 0 ? notes.join('；') : '画布已更新', true)
+}
+
+async function applyAgentAction(action: AgentAction): Promise<string> {
+  switch (action.action) {
+    case 'add_node': {
+      const rawType = String(action.type ?? 'IMAGE').toUpperCase()
+      const kind = isNodeKind(rawType) ? rawType : 'IMAGE'
+      const spec = specOf(kind)
+      const preset: Partial<CanvasNodeData> = {
+        title: String(action.title ?? ''),
+        prompt: String(action.prompt ?? '')
+      }
+      if (kind === 'TEXT' || kind === 'AUDIO') {
+        preset.text = String(action.prompt ?? '')
+      }
+      const width = Number(action.width) || spec.size.width
+      const height = Number(action.height) || spec.size.height
+      // 助手给的是左上角坐标（它从快照里读的也是左上角），addNode 需要中心点。
+      const hasPoint = typeof action.x === 'number' && typeof action.y === 'number'
+      const spot = hasPoint
+        ? { x: Number(action.x), y: Number(action.y) }
+        : { x: agentOrigin.x - width, y: agentOrigin.y + agentSlot * (height + 52) }
+      if (!hasPoint) {
+        agentSlot++
+      }
+      const center = { x: spot.x + width / 2, y: spot.y + height / 2 }
+      const id = addNode(kind, preset, center)
+      agentCreated.push(id)
+      if (typeof action.width === 'number' && typeof action.height === 'number') {
+        resizeNode(id, width, height)
+      }
+      if (action.connectFrom) {
+        connectNodes(String(action.connectFrom), id)
+      }
+      return `新建「${action.title || spec.label}」`
+    }
+    case 'update_node': {
+      const node = findGraphNode(String(action.id))
+      if (!node) {
+        throw new Error('节点不存在')
+      }
+      const patch: Record<string, unknown> = {}
+      if (action.title != null) {
+        patch.title = String(action.title)
+      }
+      if (action.prompt != null) {
+        patch.prompt = String(action.prompt)
+        if (node.data.type === 'TEXT') {
+          patch.text = String(action.prompt)
+        }
+      }
+      if (action.text != null) {
+        patch.text = String(action.text)
+      }
+      if (action.size != null) {
+        patch.size = String(action.size)
+      }
+      if (action.duration != null) {
+        patch.duration = String(action.duration)
+      }
+      updateNode(node.id, { data: { ...node.data, ...patch } } as never)
+      return `修改「${node.data.title || specOf(node.data.type).label}」`
+    }
+    case 'delete_nodes': {
+      const ids = idsOf(action.ids)
+      if (ids.length === 0) {
+        throw new Error('没有指定节点')
+      }
+      nodes.value = nodes.value.filter((node) => !ids.includes(node.id))
+      edges.value = edges.value.filter((edge) => !ids.includes(edge.source) && !ids.includes(edge.target))
+      selectedIds.value = selectedIds.value.filter((id) => !ids.includes(id))
+      return `删除 ${ids.length} 个节点`
+    }
+    case 'connect_nodes': {
+      const ok = connectNodes(String(action.sourceId), String(action.targetId))
+      if (!ok) {
+        throw new Error('这两个节点已经连过，或 id 无效')
+      }
+      return '已连线'
+    }
+    case 'disconnect_edges': {
+      const ids = idsOf(action.ids)
+      const before = edges.value.length
+      edges.value = edges.value.filter((edge) => !ids.includes(edge.id))
+      const removed = before - edges.value.length
+      if (removed === 0) {
+        throw new Error('没有找到这些连线')
+      }
+      return `断开 ${removed} 条连线`
+    }
+    case 'move_nodes': {
+      const moves = Array.isArray(action.moves) ? (action.moves as Array<Record<string, unknown>>) : []
+      let count = 0
+      for (const move of moves) {
+        const node = findGraphNode(String(move.id))
+        if (!node || typeof move.x !== 'number' || typeof move.y !== 'number') {
+          continue
+        }
+        updateNode(node.id, { position: { x: Number(move.x), y: Number(move.y) } })
+        count++
+      }
+      if (count === 0) {
+        throw new Error('没有可移动的节点')
+      }
+      return `移动 ${count} 个节点`
+    }
+    case 'duplicate_node': {
+      const id = String(action.id)
+      if (!findGraphNode(id)) {
+        throw new Error('节点不存在')
+      }
+      duplicateNode(id)
+      return '已复制节点'
+    }
+    case 'generate': {
+      const ids = idsOf(action.ids).filter((id) => !!findGraphNode(id))
+      if (ids.length === 0) {
+        throw new Error('没有可生成的节点')
+      }
+      for (const id of ids) {
+        await generate(id)
+      }
+      return `发起 ${ids.length} 个生成`
+    }
+    case 'save_to_assets': {
+      const ids = idsOf(action.ids)
+      let saved = 0
+      for (const id of ids) {
+        const node = findGraphNode(id)
+        const url = node?.data?.url as string | undefined
+        if (!url) {
+          continue
+        }
+        await assetApi.importFromUrl(url, (node?.data?.title as string) || undefined)
+        saved++
+      }
+      if (saved === 0) {
+        throw new Error('这些节点还没有画面')
+      }
+      loadAssets()
+      return `存入资产库 ${saved} 个`
+    }
+    case 'select_nodes': {
+      const ids = idsOf(action.ids).filter((id) => !!findGraphNode(id))
+      selectedIds.value = ids
+      return `选中 ${ids.length} 个节点`
+    }
+    case 'focus_node': {
+      const id = String(action.id)
+      if (!findGraphNode(id)) {
+        throw new Error('节点不存在')
+      }
+      focusNode(id)
+      return '已定位节点'
+    }
+    default:
+      throw new Error('暂不支持的动作')
+  }
+}
+
+/* ---------- 素材抽屉 ---------- */
+
+function openAssets() {
+  assetsVisible.value = true
+  assetTab.value = 'canvas'
+  loadAssets()
+}
+
+function openLibrary() {
+  assetTab.value = 'library'
+  loadAssets()
+}
+
+function loadAssets() {
+  assetsLoading.value = true
+  assetApi
+    .list({ page: 1, size: 60 })
+    .then((result) => (assets.value = result.records))
+    .catch((e) => ElMessage.error(apiErrorMessage(e)))
+    .finally(() => (assetsLoading.value = false))
+}
+
+function mediaLabel(type: string) {
+  return type === 'VIDEO' ? '视频' : type === 'AUDIO' ? '音频' : '图片'
+}
+
+function inLibrary(url: string) {
+  return assetUrls.value.has(url)
+}
+
+function pickMedia(id: string) {
+  selectedIds.value = [id]
+}
+
+function insertAsset(asset: AssetView) {
+  insertMedia({ type: asset.type, url: asset.url, id: String(asset.id), title: asset.name })
+}
+
+function insertMedia(
+  item: { type: string; url: string; id?: string; title?: string },
+  center?: { x: number; y: number },
+  uploaded = true
+) {
+  const kind = item.type === 'VIDEO' ? 'VIDEO' : item.type === 'AUDIO' ? 'AUDIO' : 'IMAGE'
+  const assetId = item.id && /^\d+$/.test(item.id) ? Number(item.id) : undefined
+  addNode(kind, { url: item.url, assetId, title: item.title || '', uploaded }, center)
+  assetsVisible.value = false
+  ElMessage.success('已插入画布')
+}
+
+async function onDrawerUpload(event: Event) {
+  const input = event.target as HTMLInputElement
+  const files = Array.from(input.files ?? [])
+  input.value = ''
+  if (files.length === 0) {
+    return
+  }
+  uploadingAsset.value = true
+  let ok = 0
+  for (const file of files) {
+    try {
+      await assetApi.upload(file)
+      ok++
+    } catch (e) {
+      ElMessage.error(`${file.name}：${apiErrorMessage(e)}`)
+    }
+  }
+  uploadingAsset.value = false
+  if (ok > 0) {
+    ElMessage.success(`已上传 ${ok} 个文件到资产库`)
+    loadAssets()
+  }
+}
+
+/* ---------- 素材右键菜单 ---------- */
+
+function openAssetMenu(event: MouseEvent, kind: 'node' | 'asset', item: MediaItem) {
+  assetMenu.value = {
+    open: true,
+    x: event.clientX,
+    y: event.clientY,
+    kind,
+    id: item.id,
+    type: item.type,
+    url: item.url,
+    title: item.title,
+    assetId: item.assetId ?? null
+  }
+}
+
+const assetMenuItems = computed<ContextItem[]>(() => {
+  const item = assetMenu.value
+  if (!item.open) {
+    return []
+  }
+  if (item.kind === 'node') {
+    const saved = item.assetId != null || inLibrary(item.url)
+    return [
+      {
+        id: 'save',
+        label: saved ? '已在资产库' : '上传至资产库',
+        icon: FolderAdd,
+        disabled: saved
+      },
+      { id: 'duplicate', label: '在画布中插入副本', icon: CopyDocument },
+      { id: 'download', label: '下载到本地', icon: Download },
+      { id: 'focus', label: '在画布中定位', icon: Aim }
+    ]
+  }
+  return [
+    { id: 'insert', label: '插入当前画布', icon: Plus },
+    { id: 'remove', label: '从资产库删除', icon: Delete, danger: true }
+  ]
+})
+
+async function runAssetMenu(command: string) {
+  const item = { ...assetMenu.value }
+  assetMenu.value.open = false
+  if (!item.open) {
+    return
+  }
+  if (item.kind === 'node') {
+    if (command === 'save') {
+      await uploadMediaToAssets(item)
+    } else if (command === 'duplicate') {
+      const source = findGraphNode(item.id)
+      const spec = specOf(item.type)
+      const box = source as unknown as { style?: Record<string, unknown> } | undefined
+      const width = Number(String(box?.style?.width ?? '').replace('px', '')) || spec.size.width
+      const height = Number(String(box?.style?.height ?? '').replace('px', '')) || spec.size.height
+      const center = source
+        ? { x: source.position.x + width + 64 + spec.size.width / 2, y: source.position.y + height / 2 }
+        : undefined
+      // 副本继承源节点的来源标记：上传素材的副本仍不出提示词条，生成节点副本照常
+      const srcUploaded = Boolean((source?.data as CanvasNodeData | undefined)?.uploaded)
+      insertMedia(item, center, srcUploaded)
+    } else if (command === 'download') {
+      downloadNode(item.id)
+    } else if (command === 'focus') {
+      selectedIds.value = [item.id]
+      focusNode(item.id)
+    }
+    return
+  }
+  if (command === 'insert') {
+    insertMedia(item)
+  } else if (command === 'remove') {
+    await removeAsset(Number(item.id))
+  }
+}
+
+async function uploadMediaToAssets(item: { id?: string; url: string; title: string }) {
+  try {
+    const asset = await assetApi.importFromUrl(item.url, item.title || undefined)
+    // 回填关联资产 id，抽屉里的「已入库」和节点都能立刻显示这层关联
+    const node = item.id ? findNode(item.id) : null
+    if (node) {
+      node.data.assetId = asset.id
+      const versions = (node.data.versions ?? []) as Array<{ url: string; assetId: number | null }>
+      const at = versions.findIndex((v) => v.url === item.url)
+      if (at >= 0) {
+        versions[at] = { ...versions[at], assetId: asset.id }
+      }
+      commit()
+    }
+    ElMessage.success('已上传至资产库，所有项目都能用')
+    loadAssets()
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  }
+}
+
+async function removeAsset(id: number) {
+  try {
+    await ElMessageBox.confirm('从资产库删除这份素材？画布上已引用的画面不受影响。', '删除资产', {
+      type: 'warning',
+      confirmButtonText: '删除',
+      cancelButtonText: '取消'
+    })
+  } catch {
+    return
+  }
+  try {
+    await assetApi.remove(id)
+    ElMessage.success('已删除')
+    loadAssets()
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  }
+}
+
+/* ---------- 生成历史 ---------- */
+
+function toggleHistory() {
+  historyOpen.value = !historyOpen.value
+  if (historyOpen.value) {
+    agentOpen.value = false
+    loadJobs()
+  }
+}
+
+function openHistory() {
+  historyOpen.value = true
+  agentOpen.value = false
+  loadJobs()
+}
+
+function loadJobs() {
+  jobApi
+    .list({ canvasId: canvasId.value, page: 1, size: 50 })
+    .then((result) => (canvasJobs.value = result.records))
+    .catch((e) => ElMessage.error(apiErrorMessage(e)))
+}
+
+function insertJob(job: JobView) {
+  if (!ensureEditable()) {
+    return
+  }
+  if (!job.resultAssetUrl) {
+    notify('这条记录没有可复用的产物', 'info')
+    return
+  }
+  const kind = job.capability === 'VIDEO' ? 'VIDEO' : job.capability === 'AUDIO' ? 'AUDIO' : 'IMAGE'
+  addNode(kind, {
+    url: job.resultAssetUrl,
+    assetId: job.resultAssetId ?? null,
+    title: job.prompt?.slice(0, 24) || '生成结果',
+    prompt: job.prompt ?? ''
+  })
+  historyOpen.value = false
+  ElMessage.success('已插回画布')
+}
+
+/* ---------- 面板与菜单 ---------- */
+
+function toggleAdd() {
+  addOpen.value = !addOpen.value
+  appearanceOpen.value = false
+  shortcutsOpen.value = false
+}
+
+function toggleAppearance() {
+  appearanceOpen.value = !appearanceOpen.value
+  addOpen.value = false
+  shortcutsOpen.value = false
+}
+
+function toggleShortcuts() {
+  shortcutsOpen.value = !shortcutsOpen.value
+  addOpen.value = false
+  appearanceOpen.value = false
+}
+
+function closePanels() {
+  menu.value.open = false
+}
+
+function closeFloating(event: PointerEvent) {
+  const target = event.target as HTMLElement | null
+  if (!target) {
+    return
+  }
+  if (
+    target.closest('.dock-slot') ||
+    target.closest('.cv-node') ||
+    target.closest('.topbar') ||
+    target.closest('.context-menu') ||
+    target.closest('.prompt-bar')
+  ) {
+    return
+  }
+  addOpen.value = false
+  appearanceOpen.value = false
+  shortcutsOpen.value = false
+  menu.value.open = false
+  connectMenu.value.open = false
+}
+
+function onNodeContextMenu(payload: { event: MouseEvent | TouchEvent; node: Node }) {
+  const event = payload.event as MouseEvent
+  event.preventDefault()
+  selectedIds.value = [payload.node.id]
+  menu.value = {
+    open: true,
+    x: event.clientX,
+    y: event.clientY,
+    nodeId: payload.node.id,
+    point: screenToFlowCoordinate({ x: event.clientX, y: event.clientY })
+  }
+}
+
+function onPaneContextMenu(event: MouseEvent) {
+  event.preventDefault()
+  selectedIds.value = []
+  menu.value = {
+    open: true,
+    x: event.clientX,
+    y: event.clientY,
+    nodeId: null,
+    point: screenToFlowCoordinate({ x: event.clientX, y: event.clientY })
+  }
+}
+
+function runMenuCommand(id: string) {
+  const nodeId = menu.value.nodeId
+  const point = menu.value.point
+  menu.value.open = false
+  if (id.startsWith('add-')) {
+    const kind = id.slice(4)
+    if (kind !== 'director') {
+      addNode(kind, {}, point)
+    }
+    return
+  }
+  switch (id) {
+    case 'generate':
+      if (nodeId) {
+        generate(nodeId)
+      }
+      break
+    case 'duplicate':
+      if (nodeId) {
+        duplicateNode(nodeId)
+      }
+      break
+    case 'copy-prompt': {
+      const node = nodeId ? findNode(nodeId) : null
+      if (node?.data.prompt) {
+        navigator.clipboard?.writeText(node.data.prompt)
+        notify('提示词已复制', 'success')
+      }
+      break
+    }
+    case 'download':
+      if (nodeId) {
+        downloadNode(nodeId)
+      }
+      break
+    case 'delete':
+      if (nodeId) {
+        removeNode(nodeId)
+      }
+      break
+    case 'upload':
+      triggerUpload()
+      break
+    case 'history':
+      toggleHistory()
+      break
+    case 'assets':
+      openAssets()
+      break
+    case 'select-all':
+      selectAll()
+      break
+    case 'fit':
+      fitAll()
+      break
+    case 'search':
+      toggleSearch()
+      break
+    default:
+      break
+  }
+}
+
+/* ---------- 视图 ---------- */
+
+function fitAll() {
+  fitView({ padding: 0.15, duration: 280 })
+}
+
+function resetZoom() {
+  const viewport = getViewport()
+  setViewport({ x: viewport.x, y: viewport.y, zoom: 1 }, { duration: 180 })
+}
+
+function miniMapColor(node: Node) {
+  return COLOR_FOR_TYPE[node.data?.type] ?? '#6b7280'
+}
+
+function colorOf(type: string) {
+  return COLOR_FOR_TYPE[type] ?? '#6b7280'
+}
+
+function focusNode(nodeId: string) {
+  const node = findNode(nodeId)
+  if (!node) {
+    return
+  }
+  const size = nodeSize(node)
+  setCenter(node.position.x + size.width / 2, node.position.y + size.height / 2, { zoom: 1, duration: 400 })
+  selectedIds.value = [nodeId]
+  searchOpen.value = false
+  searchQuery.value = ''
+}
+
+function toggleSearch() {
+  searchOpen.value = !searchOpen.value
+  if (searchOpen.value) {
+    nextTick(() => searchInput.value?.focus())
+  } else {
+    searchQuery.value = ''
+  }
+}
+
+function focusFirstMatch() {
+  const first = searchResults.value[0]
+  if (first) {
+    focusNode(first.id)
+  }
+}
+
+/* ---------- 画布外观 ---------- */
+
+function patchAppearance(patch: Partial<AppearanceState>) {
+  appearance.value = { ...appearance.value, ...patch }
+  writeAppearance(appearance.value)
+}
+
+function resetAppearance() {
+  appearance.value = { ...DEFAULT_APPEARANCE }
+  writeAppearance(appearance.value)
+}
+
+/* ---------- 工具 ---------- */
+
+function setTool(mode: CanvasToolMode) {
+  toolMode.value = mode
+}
+
+function startEditProject() {
+  projectNameDraft.value = projectName.value
+  editingProject.value = true
+  // 进编辑态就全选，直接输入即可覆盖旧名字
+  nextTick(() => {
+    projectNameInput.value?.focus()
+    projectNameInput.value?.select()
+  })
+}
+
+async function saveProjectName() {
+  if (!editingProject.value) {
+    return
+  }
+  editingProject.value = false
+  const name = projectNameDraft.value.trim()
+  if (!name || name === projectName.value || !projectId.value) {
+    return
+  }
+  const previous = projectName.value
+  projectName.value = name
+  try {
+    await projectApi.update(projectId.value, { name })
+    notify('项目名已更新', 'success')
+  } catch (e) {
+    projectName.value = previous
+    ElMessage.error(apiErrorMessage(e))
+  }
+}
+
+/* ---------- 画布菜单 ---------- */
+
+const canvasMenuRef = ref<HTMLElement | null>(null)
+const canvasMenuOpen = ref(false)
+const canvasActionId = ref<number | null>(null)
+const canvasActionStyle = ref<Record<string, string>>({})
+const renamingCanvasId = ref<number | null>(null)
+const canvasNameDraft = ref('')
+const canvasBusy = ref(false)
+
+function toggleCanvasMenu() {
+  canvasMenuOpen.value = !canvasMenuOpen.value
+  canvasActionId.value = null
+}
+
+function closeCanvasMenu() {
+  canvasMenuOpen.value = false
+  canvasActionId.value = null
+  renamingCanvasId.value = null
+}
+
+function toggleCanvasActions(id: number, event: MouseEvent) {
+  event.stopPropagation()
+  if (canvasActionId.value === id) {
+    canvasActionId.value = null
+    return
+  }
+  canvasActionId.value = id
+  // 记住这一行的位置，把子菜单贴到面板右侧对应高度，列表滚动时也不裁切。
+  const button = event.currentTarget as HTMLElement | null
+  const row = button?.closest('.cm-row') as HTMLElement | null
+  const panel = canvasMenuRef.value?.querySelector('.canvas-menu') as HTMLElement | null
+  if (!row || !panel) {
+    canvasActionStyle.value = { top: '8px', left: '306px' }
+    return
+  }
+  const rowRect = row.getBoundingClientRect()
+  const panelRect = panel.getBoundingClientRect()
+  const menuHeight = 196
+  const top = Math.min(
+    Math.max(0, rowRect.top - panelRect.top - 6),
+    Math.max(0, panel.offsetHeight - menuHeight)
+  )
+  canvasActionStyle.value = { top: `${Math.round(top)}px`, left: `${panel.offsetWidth + 6}px` }
+}
+
+/** 顶栏下拉里点画布名就切过去；当前这张不重复加载。 */
+async function switchCanvasTo(id: number) {
+  closeCanvasMenu()
+  if (id === canvasId.value) {
+    return
+  }
+  await save()
+  await router.push(`/canvas/${id}`)
+}
+
+async function createCanvasFromMenu() {
+  if (!projectId.value || canvasBusy.value) {
+    return
+  }
+  canvasBusy.value = true
+  try {
+    await save()
+    const created = await projectApi.createCanvas(projectId.value)
+    canvases.value = await projectApi.canvases(projectId.value)
+    closeCanvasMenu()
+    await router.push(`/canvas/${created.id}`)
+    notify('已新建画布', 'success')
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  } finally {
+    canvasBusy.value = false
+  }
+}
+
+function openCanvasInNewWindow(id: number | null) {
+  if (id == null) {
+    return
+  }
+  closeCanvasMenu()
+  window.open(`${window.location.origin}/canvas/${id}`, '_blank', 'noopener')
+}
+
+function startRenameCanvas(id: number | null) {
+  if (id == null) {
+    return
+  }
+  const target = canvases.value.find((c) => c.id === id)
+  if (!target) {
+    return
+  }
+  canvasActionId.value = null
+  renamingCanvasId.value = id
+  canvasNameDraft.value = target.name
+  nextTick(() => {
+    const input = canvasMenuRef.value?.querySelector<HTMLInputElement>('.cm-rename')
+    input?.focus()
+    input?.select()
+  })
+}
+
+function cancelCanvasRename() {
+  renamingCanvasId.value = null
+}
+
+async function commitCanvasRename() {
+  const id = renamingCanvasId.value
+  if (!id) {
+    return
+  }
+  renamingCanvasId.value = null
+  const name = canvasNameDraft.value.trim()
+  const target = canvases.value.find((c) => c.id === id)
+  if (!name || !target || name === target.name) {
+    return
+  }
+  try {
+    const updated = await canvasApi.rename(id, name)
+    target.name = updated.name
+    if (id === canvasId.value) {
+      canvasName.value = updated.name
+    }
+    notify('画布名已更新', 'success')
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  }
+}
+
+/** 取某张画布的图数据：当前画布直接序列化内存里的，别的画布现拉接口。 */
+async function canvasGraph(id: number): Promise<{ nodes: CanvasNodeDto[]; edges: any[]; viewport: string }> {
+  if (id === canvasId.value) {
+    await save()
+    return { nodes: serializeNodes(), edges: serializeEdges(), viewport: JSON.stringify(getViewport()) }
+  }
+  const detail = await canvasApi.detail(id)
+  return {
+    nodes: detail.nodes as CanvasNodeDto[],
+    edges: detail.edges as any[],
+    viewport: detail.canvas.viewport ?? ''
+  }
+}
+
+async function duplicateCanvas(id: number | null) {
+  if (id == null) {
+    return
+  }
+  const source = canvases.value.find((c) => c.id === id)
+  if (!source || !projectId.value || canvasBusy.value) {
+    return
+  }
+  canvasBusy.value = true
+  canvasActionId.value = null
+  try {
+    const graph = await canvasGraph(id)
+    const created = await projectApi.createCanvas(projectId.value, `${source.name || '画布'} 副本`)
+    await canvasApi.saveGraph(created.id, graph)
+    canvases.value = await projectApi.canvases(projectId.value)
+    closeCanvasMenu()
+    await router.push(`/canvas/${created.id}`)
+    notify('画布已复制', 'success')
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  } finally {
+    canvasBusy.value = false
+  }
+}
+
+async function exportCanvasById(id: number | null) {
+  if (id == null) {
+    return
+  }
+  const target = canvases.value.find((c) => c.id === id)
+  canvasActionId.value = null
+  if (exporting.value) {
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      `将把画布「${target?.name || '未命名'}」与全部素材打包成 zip 下载，素材较多时打包耗时较长。`,
+      '导出画布',
+      { confirmButtonText: '开始导出', cancelButtonText: '取消', type: 'info' }
+    )
+  } catch {
+    return
+  }
+  exporting.value = true
+  const loading = ElLoading.service({ text: '正在打包画布与素材…', background: 'rgba(10,10,20,0.72)' })
+  try {
+    await exportCanvasZip(id, target?.name || canvasName.value)
+    notify('画布已导出为压缩包（含素材）', 'success')
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  } finally {
+    loading.close()
+    exporting.value = false
+  }
+}
+
+async function removeCanvas(id: number | null) {
+  if (id == null) {
+    return
+  }
+  const target = canvases.value.find((c) => c.id === id)
+  if (!target || !projectId.value) {
+    return
+  }
+  canvasActionId.value = null
+  try {
+    await ElMessageBox.confirm(
+      `删除画布「${target.name}」？画布上的节点和连线会一起删除，且不可恢复。`,
+      '删除画布',
+      { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning' }
+    )
+  } catch {
+    return
+  }
+  const deletingCurrent = id === canvasId.value
+  try {
+    if (deletingCurrent) {
+      // 先停掉自动保存，避免画布删掉后 watcher 又往旧 id 写图
+      hydrated = false
+      if (saveTimer) {
+        clearTimeout(saveTimer)
+        saveTimer = null
+      }
+    }
+    await canvasApi.remove(id)
+    canvases.value = await projectApi.canvases(projectId.value)
+    closeCanvasMenu()
+    notify('画布已删除', 'success')
+    if (deletingCurrent) {
+      const next = canvases.value[0]
+      await router.push(next ? `/canvas/${next.id}` : '/projects')
+    }
+  } catch (e) {
+    hydrated = true
+    ElMessage.error(apiErrorMessage(e))
+  }
+}
+
+function onCanvasMenuPointerDown(event: PointerEvent) {
+  if (!canvasMenuOpen.value) {
+    return
+  }
+  const root = canvasMenuRef.value
+  if (root && !root.contains(event.target as globalThis.Node)) {
+    closeCanvasMenu()
+  }
+}
+
+async function leaveCanvas() {
+  await save()
+  router.push('/projects')
+}
+
+function notify(message: string, kind: 'success' | 'error' | 'info' = 'info') {
+  if (kind === 'success') {
+    ElMessage.success(message)
+  } else if (kind === 'error') {
+    ElMessage.error(message)
+  } else {
+    ElMessage.info(message)
+  }
+}
+
+/* ---------- 快捷键 ---------- */
+
+function onKeydown(event: KeyboardEvent) {
+  const target = event.target as HTMLElement | null
+  const editing = !!target?.closest('input, textarea, select, [contenteditable="true"]')
+  const meta = event.metaKey || event.ctrlKey
+
+  if (event.key === 'Escape') {
+    addOpen.value = false
+    appearanceOpen.value = false
+    shortcutsOpen.value = false
+    searchOpen.value = false
+    menu.value.open = false
+    groupMenuOpen.value = false
+    batchConnectActive.value = false
+    closeCanvasMenu()
+    if (!editing) {
+      applySelection([])
+    }
+    return
+  }
+
+  if (editing) {
+    return
+  }
+
+  if (meta && event.key.toLowerCase() === 'z') {
+    event.preventDefault()
+    event.shiftKey ? redo() : undo()
+    return
+  }
+  if (meta && event.key.toLowerCase() === 'd') {
+    event.preventDefault()
+    duplicateSelection()
+    return
+  }
+  if (meta && event.key.toLowerCase() === 'a') {
+    event.preventDefault()
+    selectAll()
+    return
+  }
+  if (meta && event.key.toLowerCase() === 'f') {
+    event.preventDefault()
+    toggleSearch()
+    return
+  }
+  if (meta && event.key === '0') {
+    event.preventDefault()
+    fitAll()
+    return
+  }
+  if (meta && event.key === 'Enter') {
+    event.preventDefault()
+    if (inspectedNode.value) {
+      generate(inspectedNode.value.id)
+    }
+    return
+  }
+  if (event.key === 'Delete' || event.key === 'Backspace') {
+    if (selectedIds.value.length) {
+      event.preventDefault()
+      deleteSelection()
+    }
+    return
+  }
+  if (event.code === 'Space') {
+    event.preventDefault()
+    if (!holdSpace.value) {
+      toolBeforeSpace.value = toolMode.value
+      holdSpace.value = true
+      toolMode.value = 'move'
+    }
+    return
+  }
+  if (event.key.toLowerCase() === 'v') {
+    toolMode.value = 'box-select'
+    return
+  }
+  if (event.key.toLowerCase() === 'h') {
+    toolMode.value = 'move'
+  }
+}
+
+function onKeyup(event: KeyboardEvent) {
+  if (event.code === 'Space' && holdSpace.value) {
+    holdSpace.value = false
+    toolMode.value = toolBeforeSpace.value
+  }
+}
+
+/* ---------- 提供给节点卡片 ---------- */
+
+provide<CanvasActions>(CANVAS_ACTIONS, {
+  generate,
+  cancel: cancelRun,
+  duplicate: duplicateNode,
+  remove: removeNode,
+  upload: (nodeId: string) => {
+    selectedIds.value = [nodeId]
+    triggerUpload()
+  },
+  download: downloadNode,
+  saveToAssets: openAssetsForNode,
+  preview: openPreview,
+  info: openInfo,
+  extractAudio: extractAudioNode,
+  extractFrame: extractFrameNode,
+  openTrim,
+  fitMedia: fitNodeToMedia,
+  focus: focusNode,
+  useAsReference: () => notify('图生图参考还没接入，先在节点上挂素材', 'info'),
+  spawnFromShot,
+  addShot,
+  removeShot,
+  commit,
+  resize: resizeNode,
+  syncNodeRatio,
+  zoom: currentZoom,
+  ensureModels,
+  modelsFor,
+  get skills() {
+    return enabledSkills.value
+  },
+  get theme() {
+    return appearance.value.theme
+  },
+  get toolMode() {
+    return toolMode.value
+  },
+  get selectionCount() {
+    return selectedIds.value.length
+  },
+  get canEdit() {
+    return canEdit.value
+  },
+  notify,
+  selectOnly: (nodeId: string) => (selectedIds.value = [nodeId])
+})
+</script>
+
+<style scoped>
+.canvas-root {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  background: var(--cv-canvas);
+  color: var(--cv-text);
+  --cv-canvas: #141414;
+  --cv-canvas-deep: #0d0e10;
+  --cv-node: #1b1c20;
+  --cv-node-border: rgba(255, 255, 255, 0.1);
+  --cv-node-border-hover: rgba(255, 255, 255, 0.2);
+  --cv-surface: rgba(255, 255, 255, 0.04);
+  --cv-surface-2: rgba(255, 255, 255, 0.06);
+  --cv-surface-3: rgba(255, 255, 255, 0.1);
+  --cv-divider: rgba(255, 255, 255, 0.08);
+  --cv-text: #e8eaf0;
+  --cv-muted: #9aa0ad;
+  --cv-faint: #6a707c;
+  --cv-dashed: rgba(255, 255, 255, 0.16);
+  --cv-dock: rgba(24, 25, 29, 0.88);
+  --cv-popover: rgba(26, 27, 32, 0.95);
+  --cv-tools: rgba(30, 31, 36, 0.97);
+  --cv-node-shadow: 0 8px 22px rgba(0, 0, 0, 0.3);
+  --cv-node-shadow-hover: 0 14px 34px rgba(0, 0, 0, 0.42);
+  --cv-primary: #f0f1f5;
+  --cv-primary-text: #14151a;
+  --cv-accent: #a78bfa;
+  --cv-accent-soft: rgba(167, 139, 250, 0.28);
+  --cv-accent-line: rgba(167, 139, 250, 0.82);
+  --cv-handle: #4b5160;
+  --cv-edge: rgba(255, 255, 255, 0.3);
+}
+
+.canvas-root[data-theme='light'] {
+  --cv-canvas: #f1f1ef;
+  --cv-canvas-deep: #e7e7e4;
+  --cv-node: #ffffff;
+  --cv-node-border: rgba(17, 24, 39, 0.12);
+  --cv-node-border-hover: rgba(17, 24, 39, 0.24);
+  --cv-surface: #f7f7f5;
+  --cv-surface-2: #efefec;
+  --cv-surface-3: #e7e7e3;
+  --cv-divider: rgba(17, 24, 39, 0.08);
+  --cv-text: #17181c;
+  --cv-muted: #5b6170;
+  --cv-faint: #8a8f9b;
+  --cv-dashed: rgba(17, 24, 39, 0.18);
+  --cv-dock: rgba(255, 255, 255, 0.94);
+  --cv-popover: rgba(255, 255, 255, 0.97);
+  --cv-tools: rgba(255, 255, 255, 0.98);
+  --cv-node-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+  --cv-node-shadow-hover: 0 10px 26px rgba(15, 23, 42, 0.14);
+  --cv-primary: #17181c;
+  --cv-primary-text: #ffffff;
+  --cv-accent: #6d4aff;
+  --cv-accent-soft: rgba(109, 74, 255, 0.16);
+  --cv-accent-line: rgba(109, 74, 255, 0.75);
+  --cv-handle: #b4b8c2;
+  --cv-edge: rgba(17, 24, 39, 0.3);
+}
+
+.stage {
+  position: absolute;
+  inset: 0;
+}
+
+/** 拖动对齐参照线：贯穿整个画布的细线，醒目但不拦截交互。 */
+.snap-guide {
+  position: absolute;
+  z-index: 30;
+  background: var(--cv-accent, #f65b8c);
+  box-shadow: 0 0 0 0.5px rgba(246, 91, 140, 0.35);
+  pointer-events: none;
+}
+
+.snap-guide.v {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  transform: translateX(-0.5px);
+}
+
+.snap-guide.h {
+  left: 0;
+  right: 0;
+  height: 1px;
+  transform: translateY(-0.5px);
+}
+
+/** 多选胶囊工具栏：浮在选区上方。 */
+.selection-capsule {
+  position: absolute;
+  z-index: 240;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  transform: translateX(-50%);
+  border: 1px solid var(--cv-node-border);
+  border-radius: 999px;
+  background: var(--cv-dock);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(18px);
+  pointer-events: auto;
+  white-space: nowrap;
+}
+
+.cap-group {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.cap-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--cv-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.cap-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.cap-btn.strong {
+  color: var(--cv-accent);
+  font-weight: 600;
+}
+
+.cap-caret {
+  display: grid;
+  width: 16px;
+  height: 22px;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--cv-muted);
+  cursor: pointer;
+}
+
+.cap-caret:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.cap-divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 2px;
+  background: var(--cv-node-border);
+}
+
+.cap-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 120px;
+  padding: 4px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 10px;
+  background: var(--cv-dock);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.4);
+}
+
+.cap-menu button {
+  display: block;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--cv-text);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cap-menu button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.cap-menu button:disabled {
+  color: var(--cv-muted);
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/** 选框右侧的批量关联 ⊕。 */
+.selection-plus {
+  position: absolute;
+  z-index: 240;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--cv-node-border);
+  border-radius: 50%;
+  background: var(--cv-dock);
+  color: var(--cv-text);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.selection-plus:hover,
+.selection-plus.on {
+  border-color: var(--cv-accent-line);
+  color: var(--cv-accent);
+}
+
+.stage :deep(.vue-flow__node) {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: inherit;
+  color: inherit;
+  width: auto;
+}
+
+.stage :deep(.vue-flow__node.selected) {
+  box-shadow: none;
+}
+
+.stage :deep(.vue-flow__edge-path) {
+  stroke: var(--cv-edge);
+  stroke-width: 1.5;
+}
+
+.stage :deep(.vue-flow__edge.selected .vue-flow__edge-path),
+.stage :deep(.vue-flow__edge:hover .vue-flow__edge-path) {
+  stroke: var(--cv-accent);
+  stroke-width: 1.8;
+}
+
+.stage :deep(.vue-flow__connection-path) {
+  stroke: var(--cv-accent);
+  stroke-width: 1.6;
+}
+
+.stage :deep(.vue-flow__selection) {
+  border: 1px solid var(--cv-accent-line);
+  background: var(--cv-accent-soft);
+}
+
+/* 背景只负责画网格：不接收指针事件，否则框选的 pointerdown 落在 svg 上，
+   Vue Flow 判定 target 不是 pane 就直接放弃框选。 */
+.stage :deep(.vue-flow__background) {
+  pointer-events: none;
+}
+
+.stage :deep(.vue-flow__minimap) {
+  right: 14px;
+  bottom: 16px;
+  overflow: hidden;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 9px;
+  background: var(--cv-canvas-deep) !important;
+}
+
+.empty-hint {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  pointer-events: none;
+}
+
+.empty-title {
+  color: var(--cv-muted);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.empty-desc {
+  margin-top: 6px;
+  color: var(--cv-faint);
+  font-size: 12px;
+}
+
+.empty-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin-top: 14px;
+  pointer-events: auto;
+}
+
+.empty-actions button {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 8px;
+  background: var(--cv-dock);
+  color: var(--cv-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.empty-actions button:hover {
+  border-color: var(--cv-accent-line);
+}
+
+.drop-mask {
+  position: absolute;
+  inset: 16px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1.5px dashed var(--cv-accent-line);
+  border-radius: 16px;
+  background: rgba(20, 20, 20, 0.55);
+  color: var(--cv-text);
+  backdrop-filter: blur(3px);
+  pointer-events: none;
+}
+
+.drop-mask p {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.drop-mask span {
+  color: var(--cv-muted);
+  font-size: 11.5px;
+}
+
+/* 顶栏 */
+.topbar {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  left: 12px;
+  z-index: 18;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.tb-left,
+.tb-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 6px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 12px;
+  background: var(--cv-dock);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+  backdrop-filter: blur(18px);
+  pointer-events: auto;
+}
+
+.tb-icon {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--cv-muted);
+  cursor: pointer;
+}
+
+.tb-icon:hover {
+  background: var(--cv-surface-3);
+  color: var(--cv-text);
+}
+
+.crumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 4px;
+}
+
+.crumb strong {
+  font-size: 12.5px;
+}
+
+/* 点一下项目名就地改名 */
+.crumb-name {
+  padding: 2px 5px;
+  border-radius: 6px;
+  cursor: text;
+}
+
+.crumb-name:hover {
+  background: var(--cv-surface-3);
+}
+
+.crumb-input {
+  width: 180px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--cv-accent-line);
+  border-radius: 6px;
+  background: var(--cv-surface);
+  color: var(--cv-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  outline: none;
+}
+
+.slash {
+  color: var(--cv-faint);
+  font-size: 11px;
+}
+
+.tb-canvas {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--cv-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.tb-canvas:hover {
+  background: var(--cv-surface-3);
+  color: var(--cv-text);
+}
+
+.tb-canvas.open {
+  background: var(--cv-surface-3);
+  color: var(--cv-text);
+}
+
+/* ---------- 画布下拉：新建 + 列表 + 每张画布的管理菜单 ---------- */
+
+.canvas-switch {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.canvas-menu {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: -8px;
+  z-index: 240;
+  width: 300px;
+  padding: 8px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 16px;
+  background: var(--cv-popover);
+  box-shadow: 0 26px 60px rgba(0, 0, 0, 0.46);
+  backdrop-filter: blur(20px);
+  color: var(--cv-text);
+}
+
+.cm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px 8px 10px;
+}
+
+.cm-head > span {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.cm-add {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--cv-text);
+  cursor: pointer;
+}
+
+.cm-add:hover:not(:disabled) {
+  background: var(--cv-surface-3);
+}
+
+.cm-add:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.cm-list {
+  display: flex;
+  max-height: min(58vh, 420px);
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.cm-row {
+  position: relative;
+  display: flex;
+  height: 44px;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px 0 10px;
+  border-radius: 10px;
+}
+
+.cm-row:hover,
+.cm-row.renaming {
+  background: var(--cv-surface-2);
+}
+
+.cm-row.current {
+  background: var(--cv-surface-3);
+}
+
+.cm-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--cv-text);
+  font-size: 14px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cm-rename {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--cv-accent-line);
+  border-radius: 7px;
+  background: var(--cv-surface);
+  color: var(--cv-text);
+  font-size: 13.5px;
+  outline: none;
+}
+
+.cm-end {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.cm-check {
+  color: var(--cv-text);
+}
+
+.cm-more {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--cv-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.cm-row:hover .cm-more,
+.cm-row.current .cm-more,
+.cm-more:hover {
+  opacity: 1;
+}
+
+.cm-more:hover {
+  background: var(--cv-surface-3);
+  color: var(--cv-text);
+}
+
+.cm-actions {
+  position: absolute;
+  top: -6px;
+  left: calc(100% + 6px);
+  z-index: 2;
+  display: flex;
+  width: 152px;
+  flex-direction: column;
+  padding: 6px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 12px;
+  background: var(--cv-popover);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(18px);
+}
+
+.cm-actions button {
+  height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--cv-text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cm-actions button:hover:not(:disabled) {
+  background: var(--cv-surface-3);
+}
+
+.cm-actions button.danger {
+  color: #f87171;
+}
+
+.cm-actions button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.cm-empty {
+  margin: 0;
+  padding: 18px 10px;
+  color: var(--cv-faint);
+  font-size: 12px;
+  text-align: center;
+}
+
+/* 在线成员：小圆点 + 头像，靠 tooltip 看名字，不抢主操作区的位置 */
+.collab-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px 0 6px;
+  height: 26px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 999px;
+  background: var(--cv-tools);
+}
+
+.collab-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #6b7280;
+}
+
+.collab-dot.online {
+  background: #34d399;
+  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.16);
+}
+
+.collab-dot.connecting {
+  background: #fbbf24;
+  animation: save-pulse 1s infinite;
+}
+
+.collab-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.collab-more {
+  color: var(--cv-faint);
+  font-size: 10px;
+}
+
+.save {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 6px;
+  color: var(--cv-faint);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.save i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #3ddc97;
+}
+
+.save.dirty i {
+  background: #f5b544;
+}
+
+.save.saving i {
+  background: var(--cv-accent);
+  animation: save-pulse 1s infinite;
+}
+
+.save.conflict {
+  color: #ff9f7a;
+}
+
+.save.conflict i {
+  background: #ff6b57;
+}
+
+/* 版本冲突条：和左右两块工具条同高，插在顶栏中间 */
+.tb-conflict {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  margin: 0 auto;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 107, 87, 0.45);
+  border-radius: 10px;
+  background: rgba(60, 20, 18, 0.72);
+  color: #ffc4b5;
+  font-size: 12px;
+  backdrop-filter: blur(18px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+  pointer-events: auto;
+}
+
+.tb-conflict button {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid rgba(255, 196, 181, 0.35);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffd9ce;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.tb-conflict button:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.tb-conflict button.danger {
+  border-color: rgba(255, 107, 87, 0.55);
+  color: #ffb4a4;
+}
+
+@keyframes save-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+.tb-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--cv-muted);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.tb-btn:hover {
+  background: var(--cv-surface-3);
+  color: var(--cv-text);
+}
+
+/* Agent 是这排里唯一的主动作，给渐变和一点光晕，一眼能找到 */
+.tb-agent {
+  display: inline-flex;
+  height: 28px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 11px 0 5px;
+  border: 0;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #7c5cff, #38bdc1);
+  color: #fff;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  box-shadow: 0 5px 16px rgba(124, 92, 255, 0.3);
+}
+
+.tb-agent:hover {
+  filter: brightness(1.07);
+}
+
+.tb-agent.on {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.24) inset, 0 6px 20px rgba(56, 189, 193, 0.42);
+}
+
+.tb-agent .orb {
+  display: grid;
+  width: 19px;
+  height: 19px;
+  place-items: center;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.tb-agent .live {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #d9fff8;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.16);
+}
+
+/* 缩放条 */
+.zoom-slot {
+  position: absolute;
+  bottom: 16px;
+  left: 14px;
+  z-index: 18;
+}
+
+/* 底部 Dock */
+.dock-slot {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  z-index: 20;
+  transform: translateX(-50%);
+}
+
+.dock-popover {
+  position: absolute;
+  bottom: 54px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+}
+
+/* 节点搜索 */
+.node-search {
+  position: absolute;
+  top: 64px;
+  left: 50%;
+  z-index: 24;
+  width: 300px;
+  overflow: hidden;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 12px;
+  background: var(--cv-popover);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.42);
+  transform: translateX(-50%);
+  backdrop-filter: blur(18px);
+}
+
+.search-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 9px;
+  border-bottom: 1px solid var(--cv-divider);
+  color: var(--cv-faint);
+}
+
+.search-row input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--cv-text);
+  font-size: 12px;
+  outline: none;
+}
+
+.search-row button {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--cv-muted);
+  cursor: pointer;
+}
+
+.search-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: var(--cv-text);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.search-item:hover {
+  background: var(--cv-surface-3);
+}
+
+.search-item .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+}
+
+.search-item .name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-item em {
+  color: var(--cv-faint);
+  font-size: 10px;
+  font-style: normal;
+}
+
+.search-empty {
+  padding: 14px;
+  color: var(--cv-faint);
+  font-size: 11px;
+  text-align: center;
+}
+
+/* 素材抽屉 */
+.drawer-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.dtab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.dtab em {
+  padding: 0 5px;
+  border-radius: 5px;
+  background: var(--surface-2, rgba(255, 255, 255, 0.06));
+  color: inherit;
+  font-size: 10.5px;
+  font-style: normal;
+  line-height: 16px;
+}
+
+.dtab.on {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.dbar-up {
+  display: inline-flex;
+  height: 30px;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dbar-up:hover {
+  border-color: var(--accent);
+}
+
+.drawer-hint {
+  margin-bottom: 12px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.7;
+}
+
+.asset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+
+.asset {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.asset:hover {
+  border-color: var(--accent);
+}
+
+.asset.picked {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent) inset;
+}
+
+.asset-thumb {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: #0f1115;
+}
+
+.asset-thumb img,
+.asset-thumb video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.asset-tag {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #e8ecf4;
+  font-size: 10px;
+  line-height: 16px;
+  backdrop-filter: blur(6px);
+}
+
+.asset-in {
+  position: absolute;
+  right: 7px;
+  bottom: 7px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(56, 189, 193, 0.9);
+  color: #04201f;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.asset-ph {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: #6d7380;
+  font-size: 11px;
+}
+
+.asset p {
+  overflow: hidden;
+  padding: 8px 9px;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.asset-empty {
+  grid-column: 1 / -1;
+  padding: 30px 8px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.8;
+  text-align: center;
+}
+</style>
+
+<style>
+/* 节点预览 / 信息弹窗：dialog 挂到 body，故用全局样式。 */
+.node-preview-dialog,
+.node-info-dialog {
+  border-radius: 14px;
+}
+
+.node-preview-dialog .el-dialog__body,
+.node-info-dialog .el-dialog__body {
+  padding-top: 8px;
+}
+
+.np-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.np-title {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.np-close {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.np-close:hover {
+  background: rgba(127, 127, 127, 0.16);
+}
+
+.np-stage {
+  display: flex;
+  max-height: 76vh;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  border-radius: 10px;
+  background: var(--cv-canvas-deep, #0d0e10);
+}
+
+.np-stage img,
+.np-stage video {
+  display: block;
+  max-width: 100%;
+  max-height: 76vh;
+  object-fit: contain;
+}
+
+.np-stage audio {
+  width: 100%;
+  padding: 28px;
+}
+
+.np-empty {
+  padding: 48px 0;
+  color: var(--cv-muted, #9aa0ad);
+  text-align: center;
+}
+
+.np-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--cv-muted, #9aa0ad);
+  font-size: 12px;
+}
+
+.np-btn {
+  height: 30px;
+  padding: 0 16px;
+  border: 1px solid var(--cv-node-border, rgba(17, 24, 39, 0.12));
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.np-btn:hover {
+  background: rgba(127, 127, 127, 0.12);
+}
+
+.ni-list {
+  margin: 0;
+}
+
+.ni-list > div {
+  display: flex;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--cv-divider, rgba(17, 24, 39, 0.08));
+  font-size: 12.5px;
+}
+
+.ni-list dt {
+  flex: none;
+  width: 72px;
+  color: var(--cv-muted, #9aa0ad);
+}
+
+.ni-list dd {
+  flex: 1;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ni-list .ni-prompt dd {
+  max-height: 160px;
+  overflow: auto;
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+
+.ni-list .ni-error dd {
+  color: #ff9b9b;
+}
+</style>

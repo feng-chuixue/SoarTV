@@ -1,0 +1,233 @@
+import type { InjectionKey } from 'vue'
+import type { ModelView, MySkillView } from '@/api/types'
+import type { CanvasToolMode } from './toolMode'
+
+export interface ShotRow {
+  id: string
+  no: number
+  duration: number
+  shotSize: string
+  description: string
+  dialogue: string
+  camera: string
+  imagePrompt: string
+  videoPrompt: string
+}
+
+/** 媒体节点的一次产物版本：重新生成 / 上传后累积，供右上角徽章翻页切换。 */
+export interface MediaVersion {
+  url: string
+  assetId: number | null
+}
+
+/** 媒体产物类节点：一个节点内可翻页查看历次产物。 */
+export const VERSIONED_TYPES = new Set(['IMAGE', 'VIDEO', 'AUDIO'])
+
+/**
+ * 登记一次新产物为当前版本。
+ * 老节点第一次登记时会把原有主图保留为历史版本，这样重新生成后可翻页对比。
+ */
+export function recordVersion(data: CanvasNodeData, url: string, assetId: number | null) {
+  if (!VERSIONED_TYPES.has(data.type)) {
+    return
+  }
+  const versions: MediaVersion[] = data.versions ?? []
+  if (versions.length === 0 && data.url && data.url !== url) {
+    versions.push({ url: data.url, assetId: data.assetId ?? null })
+  }
+  const at = versions.findIndex((item) => item.url === url)
+  if (at >= 0) {
+    versions[at] = { url, assetId }
+    data.versionIndex = at
+  } else {
+    versions.push({ url, assetId })
+    data.versionIndex = versions.length - 1
+  }
+  data.versions = versions
+  data.url = url
+  data.assetId = assetId
+  delete data.mediaSize
+}
+
+/** 在产物版本之间循环切换，并把 url/assetId 同步为当前版本。 */
+export function stepVersion(data: CanvasNodeData, offset: -1 | 1) {
+  const versions = data.versions ?? []
+  if (versions.length < 2) {
+    return
+  }
+  const current = Number.isInteger(data.versionIndex) ? (data.versionIndex as number) : versions.length - 1
+  const next = (current + offset + versions.length) % versions.length
+  data.versionIndex = next
+  data.url = versions[next].url
+  data.assetId = versions[next].assetId
+  delete data.mediaSize
+}
+
+/** 从画幅像素串（如 "1792x1024"）解析宽高比；解析失败返回 null。 */
+export function ratioOfSize(size: string | undefined | null): number | null {
+  const match = /^(\d+)\s*[xX×]\s*(\d+)$/.exec(String(size ?? '').trim())
+  if (!match) {
+    return null
+  }
+  const w = Number(match[1])
+  const h = Number(match[2])
+  return w > 0 && h > 0 ? w / h : null
+}
+
+/**
+ * 画幅像素档位 → 比例字符串（"16:9"）。
+ * 服务商的接口文档大多把 aspect_ratio 写成比例枚举，像素尺寸另有 size 字段，
+ * 所以提交时两个都要带：ratio 给 aspect_ratio，size 给像素字段。
+ */
+export function ratioForPixels(size: string | undefined | null): string {
+  const text = String(size ?? '').trim().toLowerCase()
+  if (!text) {
+    return ''
+  }
+  const known: Record<string, string> = {
+    '1792x1024': '16:9',
+    '1024x1792': '9:16',
+    '1024x1024': '1:1',
+    '1024x768': '4:3',
+    '768x1024': '3:4',
+    '1536x1024': '3:2',
+    '1024x1536': '2:3',
+    '1792x768': '21:9',
+    '1280x720': '16:9',
+    '720x1280': '9:16',
+    '1280x960': '4:3',
+    '960x1280': '3:4',
+    '1280x854': '3:2',
+    '854x1280': '2:3',
+    '1680x720': '21:9',
+    '1024x1280': '4:5',
+    '1280x1024': '5:4'
+  }
+  if (known[text]) {
+    return known[text]
+  }
+  const ratio = ratioOfSize(text)
+  if (!ratio) {
+    return ''
+  }
+  const candidates = ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9']
+  let best = ''
+  let bestDelta = Number.POSITIVE_INFINITY
+  for (const candidate of candidates) {
+    const [w, h] = candidate.split(':').map(Number)
+    const delta = Math.abs(Math.log(ratio / (w / h)))
+    if (delta < bestDelta) {
+      bestDelta = delta
+      best = candidate
+    }
+  }
+  return best
+}
+
+/** 媒体节点横屏基准宽度；竖屏固定取它的一半。 */
+export const MEDIA_BASE_WIDTH = 352
+
+/**
+ * 按画幅直接算出媒体节点的显示宽高：
+ * - 横屏 / 方形：宽度取基准宽度；
+ * - 竖屏（画面高大于宽）：宽度取基准宽度的一半，明显比横屏窄。
+ * 另一条边按画幅比例推算。解决竖屏节点又高又宽、和横屏差不多宽的问题。
+ */
+export function mediaDisplaySize(
+  size: string | undefined | null,
+  baseWidth = MEDIA_BASE_WIDTH
+): { width: number; height: number } | null {
+  const ratio = ratioOfSize(size)
+  if (!ratio) {
+    return null
+  }
+  const width = ratio < 1 ? Math.round(baseWidth / 2) : baseWidth
+  const height = Math.max(96, Math.round(width / ratio))
+  return { width, height }
+}
+
+export interface CanvasNodeData {
+  type: string
+  title: string
+  status: 'IDLE' | 'RUNNING' | 'DONE' | 'ERROR'
+  prompt: string
+  negativePrompt: string
+  modelKey: string
+  /** 生成参数里的画幅（提交给接口用） */
+  size: string
+  /** 当前产物的真实像素尺寸，仅用于节点显示比例；覆盖 size 的视觉比例 */
+  mediaSize?: string
+  duration: string
+  skillId: number | null
+  voice: string
+  format: string
+  text: string
+  url: string
+  assetId: number | null
+  /** 本地上传/素材库插入的媒体：选中时不出提示词条（没有要生成的提示词） */
+  uploaded?: boolean
+  jobId: number | null
+  progress: number
+  error: string
+  /** 提示词编辑区是否展开 */
+  promptOpen?: boolean
+  /** libTV 式提示词条：清晰度、数量、参考模式、负面词与参考素材 */
+  quality?: string
+  count?: string
+  referenceMode?: string
+  references?: Array<{ id: string; type: string; url: string; name: string }>
+  /** 图片/视频/音频节点的全部历史产物，url/assetId 始终指向 versionIndex 对应的当前版本 */
+  versions?: MediaVersion[]
+  versionIndex?: number
+  /** 分镜脚本节点：镜头表 */
+  shots?: ShotRow[]
+  /** 生成配置节点：下游参数 */
+  config?: { size: string; duration: string; negativePrompt: string; suffix: string }
+  [key: string]: unknown
+}
+
+export interface CanvasActions {
+  generate: (nodeId: string) => void
+  cancel: (nodeId: string) => void
+  duplicate: (nodeId: string) => void
+  remove: (nodeId: string) => void
+  upload: (nodeId: string) => void
+  download: (nodeId: string) => void
+  saveToAssets: (nodeId: string) => void
+  /** 放大预览节点产物（图片/视频/音频） */
+  preview: (nodeId: string) => void
+  /** 查看节点信息（类型/尺寸/提示词/生成参数） */
+  info: (nodeId: string) => void
+  /** 从视频节点提取音轨，生成一个音频节点放到画布 */
+  extractAudio: (nodeId: string) => void
+  /** 从视频节点截取关键帧，生成一个图片节点放到画布 */
+  extractFrame: (nodeId: string, mode: 'CURRENT' | 'FIRST' | 'LAST') => void
+  /** 打开截取浮条：按时间区间裁剪音视频 */
+  openTrim: (nodeId: string) => void
+  /** 按当前产物真实像素比例校正节点显示比例 */
+  fitMedia: (nodeId: string) => void
+  focus: (nodeId: string) => void
+  /** 用某个节点的输出作为另一个节点的参考素材 */
+  useAsReference: (sourceId: string, targetId: string) => void
+  spawnFromShot: (nodeId: string, shotIndex: number, kind: 'IMAGE' | 'VIDEO') => void
+  addShot: (nodeId: string) => void
+  removeShot: (nodeId: string, shotIndex: number) => void
+  commit: () => void
+  resize: (nodeId: string, width: number, height: number) => void
+  /** 按画幅比例同步媒体节点高度（保持当前宽度）；画幅无法解析时不改动。 */
+  syncNodeRatio: (nodeId: string, size: string) => void
+  zoom: () => number
+  ensureModels: (type: string) => void
+  modelsFor: (type: string) => ModelView[]
+  skills: MySkillView[]
+  theme: 'dark' | 'light'
+  toolMode: CanvasToolMode
+  /** 画布当前选中的节点数：胶囊工具条只在单选时浮出，框选一堆时不铺满屏 */
+  selectionCount: number
+  /** 只读成员（VIEWER）不浮出工具条：点了也不会落库，干脆不显示 */
+  canEdit: boolean
+  notify: (message: string, kind?: 'success' | 'error' | 'info') => void
+  selectOnly: (nodeId: string) => void
+}
+
+export const CANVAS_ACTIONS: InjectionKey<CanvasActions> = Symbol('canvas-actions')

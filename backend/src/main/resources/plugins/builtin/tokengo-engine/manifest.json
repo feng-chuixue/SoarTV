@@ -1,0 +1,1210 @@
+{
+  "apiVersion": "beeftv.plugin/v2",
+  "id": "tokengo-engine",
+  "name": "聚创引擎 (TokenGo)",
+  "version": "1.0.0",
+  "author": "SoarTV · 依据聚创 API 文档整理",
+  "description": "聚创引擎 Agent 接口插件：7 种接口类型、31 个图片模型、42 个视频模型（含字节跳动全系、MiniMax H3、MU Video），并内置公开模型目录。",
+  "documentation": "# 聚创引擎 Agent (TokenGo) 接口插件\n\n来源：[API 文档](https://nexhub.token6688.com/zh-CN/api-docs) · [模型与价格](https://nexhub.token6688.com/zh-CN/api-docs/models/) · 网关 `https://nexhub.token6688.com`（官方文档里的等价域名 `https://api.tokengo.love`）· 指南版本 2026-10-08。\n本插件按官方文档整理，仅声明请求格式，不含密钥与代码；与服务商不存在隶属或授权关系。\n\n## 鉴权与地址\n\n- Base URL：`https://nexhub.token6688.com/v1`（文档站域名就是 API 网关，与 `https://api.tokengo.love/v1` 指向同一服务，任选其一）。\n- 协议路径自带 /v1 或 /api/v1 前缀；地址已带 /v1 时运行时自动去重，`/api/v1/...` 这类路径会回到域名根拼接。\n- 鉴权：`Authorization: Bearer sk-xxx`，在「管理密钥」页创建。\n- 模型目录：公开只读 `GET /v1/logical-models`，快照见 `models.json`（155 个模型）。\n\n## 接口类型（7 种）\n\n| 文档 ID | 接口格式 / Provider | 方法 | 路径 | 适用范围 | 任务生命周期 |\n| --- | --- | --- | --- | --- | --- |\n| chat | `tokengo-chat` (openai) | POST | `/v1/chat/completions` | All chat models (GT/CL/GM/qwen/doubao/deepseek, etc.), unified GT-compatible format | 同步 |\n| responses | `tokengo-responses` (responses) | POST | `/v1/responses` | The same chat models as /v1/chat/completions | 同步 |\n| messages | `tokengo-messages` (messages) | POST | `/v1/messages` | CL models (other chat models work too — the gateway translates) | 同步 |\n| media | `tokengo-media-generate` (async-task) | POST | `/v1/media/generate` | Image / video models, plus audio speech-synthesis and music cards. Voice cloning (voice-cl | 异步 → `/v1/tasks/{{taskId}}` |\n| video_flat | `tokengo-video-flat` (async-task) | POST | `/v1/videos/generations` | All video models | 异步 → `/v1/tasks/{{taskId}}` |\n| image_sync | `tokengo-image-sync` (openai) | POST | `/v1/images/generations` | image models | 同步 |\n| image_async | `tokengo-image-async` (openai) | POST | `/api/v1/model-runtime/invoke` | image models; the same envelope also serves video / audio, but `operation` depends on the  | 异步 → `/api/v1/model-runtime/tasks/{{taskId}}` |\n\n> 图片官方推荐 `image_async`：`/v1/images/generations` 与 `/v1/media/generate` 对图片都是同步、需挂 40~50 秒，经 CDN/网关易被断连；真异步立即返回 task_id 再轮询。\n> 视频两种写法等价但请求体形状不可混用：`video_flat` 参数放顶层，`media` 参数放 `params` 信封。\n> 终态判断用 `status`（pending / processing / completed / failed），不要只看 HTTP 200；错误体统一 `{\"error\":{\"code\",\"message\"}}`。\n\n## 图片模型（31 个）\n\n★ 为文档对接时点名的 5 个：`GT Image 2.6 Sunb`、`GT Image 2.6 Flare`、`GT Image 2.5 Sunb`、`GT Image 2.5 Flare`、`GM NB 2.1 Image`。\n\n| 名称 | 模型 ID | 厂商 | 推荐接口类型 | 关键参数 |\n| --- | --- | --- | --- | --- |\n| 豆包 Seedream 5.5 | `doubao-seedream-5-5` | 字节跳动 | `tokengo-image-async` | count, images, mode, resolution, size |\n| 豆包 Seedream 5.0 Pro | `doubao-seedream-5-0-pro` | 字节跳动 | `tokengo-image-async` | count, images, mode, resolution, size |\n| 豆包 Seedream 5.0 | `doubao-seedream-5-0` | 字节跳动 | `tokengo-image-async` | count, images, mode, resolution, size |\n| 豆包 Seedream 4.5 | `doubao-seedream-4-5` | 字节跳动 | `tokengo-image-async` | count, images, mode, resolution, size |\n| GT Image 2.6 Sunb 高端版 ★ | `gpt-image-2.6-sunburst` | OpenAI / GT | `tokengo-image-async` | aspect_ratio, count, frame_count, frame_duration_ms, images, mode |\n| GT Image 2.6 Flare 快速版 ★ | `gpt-image-2.6-flare` | OpenAI / GT | `tokengo-image-async` | aspect_ratio, count, frame_count, frame_duration_ms, images, mode |\n| GT Image 2.5 Sunb 高端版 ★ | `gpt-image-2.5-sunburst` | OpenAI / GT | `tokengo-image-async` | aspect_ratio, background, count, images, mode, moderation |\n| GT Image 2.5 Flare 快速版 ★ | `gpt-image-2.5-flare` | OpenAI / GT | `tokengo-image-async` | aspect_ratio, background, count, images, mode, moderation |\n| GT Image 2 | `gpt-image-2` | OpenAI / GT | `tokengo-image-async` | aspect_ratio, count, images, mode, output_format, quality |\n| GT Image 2 官方版 | `gpt-image-2-official` | OpenAI / GT | `tokengo-image-async` | count, images, mode, output_format, quality, resolution |\n| GT Image 2 C | `gpt-image-2-c` | OpenAI / GT | `tokengo-image-async` | count, images, mode, output_format, quality, size |\n| GT Image 1.5 | `gpt-image-1.5-all` | OpenAI / GT | `tokengo-image-async` | count, images, mode, output_format, size |\n| MJ | `mj_imagine` | Midjourney | `tokengo-image-async` | aspect_ratio, bot_type, chaos, count, cref, cw |\n| GM NB 2.1 Image ★ | `gemini-nano-banana-2.1-image` | Google / GM | `tokengo-image-async` | aspect_ratio, count, images, mode, size |\n| GM-3.1 Flash Image | `gemini-3.1-flash-image` | Google / GM | `tokengo-image-async` | aspect_ratio, count, images, mode, size, thinking_level |\n| GM-3 Pro Image | `gemini-3-pro-image` | Google / GM | `tokengo-image-async` | aspect_ratio, count, images, mode, size |\n| GM-3.1 Flash Lite Image | `gemini-3.1-flash-lite-image` | Google / GM | `tokengo-image-async` | aspect_ratio, count, images, mode, size |\n| MiniMax H3 图像 | `minimax-h3-image` | MiniMax | `tokengo-image-async` | aspect_ratio, count, images, mode, size |\n| 可灵图片 O3 | `kling-image-o3` | 快手可灵 | `tokengo-image-async` | aspect_ratio, count, images, mode, size |\n| 通义千问 3.0 图像 | `qwen-image-3.0` | 阿里 / 通义 | `tokengo-image-async` | count, images, mode, quality, resolution, size |\n| Wan 2.7 图像 | `wan2.7-image` | 阿里 / 通义 | `tokengo-image-async` | count, images, mode, quality, resolution, seed |\n| MU Image | `muse-image` | MU / Meta | `tokengo-image-async` | count, images, mode, output_format, resolution, size |\n| GK Imagine 2.0 图像 | `grok-imagine-image-2.0` | xAI / GK | `tokengo-image-async` | count, images, mode, size |\n| GK Imagine 1.0 图像 | `grok-imagine-image` | xAI / GK | `tokengo-image-async` | count, images, mode, size |\n| FX-3 | `flux-3` | Black Forest Labs | `tokengo-image-async` | count, images, mode, resolution, size |\n| FX-2.0 Pro | `flux-2` | Black Forest Labs | `tokengo-image-async` | count, images, mode, size |\n| FX Kontext 编辑 | `flux-kontext` | Black Forest Labs | `tokengo-image-async` | count, images, mode, quality, size |\n| 通义 Qwen Image 2.0 | `qwen-image-2.0` | 阿里 / 通义 | `tokengo-image-async` | count, images, mode, resolution, size |\n| 阿里云图像超分 | `aliyun-image-superres` | 阿里 / 通义 | `tokengo-image-async` | mode, output_format, output_quality, upscale_factor, url |\n| 人脸转绘 | `face-repaint` | 其它 | `tokengo-image-async` | aspect_ratio, count, images, prompt, style |\n| 可灵图片 4.0 | `kling-image-4.0` | 快手可灵 | `tokengo-image-async` | aspect_ratio, count, images, mode, size |\n\n## 字节跳动视频模型（10 个）\n\nSeedance 2.5 / 2.0 全系列官方直连、特价按次、特价按秒、漫剧 / 九图 / 电商特价，以及自研视频编辑，接口类型统一为 `tokengo-video-flat`。\n\n| 名称 | 模型 ID | 推荐接口类型 | 关键参数 |\n| --- | --- | --- | --- |\n| Seedance 2.5 · 特价按次 | `seedance-2-5-special` | `tokengo-video-flat` | aspect_ratio, audios, count, duration, images, mode |\n| Seedance 2.5 · 特价按秒 | `seedance-2-5-promo` | `tokengo-video-flat` | aspect_ratio, audios, count, duration, images, mode |\n| Seedance 2.5 · 官方直连 ★ | `seedance-2-5` | `tokengo-video-flat` | aspect_ratio, audios, count, draft, duration, images |\n| Seedance 2.0 · 官方直连 | `seedance-2-0-official` | `tokengo-video-flat` | aspect_ratio, audios, count, duration, images, mode |\n| Seedance 2.0 · 特价按次 | `seedance-2-0-special` | `tokengo-video-flat` | aspect_ratio, audios, count, duration, images, mode |\n| Seedance 2.0 · 漫剧特价 | `seedance-2-0-manju-special` | `tokengo-video-flat` | aspect_ratio, count, duration, images, mode, resolution |\n| Seedance 2.0 · 特价按秒 | `seedance-2-0-promo` | `tokengo-video-flat` | aspect_ratio, audios, count, duration, images, mode |\n| Seedance 2.0 · 九图特价 | `seedance-2-0-9tu-special` | `tokengo-video-flat` | aspect_ratio, count, duration, images, mode, quality |\n| Seedance 2.0 · 电商特价 | `seedance-2-0-ecom-special` | `tokengo-video-flat` | aspect_ratio, count, duration, images, mode, quality |\n| 自研·视频编辑 | `seedance-video-edit` | `tokengo-video-flat` | aspect_ratio, count, images, mode, videos |\n\n## 其它视频模型（32 个）\n\n★ 为文档对接时点名的 MiniMax H3、MU Video (muse-video)；其余含可灵、VO、GK Imagine、Wan、Vidu、FX、PixVerse 等。\n\n| 名称 | 模型 ID | 厂商 | 推荐接口类型 |\n| --- | --- | --- | --- |\n| MU Video ★ | `muse-video` | MU / Meta | `tokengo-video-flat` |\n| 可灵 4.0 | `kling-v4` | 快手可灵 | `tokengo-video-flat` |\n| Wan 3.0 | `wan-3-0` | 阿里 / 通义 | `tokengo-video-flat` |\n| Wan 3.0 · 特价按次 | `wan-3-0-special` | 阿里 / 通义 | `tokengo-video-flat` |\n| MiniMax H3 ★ | `minimax-h3` | MiniMax | `tokengo-video-flat` |\n| Vidu Q4 | `viduq4` | 生数 Vidu | `tokengo-video-flat` |\n| GK Imagine 1.5 Pro | `grok-imagine-1-5-7tu-special` | xAI / GK | `tokengo-video-flat` |\n| GK Imagine 1.5 | `grok-imagine-1.5` | xAI / GK | `tokengo-video-flat` |\n| GK Imagine 1.0 | `grok-imagine-video` | xAI / GK | `tokengo-video-flat` |\n| GK-1.0 多图 · 特价 | `grok-imagine-video-special` | xAI / GK | `tokengo-video-flat` |\n| GK-1.5 图生 · 特价 | `grok-imagine-1.5-special` | xAI / GK | `tokengo-video-flat` |\n| VO-4 Omni | `veo-4-omni` | Google / GM | `tokengo-video-flat` |\n| Omni Flash 1.2 | `omni-flash-1-2` | Google / GM | `tokengo-video-flat` |\n| Omni Flash 1.1 | `omni-flash-1-1` | Google / GM | `tokengo-video-flat` |\n| VO-3.1 | `veo-3.1` | Google / GM | `tokengo-video-flat` |\n| VO-3.1 · 漫剧特价 | `veo-3-1-manju-special` | Google / GM | `tokengo-video-flat` |\n| FX-3 Video | `flux-3-video` | Black Forest Labs | `tokengo-video-flat` |\n| MiniMax 海螺 2.3 | `minimax-hailuo-2-3` | MiniMax | `tokengo-video-flat` |\n| Vidu Q3 | `viduq3` | 生数 Vidu | `tokengo-video-flat` |\n| 可灵 V3 | `kling-v3` | 快手可灵 | `tokengo-video-flat` |\n| 可灵 V3 Omni 参考生 | `kling-v3-omni-cankao` | 快手可灵 | `tokengo-video-flat` |\n| 可灵 3.0 Turbo | `kling-3.0-turbo` | 快手可灵 | `tokengo-video-flat` |\n| 可灵 V3 运动控制 | `kling-v3-motion-control` | 快手可灵 | `tokengo-video-flat` |\n| PixVerse C1 · 过人脸 | `pixverse-c1` | PixVerse | `tokengo-video-flat` |\n| PixVerse V6 | `pixverse-v6` | PixVerse | `tokengo-video-flat` |\n| HappyHorse 1.1 | `happyhorse-1-1` | 阿里 / 通义 | `tokengo-video-flat` |\n| 阿里云视频超分 | `aliyun-video-superres` | 阿里 / 通义 | `tokengo-video-flat` |\n| 视频去字幕 | `video-desubtitle` | 百度 | `tokengo-video-flat` |\n| Omni 视频转视频 | `veo-4-omni-v2v` | Google / GM | `tokengo-video-flat` |\n| 可灵 · 数字人 | `kling-avatar` | 快手可灵 | `tokengo-video-flat` |\n| 可灵 · 对口型 | `kling-lip-sync` | 快手可灵 | `tokengo-video-flat` |\n| MiniMax H3 · 对口型 / 数字人口播 | `minimax-h3-lipsync` | MiniMax | `tokengo-video-flat` |\n\n## 其它能力\n\n- 语言模型 73 个、音频模型 9 个，同样收录在 `models.json`，接口类型分别为 `tokengo-chat` 与 `tokengo-media-generate`。\n- 每个模型条目的 `params` 来自目录 `param_schema`；可选值与默认值以服务商实时目录为准。\n- 参考素材需公网 URL；本地文件先 `POST /v1/files` 换链接。\n\n## 参考模型文档\n\n- https://nexhub.token6688.com/zh-CN/api-docs/models/gpt-image-2.6-sunburst\n- https://nexhub.token6688.com/zh-CN/api-docs/models/seedance-2-5\n- https://nexhub.token6688.com/zh-CN/api-docs/models/minimax-h3\n- https://nexhub.token6688.com/zh-CN/api-docs/models/muse-video",
+  "permissions": [
+    "generation.run",
+    "media.read"
+  ],
+  "configuration": {
+    "fields": [
+      {
+        "name": "apiKey",
+        "type": "secret",
+        "label": "API Key (sk-)",
+        "required": true
+      }
+    ]
+  },
+  "contributes": {
+    "providers": [
+      {
+        "id": "tokengo-chat",
+        "label": "聚创 · 语言模型 Chat Completions",
+        "capabilities": [
+          "text"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "https://nexhub.token6688.com/v1",
+        "requiresPublicMediaUrls": true,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "model",
+            "description": "模型 ID，见 models.json。"
+          },
+          {
+            "name": "prompt",
+            "type": "string",
+            "required": true,
+            "mapping": "prompt",
+            "description": "提示词。"
+          },
+          {
+            "name": "aspectRatio",
+            "type": "string",
+            "required": false,
+            "mapping": "aspect_ratio / size",
+            "description": "画幅比例。"
+          },
+          {
+            "name": "resolution",
+            "type": "string",
+            "required": false,
+            "mapping": "resolution",
+            "description": "分辨率档位。"
+          },
+          {
+            "name": "duration",
+            "type": "string",
+            "required": false,
+            "mapping": "duration",
+            "description": "视频时长（秒）。"
+          },
+          {
+            "name": "quality",
+            "type": "string",
+            "required": false,
+            "mapping": "quality",
+            "description": "质量档位。"
+          },
+          {
+            "name": "imageCount",
+            "type": "integer",
+            "required": false,
+            "mapping": "n / count",
+            "description": "输出数量。"
+          },
+          {
+            "name": "images",
+            "type": "media[]",
+            "required": false,
+            "mapping": "params.images",
+            "description": "参考图公网链接。"
+          }
+        ],
+        "legacyAliases": [
+          "tokengo-openai-chat"
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/v1/chat/completions",
+          "contentType": "application/json",
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "messages": {
+              "$ref": "request.messages"
+            },
+            "stream": {
+              "$literal": false
+            }
+          }
+        },
+        "response": {
+          "status": {
+            "$literal": "succeeded"
+          },
+          "text": {
+            "$coalesce": [
+              {
+                "$ref": "response.choices.0.message.content"
+              },
+              {
+                "$ref": "response.choices.0.delta.content"
+              }
+            ]
+          },
+          "errorPaths": [
+            "error.code"
+          ],
+          "messagePaths": [
+            "error.message"
+          ]
+        }
+      },
+      {
+        "id": "tokengo-responses",
+        "label": "聚创 · GT Responses 原生入口",
+        "capabilities": [
+          "text"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "https://nexhub.token6688.com/v1",
+        "requiresPublicMediaUrls": true,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "model",
+            "description": "模型 ID，见 models.json。"
+          },
+          {
+            "name": "prompt",
+            "type": "string",
+            "required": true,
+            "mapping": "prompt",
+            "description": "提示词。"
+          },
+          {
+            "name": "aspectRatio",
+            "type": "string",
+            "required": false,
+            "mapping": "aspect_ratio / size",
+            "description": "画幅比例。"
+          },
+          {
+            "name": "resolution",
+            "type": "string",
+            "required": false,
+            "mapping": "resolution",
+            "description": "分辨率档位。"
+          },
+          {
+            "name": "duration",
+            "type": "string",
+            "required": false,
+            "mapping": "duration",
+            "description": "视频时长（秒）。"
+          },
+          {
+            "name": "quality",
+            "type": "string",
+            "required": false,
+            "mapping": "quality",
+            "description": "质量档位。"
+          },
+          {
+            "name": "imageCount",
+            "type": "integer",
+            "required": false,
+            "mapping": "n / count",
+            "description": "输出数量。"
+          },
+          {
+            "name": "images",
+            "type": "media[]",
+            "required": false,
+            "mapping": "params.images",
+            "description": "参考图公网链接。"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/v1/responses",
+          "contentType": "application/json",
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "input": {
+              "$ref": "request.prompt"
+            },
+            "stream": {
+              "$literal": false
+            }
+          }
+        },
+        "response": {
+          "status": {
+            "$literal": "succeeded"
+          },
+          "text": {
+            "$coalesce": [
+              {
+                "$ref": "response.output_text"
+              },
+              {
+                "$ref": "response.output.0.content.0.text"
+              }
+            ]
+          },
+          "errorPaths": [
+            "error.code"
+          ],
+          "messagePaths": [
+            "error.message"
+          ]
+        }
+      },
+      {
+        "id": "tokengo-messages",
+        "label": "聚创 · CL Messages 原生入口",
+        "capabilities": [
+          "text"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "https://nexhub.token6688.com/v1",
+        "requiresPublicMediaUrls": true,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "model",
+            "description": "模型 ID，见 models.json。"
+          },
+          {
+            "name": "prompt",
+            "type": "string",
+            "required": true,
+            "mapping": "prompt",
+            "description": "提示词。"
+          },
+          {
+            "name": "aspectRatio",
+            "type": "string",
+            "required": false,
+            "mapping": "aspect_ratio / size",
+            "description": "画幅比例。"
+          },
+          {
+            "name": "resolution",
+            "type": "string",
+            "required": false,
+            "mapping": "resolution",
+            "description": "分辨率档位。"
+          },
+          {
+            "name": "duration",
+            "type": "string",
+            "required": false,
+            "mapping": "duration",
+            "description": "视频时长（秒）。"
+          },
+          {
+            "name": "quality",
+            "type": "string",
+            "required": false,
+            "mapping": "quality",
+            "description": "质量档位。"
+          },
+          {
+            "name": "imageCount",
+            "type": "integer",
+            "required": false,
+            "mapping": "n / count",
+            "description": "输出数量。"
+          },
+          {
+            "name": "images",
+            "type": "media[]",
+            "required": false,
+            "mapping": "params.images",
+            "description": "参考图公网链接。"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/v1/messages",
+          "contentType": "application/json",
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "max_tokens": {
+              "$literal": 1024
+            },
+            "messages": {
+              "$ref": "request.messages"
+            },
+            "stream": {
+              "$literal": false
+            }
+          }
+        },
+        "response": {
+          "status": {
+            "$literal": "succeeded"
+          },
+          "text": {
+            "$coalesce": [
+              {
+                "$ref": "response.content.0.text"
+              },
+              {
+                "$ref": "response.choices.0.message.content"
+              }
+            ]
+          },
+          "errorPaths": [
+            "error.code"
+          ],
+          "messagePaths": [
+            "error.message"
+          ]
+        }
+      },
+      {
+        "id": "tokengo-media-generate",
+        "label": "聚创 · 媒体统一入口（图片/视频异步）",
+        "capabilities": [
+          "image",
+          "video",
+          "audio"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "https://nexhub.token6688.com/v1",
+        "requiresPublicMediaUrls": true,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "model",
+            "description": "模型 ID，见 models.json。"
+          },
+          {
+            "name": "prompt",
+            "type": "string",
+            "required": true,
+            "mapping": "prompt",
+            "description": "提示词。"
+          },
+          {
+            "name": "aspectRatio",
+            "type": "string",
+            "required": false,
+            "mapping": "aspect_ratio / size",
+            "description": "画幅比例。"
+          },
+          {
+            "name": "resolution",
+            "type": "string",
+            "required": false,
+            "mapping": "resolution",
+            "description": "分辨率档位。"
+          },
+          {
+            "name": "duration",
+            "type": "string",
+            "required": false,
+            "mapping": "duration",
+            "description": "视频时长（秒）。"
+          },
+          {
+            "name": "quality",
+            "type": "string",
+            "required": false,
+            "mapping": "quality",
+            "description": "质量档位。"
+          },
+          {
+            "name": "imageCount",
+            "type": "integer",
+            "required": false,
+            "mapping": "n / count",
+            "description": "输出数量。"
+          },
+          {
+            "name": "images",
+            "type": "media[]",
+            "required": false,
+            "mapping": "params.images",
+            "description": "参考图公网链接。"
+          }
+        ],
+        "presets": [
+          {
+            "id": "tokengo",
+            "label": "聚创引擎 (TokenGo)",
+            "baseUrl": "https://nexhub.token6688.com/v1"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/v1/media/generate",
+          "contentType": "application/json",
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "prompt": {
+              "$ref": "request.prompt"
+            },
+            "params": {
+              "$ref": "request.modelParams"
+            }
+          }
+        },
+        "poll": {
+          "method": "GET",
+          "path": "/v1/tasks/{{taskId}}"
+        },
+        "response": {
+          "taskId": {
+            "$coalesce": [
+              {
+                "$ref": "response.task_id"
+              },
+              {
+                "$ref": "response.id"
+              },
+              {
+                "$ref": "response.data.task_id"
+              },
+              {
+                "$ref": "taskId"
+              }
+            ]
+          },
+          "status": {
+            "$coalesce": [
+              {
+                "$ref": "response.status"
+              },
+              {
+                "$ref": "response.state"
+              },
+              "pending"
+            ]
+          },
+          "message": {
+            "$coalesce": [
+              {
+                "$ref": "response.error.message"
+              },
+              {
+                "$ref": "response.message"
+              },
+              {
+                "$ref": "response.fail_reason"
+              }
+            ]
+          },
+          "videos": {
+            "$coalesce": [
+              {
+                "$ref": "response.result_url"
+              },
+              {
+                "$ref": "response.output_url"
+              },
+              {
+                "$ref": "response.result.url"
+              },
+              {
+                "$ref": "response.data.0.url"
+              },
+              {
+                "$ref": "response.result.videos.0.url"
+              },
+              {
+                "$ref": "response.result.images.0.url"
+              },
+              {
+                "$ref": "response.data.output_url"
+              },
+              {
+                "$ref": "response.data.url"
+              }
+            ]
+          },
+          "errorPaths": [
+            "error.code"
+          ],
+          "messagePaths": [
+            "error.message",
+            "message"
+          ]
+        },
+        "mediaUpload": {
+          "method": "POST",
+          "path": "/v1/files",
+          "fileField": "file",
+          "urlPath": "url"
+        }
+      },
+      {
+        "id": "tokengo-video-flat",
+        "label": "聚创 · 视频扁平入口（所有视频模型）",
+        "capabilities": [
+          "video"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "https://nexhub.token6688.com/v1",
+        "requiresPublicMediaUrls": true,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "model",
+            "description": "模型 ID，见 models.json。"
+          },
+          {
+            "name": "prompt",
+            "type": "string",
+            "required": true,
+            "mapping": "prompt",
+            "description": "提示词。"
+          },
+          {
+            "name": "aspectRatio",
+            "type": "string",
+            "required": false,
+            "mapping": "aspect_ratio / size",
+            "description": "画幅比例。"
+          },
+          {
+            "name": "resolution",
+            "type": "string",
+            "required": false,
+            "mapping": "resolution",
+            "description": "分辨率档位。"
+          },
+          {
+            "name": "duration",
+            "type": "string",
+            "required": false,
+            "mapping": "duration",
+            "description": "视频时长（秒）。"
+          },
+          {
+            "name": "quality",
+            "type": "string",
+            "required": false,
+            "mapping": "quality",
+            "description": "质量档位。"
+          },
+          {
+            "name": "imageCount",
+            "type": "integer",
+            "required": false,
+            "mapping": "n / count",
+            "description": "输出数量。"
+          },
+          {
+            "name": "images",
+            "type": "media[]",
+            "required": false,
+            "mapping": "params.images",
+            "description": "参考图公网链接。"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/v1/videos/generations",
+          "contentType": "application/json",
+          "body": {
+            "$merge": [
+              {
+                "model": {
+                  "$ref": "request.model"
+                }
+              },
+              {
+                "prompt": {
+                  "$ref": "request.prompt"
+                }
+              },
+              {
+                "$ref": "request.modelParams"
+              }
+            ]
+          }
+        },
+        "poll": {
+          "method": "GET",
+          "path": "/v1/tasks/{{taskId}}"
+        },
+        "response": {
+          "taskId": {
+            "$coalesce": [
+              {
+                "$ref": "response.task_id"
+              },
+              {
+                "$ref": "response.id"
+              },
+              {
+                "$ref": "response.data.task_id"
+              },
+              {
+                "$ref": "taskId"
+              }
+            ]
+          },
+          "status": {
+            "$coalesce": [
+              {
+                "$ref": "response.status"
+              },
+              {
+                "$ref": "response.state"
+              },
+              "pending"
+            ]
+          },
+          "message": {
+            "$coalesce": [
+              {
+                "$ref": "response.error.message"
+              },
+              {
+                "$ref": "response.message"
+              },
+              {
+                "$ref": "response.fail_reason"
+              }
+            ]
+          },
+          "videos": {
+            "$coalesce": [
+              {
+                "$ref": "response.result_url"
+              },
+              {
+                "$ref": "response.output_url"
+              },
+              {
+                "$ref": "response.result.url"
+              },
+              {
+                "$ref": "response.data.0.url"
+              },
+              {
+                "$ref": "response.result.videos.0.url"
+              },
+              {
+                "$ref": "response.result.images.0.url"
+              },
+              {
+                "$ref": "response.data.output_url"
+              },
+              {
+                "$ref": "response.data.url"
+              }
+            ]
+          },
+          "errorPaths": [
+            "error.code"
+          ],
+          "messagePaths": [
+            "error.message",
+            "message"
+          ]
+        },
+        "mediaUpload": {
+          "method": "POST",
+          "path": "/v1/files",
+          "fileField": "file",
+          "urlPath": "url"
+        }
+      },
+      {
+        "id": "tokengo-image-sync",
+        "label": "聚创 · 图片同步入口（GT Images 兼容）",
+        "capabilities": [
+          "image"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "https://nexhub.token6688.com/v1",
+        "requiresPublicMediaUrls": true,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "model",
+            "description": "模型 ID，见 models.json。"
+          },
+          {
+            "name": "prompt",
+            "type": "string",
+            "required": true,
+            "mapping": "prompt",
+            "description": "提示词。"
+          },
+          {
+            "name": "aspectRatio",
+            "type": "string",
+            "required": false,
+            "mapping": "aspect_ratio / size",
+            "description": "画幅比例。"
+          },
+          {
+            "name": "resolution",
+            "type": "string",
+            "required": false,
+            "mapping": "resolution",
+            "description": "分辨率档位。"
+          },
+          {
+            "name": "duration",
+            "type": "string",
+            "required": false,
+            "mapping": "duration",
+            "description": "视频时长（秒）。"
+          },
+          {
+            "name": "quality",
+            "type": "string",
+            "required": false,
+            "mapping": "quality",
+            "description": "质量档位。"
+          },
+          {
+            "name": "imageCount",
+            "type": "integer",
+            "required": false,
+            "mapping": "n / count",
+            "description": "输出数量。"
+          },
+          {
+            "name": "images",
+            "type": "media[]",
+            "required": false,
+            "mapping": "params.images",
+            "description": "参考图公网链接。"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/v1/images/generations",
+          "contentType": "application/json",
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "prompt": {
+              "$ref": "request.prompt"
+            },
+            "n": {
+              "$omitEmpty": {
+                "$coalesce": [
+                  {
+                    "$ref": "request.imageCount"
+                  },
+                  {
+                    "$literal": 1
+                  }
+                ]
+              }
+            },
+            "size": {
+              "$omitEmpty": {
+                "$ref": "request.pixelSize"
+              }
+            },
+            "quality": {
+              "$omitEmpty": {
+                "$coalesce": [
+                  {
+                    "$ref": "request.qualityLevel"
+                  },
+                  {
+                    "$ref": "request.quality"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "response": {
+          "status": {
+            "$literal": "succeeded"
+          },
+          "images": {
+            "$map": {
+              "from": {
+                "$ref": "response.data"
+              },
+              "as": "item",
+              "in": {
+                "url": {
+                  "$omitEmpty": {
+                    "$ref": "item.url"
+                  }
+                },
+                "dataUrl": {
+                  "$if": {
+                    "condition": {
+                      "$ref": "item.b64_json"
+                    },
+                    "then": {
+                      "$concat": [
+                        "data:image/png;base64,",
+                        {
+                          "$ref": "item.b64_json"
+                        }
+                      ]
+                    },
+                    "else": {
+                      "$literal": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "errorPaths": [
+            "error.code"
+          ],
+          "messagePaths": [
+            "error.message"
+          ]
+        },
+        "mediaUpload": {
+          "method": "POST",
+          "path": "/v1/files",
+          "fileField": "file",
+          "urlPath": "url"
+        }
+      },
+      {
+        "id": "tokengo-image-async",
+        "label": "聚创 · 图片真异步入口（推荐）",
+        "capabilities": [
+          "image"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "https://nexhub.token6688.com/v1",
+        "requiresPublicMediaUrls": true,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "model",
+            "description": "模型 ID，见 models.json。"
+          },
+          {
+            "name": "prompt",
+            "type": "string",
+            "required": true,
+            "mapping": "prompt",
+            "description": "提示词。"
+          },
+          {
+            "name": "aspectRatio",
+            "type": "string",
+            "required": false,
+            "mapping": "aspect_ratio / size",
+            "description": "画幅比例。"
+          },
+          {
+            "name": "resolution",
+            "type": "string",
+            "required": false,
+            "mapping": "resolution",
+            "description": "分辨率档位。"
+          },
+          {
+            "name": "duration",
+            "type": "string",
+            "required": false,
+            "mapping": "duration",
+            "description": "视频时长（秒）。"
+          },
+          {
+            "name": "quality",
+            "type": "string",
+            "required": false,
+            "mapping": "quality",
+            "description": "质量档位。"
+          },
+          {
+            "name": "imageCount",
+            "type": "integer",
+            "required": false,
+            "mapping": "n / count",
+            "description": "输出数量。"
+          },
+          {
+            "name": "images",
+            "type": "media[]",
+            "required": false,
+            "mapping": "params.images",
+            "description": "参考图公网链接。"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/api/v1/model-runtime/invoke",
+          "contentType": "application/json",
+          "body": {
+            "modality": {
+              "$literal": "image"
+            },
+            "model_id": {
+              "$ref": "request.model"
+            },
+            "operation": {
+              "$literal": "generate"
+            },
+            "params": {
+              "$merge": [
+                {
+                  "prompt": {
+                    "$ref": "request.prompt"
+                  }
+                },
+                {
+                  "$ref": "request.modelParams"
+                }
+              ]
+            }
+          }
+        },
+        "poll": {
+          "method": "GET",
+          "path": "/api/v1/model-runtime/tasks/{{taskId}}"
+        },
+        "response": {
+          "taskId": {
+            "$coalesce": [
+              {
+                "$ref": "response.task_id"
+              },
+              {
+                "$ref": "response.id"
+              },
+              {
+                "$ref": "response.data.task_id"
+              },
+              {
+                "$ref": "taskId"
+              }
+            ]
+          },
+          "status": {
+            "$coalesce": [
+              {
+                "$ref": "response.status"
+              },
+              {
+                "$ref": "response.state"
+              },
+              "pending"
+            ]
+          },
+          "message": {
+            "$coalesce": [
+              {
+                "$ref": "response.error.message"
+              },
+              {
+                "$ref": "response.message"
+              },
+              {
+                "$ref": "response.fail_reason"
+              }
+            ]
+          },
+          "images": {
+            "$coalesce": [
+              {
+                "$ref": "response.result_url"
+              },
+              {
+                "$ref": "response.output_url"
+              },
+              {
+                "$ref": "response.result.url"
+              },
+              {
+                "$ref": "response.data.0.url"
+              },
+              {
+                "$ref": "response.result.videos.0.url"
+              },
+              {
+                "$ref": "response.result.images.0.url"
+              },
+              {
+                "$ref": "response.data.output_url"
+              },
+              {
+                "$ref": "response.data.url"
+              }
+            ]
+          },
+          "errorPaths": [
+            "error.code"
+          ],
+          "messagePaths": [
+            "error.message",
+            "message"
+          ]
+        },
+        "mediaUpload": {
+          "method": "POST",
+          "path": "/v1/files",
+          "fileField": "file",
+          "urlPath": "url"
+        }
+      }
+    ]
+  },
+  "x-tokengo": {
+    "vendor": "聚创引擎Agent / TokenGo",
+    "docs": "https://nexhub.token6688.com/zh-CN/api-docs",
+    "baseUrl": "https://nexhub.token6688.com/v1",
+    "alternateBaseUrls": [
+      "https://api.tokengo.love/v1"
+    ],
+    "docsGateway": "https://api.tokengo.love",
+    "auth": {
+      "description": "Create an API key (sk- prefix) on the Keys page, then send it as Authorization: Bearer sk-xxx.",
+      "format": "Bearer {api_key}",
+      "header": "Authorization",
+      "method": "bearer"
+    },
+    "guideVersion": "2026-10-08",
+    "interfaceCatalog": "interfaces.json",
+    "modelCatalog": "models.json",
+    "modelCounts": {
+      "chat": 73,
+      "audio": 9,
+      "video": 42,
+      "image": 31
+    },
+    "featuredImageModels": [
+      "gpt-image-2.6-sunburst",
+      "gpt-image-2.6-flare",
+      "gpt-image-2.5-sunburst",
+      "gpt-image-2.5-flare",
+      "gemini-nano-banana-2.1-image"
+    ],
+    "featuredVideoModels": [
+      "seedance-2-5",
+      "minimax-h3",
+      "muse-video"
+    ],
+    "bytedanceVideoModels": [
+      "seedance-2-5-special",
+      "seedance-2-5-promo",
+      "seedance-2-5",
+      "seedance-2-0-official",
+      "seedance-2-0-special",
+      "seedance-2-0-manju-special",
+      "seedance-2-0-promo",
+      "seedance-2-0-9tu-special",
+      "seedance-2-0-ecom-special",
+      "seedance-video-edit"
+    ],
+    "interfaceTypes": [
+      {
+        "id": "chat",
+        "providerId": "tokengo-chat",
+        "format": "openai",
+        "path": "/v1/chat/completions"
+      },
+      {
+        "id": "responses",
+        "providerId": "tokengo-responses",
+        "format": "responses",
+        "path": "/v1/responses"
+      },
+      {
+        "id": "messages",
+        "providerId": "tokengo-messages",
+        "format": "messages",
+        "path": "/v1/messages"
+      },
+      {
+        "id": "media",
+        "providerId": "tokengo-media-generate",
+        "format": "async-task",
+        "path": "/v1/media/generate"
+      },
+      {
+        "id": "video_flat",
+        "providerId": "tokengo-video-flat",
+        "format": "async-task",
+        "path": "/v1/videos/generations"
+      },
+      {
+        "id": "image_sync",
+        "providerId": "tokengo-image-sync",
+        "format": "openai",
+        "path": "/v1/images/generations"
+      },
+      {
+        "id": "image_async",
+        "providerId": "tokengo-image-async",
+        "format": "openai",
+        "path": "/api/v1/model-runtime/invoke"
+      }
+    ]
+  }
+}

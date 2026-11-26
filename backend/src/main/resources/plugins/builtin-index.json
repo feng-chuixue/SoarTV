@@ -1,0 +1,2293 @@
+[
+  {
+    "dir": "adobe-firefly",
+    "id": "adobe-firefly",
+    "name": "Adobe Firefly",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Adobe Firefly 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "adobe-firefly",
+        "label": "Adobe Firefly",
+        "capabilities": [
+          "image"
+        ],
+        "presets": 0,
+        "create": "POST /v3/images/generate",
+        "authType": "bearer",
+        "baseUrl": "https://firefly-api.adobe.io"
+      }
+    ],
+    "capabilities": [
+      "image"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "agnes-image",
+    "id": "agnes-image",
+    "name": "Agnes Image",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Agnes Image 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "agnes-image",
+        "label": "Agnes Image",
+        "capabilities": [
+          "image"
+        ],
+        "presets": 0,
+        "create": "POST /v1/images/generations",
+        "authType": "bearer",
+        "baseUrl": "https://api.agnes-ai.cn"
+      }
+    ],
+    "capabilities": [
+      "image"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "agnes-video-25",
+    "id": "agnes-video-25",
+    "name": "Agnes Video 2.5 / 2.5 Flash",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Agnes Video 2.5 / 2.5 Flash 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "agnes-video",
+        "label": "Agnes Video 2.5 / 2.5 Flash",
+        "capabilities": [
+          "video"
+        ],
+        "presets": 0,
+        "create": "POST /videos",
+        "authType": "bearer",
+        "baseUrl": "https://apihub.agnes-ai.com/v1"
+      }
+    ],
+    "capabilities": [
+      "video"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "agnes-video-v20",
+    "id": "agnes-video-v20",
+    "name": "Agnes Video V2.0",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Agnes Video V2.0 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "agnes-video-v20",
+        "label": "Agnes Video V2.0",
+        "capabilities": [
+          "video"
+        ],
+        "presets": 0,
+        "create": "POST /videos",
+        "authType": "bearer",
+        "baseUrl": "https://apihub.agnes-ai.com/v1"
+      }
+    ],
+    "capabilities": [
+      "video"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "anthropic-messages",
+    "id": "anthropic-messages",
+    "name": "Anthropic Messages",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Anthropic Messages 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "claude-api",
+        "label": "Anthropic Messages",
+        "capabilities": [
+          "text"
+        ],
+        "presets": 0,
+        "create": "POST /v1/messages",
+        "authType": "anthropic",
+        "baseUrl": "https://api.anthropic.com"
+      }
+    ],
+    "capabilities": [
+      "text"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "async-audio",
+    "id": "async-audio",
+    "name": "Async Audio Tasks",
+    "version": "2.1.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Async Audio Tasks 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v3",
+    "providers": [
+      {
+        "id": "async-audio",
+        "label": "Async Audio Tasks",
+        "capabilities": [
+          "audio"
+        ],
+        "presets": 0,
+        "create": "POST /v1/audio/tasks",
+        "authType": "bearer",
+        "baseUrl": "https://api.openai.com"
+      }
+    ],
+    "capabilities": [
+      "audio"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "autodl-comfyui",
+    "id": "autodl-comfyui",
+    "name": "AutoDL ComfyUI 视频与音频",
+    "version": "2.1.0",
+    "author": "BeefTV Contributors",
+    "description": "通过 AutoDL.Art ComfyUI 工作流 API 接入异步视频与音频生成，新增 ZM U24/U08 多图参考视频工作流。",
+    "apiVersion": "beeftv.plugin/v3",
+    "providers": [
+      {
+        "id": "autodl-comfyui",
+        "label": "AutoDL ComfyUI 视频",
+        "capabilities": [
+          "video"
+        ],
+        "presets": 0,
+        "create": "POST /api/v1/comfyui/comfyui_workflow/{{model}}",
+        "authType": "header",
+        "baseUrl": "https://autodl.art"
+      },
+      {
+        "id": "autodl-comfyui-audio",
+        "label": "AutoDL ComfyUI 语音",
+        "capabilities": [
+          "audio"
+        ],
+        "presets": 0,
+        "create": "POST /api/v1/comfyui/comfyui_workflow/{{model}}",
+        "authType": "header",
+        "baseUrl": "https://autodl.art"
+      }
+    ],
+    "capabilities": [
+      "video",
+      "audio"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "aws-bedrock-converse",
+    "id": "aws-bedrock-converse",
+    "name": "AWS Bedrock Converse",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "AWS Bedrock Converse 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "aws-bedrock-converse",
+        "label": "AWS Bedrock Converse",
+        "capabilities": [
+          "text"
+        ],
+        "presets": 0,
+        "create": "POST /model/{{model}}/converse",
+        "authType": "aws-sigv4",
+        "baseUrl": "https://bedrock-runtime.{region}.amazonaws.com"
+      }
+    ],
+    "capabilities": [
+      "text"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 2
+  },
+  {
+    "dir": "aws-bedrock-invoke-model",
+    "id": "aws-bedrock-invoke-model",
+    "name": "AWS Bedrock InvokeModel",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "AWS Bedrock InvokeModel 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "aws-bedrock-invoke-model",
+        "label": "AWS Bedrock InvokeModel",
+        "capabilities": [
+          "text"
+        ],
+        "presets": 0,
+        "create": "POST /model/{{model}}/invoke",
+        "authType": "aws-sigv4",
+        "baseUrl": "https://bedrock-runtime.{region}.amazonaws.com"
+      }
+    ],
+    "capabilities": [
+      "text"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 2
+  },
+  {
+    "dir": "azure-openai",
+    "id": "azure-openai",
+    "name": "Azure OpenAI",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Azure OpenAI 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "azure-openai",
+        "label": "Azure OpenAI",
+        "capabilities": [
+          "text"
+        ],
+        "presets": 0,
+        "create": "POST /openai/deployments/{{model}}/chat/completions",
+        "authType": "header",
+        "baseUrl": "https://{resource}.openai.azure.com"
+      }
+    ],
+    "capabilities": [
+      "text"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "baidu-qianfan-image",
+    "id": "baidu-qianfan-image",
+    "name": "百度千帆图片",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "百度千帆图片 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "baidu-qianfan-image",
+        "label": "百度千帆图片",
+        "capabilities": [
+          "image"
+        ],
+        "presets": 0,
+        "create": "POST /v2/images/generations",
+        "authType": "bearer",
+        "baseUrl": "https://qianfan.baidubce.com"
+      }
+    ],
+    "capabilities": [
+      "image"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "baidu-video",
+    "id": "baidu-video",
+    "name": "百度千帆视频",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "百度千帆视频 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "baidu-video",
+        "label": "百度千帆视频",
+        "capabilities": [
+          "video"
+        ],
+        "presets": 0,
+        "create": "POST /v2/video/generations",
+        "authType": "bearer",
+        "baseUrl": "https://qianfan.baidubce.com"
+      }
+    ],
+    "capabilities": [
+      "video"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "bfl-flux",
+    "id": "bfl-flux",
+    "name": "Black Forest Labs FLUX",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Black Forest Labs FLUX 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "bfl-flux",
+        "label": "Black Forest Labs FLUX",
+        "capabilities": [
+          "image"
+        ],
+        "presets": 0,
+        "create": "POST /v1/{{model}}",
+        "authType": "bearer",
+        "baseUrl": "https://api.bfl.ai"
+      }
+    ],
+    "capabilities": [
+      "image"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "cohere-chat-v2",
+    "id": "cohere-chat-v2",
+    "name": "Cohere Chat v2",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Cohere Chat v2 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "cohere-chat-v2",
+        "label": "Cohere Chat v2",
+        "capabilities": [
+          "text"
+        ],
+        "presets": 0,
+        "create": "POST /v2/chat",
+        "authType": "bearer",
+        "baseUrl": "https://api.cohere.com"
+      }
+    ],
+    "capabilities": [
+      "text"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "dashscope-qwen-image",
+    "id": "dashscope-qwen-image",
+    "name": "DashScope Qwen / Wan Image",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "DashScope Qwen / Wan Image 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "dashscope-qwen-image",
+        "label": "DashScope Qwen / Wan Image",
+        "capabilities": [
+          "image"
+        ],
+        "presets": 0,
+        "create": "POST /api/v1/services/aigc/image-generation/generation",
+        "authType": "bearer",
+        "baseUrl": "https://dashscope.aliyuncs.com"
+      }
+    ],
+    "capabilities": [
+      "image"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "dashscope-qwen-native",
+    "id": "dashscope-qwen-native",
+    "name": "DashScope Qwen Native",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "DashScope Qwen Native 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "dashscope-qwen-native",
+        "label": "DashScope Qwen Native",
+        "capabilities": [
+          "text"
+        ],
+        "presets": 0,
+        "create": "POST /api/v1/services/aigc/text-generation/generation",
+        "authType": "bearer",
+        "baseUrl": "https://dashscope.aliyuncs.com"
+      }
+    ],
+    "capabilities": [
+      "text"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "dashscope-wan-video",
+    "id": "dashscope-wan-video",
+    "name": "DashScope Wan Video",
+    "version": "2.0.1",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "DashScope Wan Video 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "dashscope-wan-video",
+        "label": "DashScope Wan Video",
+        "capabilities": [
+          "video"
+        ],
+        "presets": 0,
+        "create": "POST /api/v1/services/aigc/video-generation/video-synthesis",
+        "authType": "bearer",
+        "baseUrl": "https://dashscope.aliyuncs.com"
+      }
+    ],
+    "capabilities": [
+      "video"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "dashscope-wanx-image",
+    "id": "dashscope-wanx-image",
+    "name": "DashScope Wanx Image",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "DashScope Wanx Image 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "dashscope-wanx-image",
+        "label": "DashScope Wanx Image",
+        "capabilities": [
+          "image"
+        ],
+        "presets": 0,
+        "create": "POST /api/v1/services/aigc/text2image/image-synthesis",
+        "authType": "bearer",
+        "baseUrl": "https://dashscope.aliyuncs.com"
+      }
+    ],
+    "capabilities": [
+      "image"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "fal-queue-image",
+    "id": "fal-queue-image",
+    "name": "fal.ai Queue Image",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "fal.ai Queue Image 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "fal-queue-image",
+        "label": "fal.ai Queue Image",
+        "capabilities": [
+          "image"
+        ],
+        "presets": 0,
+        "create": "POST /{{model}}",
+        "authType": "bearer",
+        "baseUrl": "https://queue.fal.run"
+      }
+    ],
+    "capabilities": [
+      "image"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "fal-queue-video",
+    "id": "fal-queue-video",
+    "name": "fal.ai Queue Video",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "fal.ai Queue Video 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "fal-queue-video",
+        "label": "fal.ai Queue Video",
+        "capabilities": [
+          "video"
+        ],
+        "presets": 0,
+        "create": "POST /{{model}}",
+        "authType": "bearer",
+        "baseUrl": "https://queue.fal.run"
+      }
+    ],
+    "capabilities": [
+      "video"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "full-video",
+    "id": "full-video",
+    "name": "全参视频",
+    "version": "1.0.0",
+    "author": "BeefTV Contributors",
+    "description": "全参 2.0 / 2.5 的 JSON 请求、素材上传和原片下载。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "full-video",
+        "label": "全参视频",
+        "capabilities": [
+          "video"
+        ],
+        "presets": 0,
+        "create": "POST /v1/videos",
+        "authType": "bearer",
+        "baseUrl": ""
+      }
+    ],
+    "capabilities": [
+      "video"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "gemini-openai-compat",
+    "id": "gemini-openai-compat",
+    "name": "Gemini（OpenAI 兼容）",
+    "version": "1.0.0",
+    "author": "BeefTV Contributors",
+    "description": "Google Gemini 的 OpenAI 兼容接口独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v3",
+    "providers": [
+      {
+        "id": "gemini-openai-compat",
+        "label": "Gemini（OpenAI 兼容）",
+        "capabilities": [
+          "text"
+        ],
+        "presets": 1,
+        "create": "POST /openai/chat/completions",
+        "authType": "bearer",
+        "baseUrl": "https://generativelanguage.googleapis.com"
+      }
+    ],
+    "capabilities": [
+      "text"
+    ],
+    "presets": 1,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "google-gemini-generate-content",
+    "id": "google-gemini-generate-content",
+    "name": "Google Gemini generateContent",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Google Gemini generateContent 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "gemini-generate-content",
+        "label": "Google Gemini generateContent",
+        "capabilities": [
+          "text"
+        ],
+        "presets": 0,
+        "create": "POST /v1beta/models/{{model}}:generateContent",
+        "authType": "google-api-key",
+        "baseUrl": "https://generativelanguage.googleapis.com"
+      }
+    ],
+    "capabilities": [
+      "text"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "google-gemini-image",
+    "id": "google-gemini-image",
+    "name": "Google Gemini Image",
+    "version": "2.1.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Google Gemini Image 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v3",
+    "providers": [
+      {
+        "id": "gemini-image",
+        "label": "Google Gemini Image",
+        "capabilities": [
+          "image"
+        ],
+        "presets": 0,
+        "create": "POST /v1beta/models/{{model}}:generateContent",
+        "authType": "google-api-key",
+        "baseUrl": "https://generativelanguage.googleapis.com"
+      }
+    ],
+    "capabilities": [
+      "image"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "google-gemini-veo",
+    "id": "google-gemini-veo",
+    "name": "Google Gemini Veo",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Google Gemini Veo 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "gemini-veo",
+        "label": "Google Gemini Veo",
+        "capabilities": [
+          "video"
+        ],
+        "presets": 0,
+        "create": "POST /v1beta/models/{{model}}:predictLongRunning",
+        "authType": "google-api-key",
+        "baseUrl": "https://generativelanguage.googleapis.com"
+      }
+    ],
+    "capabilities": [
+      "video"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "ideogram-image",
+    "id": "ideogram-image",
+    "name": "Ideogram Image",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Ideogram Image 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "ideogram-image",
+        "label": "Ideogram Image",
+        "capabilities": [
+          "image"
+        ],
+        "presets": 0,
+        "create": "POST undefined",
+        "authType": "header",
+        "baseUrl": "https://api.ideogram.ai"
+      }
+    ],
+    "capabilities": [
+      "image"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "kling-image",
+    "id": "kling-image",
+    "name": "Kling Image",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Kling Image 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "kling-image",
+        "label": "Kling Image",
+        "capabilities": [
+          "image"
+        ],
+        "presets": 0,
+        "create": "POST /v1/images/generations",
+        "authType": "jwt-hs256",
+        "baseUrl": "https://api-beijing.klingai.com"
+      }
+    ],
+    "capabilities": [
+      "image"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 2
+  },
+  {
+    "dir": "kling-video",
+    "id": "kling-video",
+    "name": "Kling Video",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Kling Video 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "kling-video",
+        "label": "Kling Video",
+        "capabilities": [
+          "video"
+        ],
+        "presets": 0,
+        "create": "POST /v1/videos/text2video",
+        "authType": "jwt-hs256",
+        "baseUrl": "https://api-beijing.klingai.com"
+      }
+    ],
+    "capabilities": [
+      "video"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 2
+  },
+  {
+    "dir": "luma-dream-machine",
+    "id": "luma-dream-machine",
+    "name": "Luma Dream Machine",
+    "version": "2.0.1",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Luma Dream Machine 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "luma-dream-machine",
+        "label": "Luma Dream Machine",
+        "capabilities": [
+          "video"
+        ],
+        "presets": 0,
+        "create": "POST /dream-machine/v1/generations",
+        "authType": "bearer",
+        "baseUrl": "https://api.lumalabs.ai"
+      }
+    ],
+    "capabilities": [
+      "video"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "minimax-hailuo-video-v2",
+    "id": "minimax-hailuo-video-v2",
+    "name": "MiniMax Hailuo Video V2 / H3",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "MiniMax / Hailuo V2 视频生成协议，保留首帧、尾帧、参考图、视频和音频角色语义。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "minimax-video",
+        "label": "MiniMax Hailuo Video V2 / H3",
+        "capabilities": [
+          "video"
+        ],
+        "presets": 0,
+        "create": "POST /v2/video_generation",
+        "authType": "bearer",
+        "baseUrl": "https://api.minimax.io"
+      }
+    ],
+    "capabilities": [
+      "video"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "minimax-image",
+    "id": "minimax-image",
+    "name": "MiniMax Image",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "MiniMax Image 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "minimax-image",
+        "label": "MiniMax Image",
+        "capabilities": [
+          "image"
+        ],
+        "presets": 0,
+        "create": "POST /v1/image_generation",
+        "authType": "bearer",
+        "baseUrl": "https://api.minimax.io"
+      }
+    ],
+    "capabilities": [
+      "image"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "minimax-text-native",
+    "id": "minimax-text-native",
+    "name": "MiniMax Text Native",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "MiniMax Text Native 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "minimax-text-native",
+        "label": "MiniMax Text Native",
+        "capabilities": [
+          "text"
+        ],
+        "presets": 0,
+        "create": "POST /v1/text/chatcompletion_v2",
+        "authType": "bearer",
+        "baseUrl": "https://api.minimax.chat"
+      }
+    ],
+    "capabilities": [
+      "text"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "newapi-media-task-v1",
+    "id": "newapi-media-task-v1",
+    "name": "NewAPI Media Task Channel 1",
+    "version": "2.0.1",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "NewAPI Media Task Channel 1 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "newapi-channel-1",
+        "label": "NewAPI Media Task Channel 1",
+        "capabilities": [
+          "video"
+        ],
+        "presets": 0,
+        "create": "POST /v1/videos",
+        "authType": "bearer",
+        "baseUrl": "http://127.0.0.1:3000"
+      }
+    ],
+    "capabilities": [
+      "video"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "newapi-video-generations-v1",
+    "id": "newapi-video-generations-v1",
+    "name": "NewAPI Video Generations Channel 2",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "NewAPI Video Generations Channel 2 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "newapi-channel-2",
+        "label": "NewAPI Video Generations Channel 2",
+        "capabilities": [
+          "video"
+        ],
+        "presets": 0,
+        "create": "POST /v1/video/generations",
+        "authType": "bearer",
+        "baseUrl": "http://127.0.0.1:3000"
+      }
+    ],
+    "capabilities": [
+      "video"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "novita-video",
+    "id": "novita-video",
+    "name": "Novita Video",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Novita Video 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "novita-video",
+        "label": "Novita Video",
+        "capabilities": [
+          "video"
+        ],
+        "presets": 0,
+        "create": "POST /v3/video/create",
+        "authType": "bearer",
+        "baseUrl": "https://api.novita.ai"
+      }
+    ],
+    "capabilities": [
+      "video"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "ollama-chat",
+    "id": "ollama-chat",
+    "name": "Ollama Chat",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Ollama Chat 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "ollama-chat",
+        "label": "Ollama Chat",
+        "capabilities": [
+          "text"
+        ],
+        "presets": 0,
+        "create": "POST /api/chat",
+        "authType": "none",
+        "baseUrl": "http://127.0.0.1:11434"
+      }
+    ],
+    "capabilities": [
+      "text"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "openai-audio",
+    "id": "openai-audio",
+    "name": "OpenAI Audio Speech",
+    "version": "2.1.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "OpenAI Audio Speech 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v3",
+    "providers": [
+      {
+        "id": "openai-audio",
+        "label": "OpenAI Audio Speech",
+        "capabilities": [
+          "audio"
+        ],
+        "presets": 0,
+        "create": "POST /v1/audio/speech",
+        "authType": "bearer",
+        "baseUrl": "https://api.openai.com"
+      }
+    ],
+    "capabilities": [
+      "audio"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "openai-chat-completions",
+    "id": "openai-chat-completions",
+    "name": "OpenAI Chat Completions",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "OpenAI Chat Completions 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "chat-completion",
+        "label": "OpenAI Chat Completions",
+        "capabilities": [
+          "text"
+        ],
+        "presets": 18,
+        "create": "POST /chat/completions",
+        "authType": "bearer",
+        "baseUrl": "https://api.openai.com"
+      }
+    ],
+    "capabilities": [
+      "text"
+    ],
+    "presets": 18,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "openai-images",
+    "id": "openai-images",
+    "name": "OpenAI Images",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "OpenAI Images 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "openai-image",
+        "label": "OpenAI Images",
+        "capabilities": [
+          "image"
+        ],
+        "presets": 0,
+        "create": "POST /v1/images/generations",
+        "authType": "bearer",
+        "baseUrl": "https://api.openai.com"
+      }
+    ],
+    "capabilities": [
+      "image"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "openai-responses",
+    "id": "openai-responses",
+    "name": "OpenAI Responses",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "OpenAI Responses 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "openai-response",
+        "label": "OpenAI Responses",
+        "capabilities": [
+          "text"
+        ],
+        "presets": 0,
+        "create": "POST /responses",
+        "authType": "bearer",
+        "baseUrl": "https://api.openai.com"
+      }
+    ],
+    "capabilities": [
+      "text"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "openai-videos",
+    "id": "openai-videos",
+    "name": "OpenAI Videos / Sora",
+    "version": "2.0.4",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "OpenAI Videos / Sora 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "newapi",
+        "label": "OpenAI Videos / Sora",
+        "capabilities": [
+          "video"
+        ],
+        "presets": 0,
+        "create": "POST /v1/videos",
+        "authType": "bearer",
+        "baseUrl": "https://api.openai.com"
+      }
+    ],
+    "capabilities": [
+      "video"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "pika-via-fal",
+    "id": "pika-via-fal",
+    "name": "Pika via fal.ai",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Pika via fal.ai 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "pika-via-fal",
+        "label": "Pika via fal.ai",
+        "capabilities": [
+          "video"
+        ],
+        "presets": 0,
+        "create": "POST /{{model}}",
+        "authType": "bearer",
+        "baseUrl": "https://queue.fal.run"
+      }
+    ],
+    "capabilities": [
+      "video"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "pixverse-video",
+    "id": "pixverse-video",
+    "name": "PixVerse Video",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "PixVerse Video 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "pixverse-video",
+        "label": "PixVerse Video",
+        "capabilities": [
+          "video"
+        ],
+        "presets": 0,
+        "create": "POST /openapi/v2/video/text/generate",
+        "authType": "bearer",
+        "baseUrl": "https://app-api.pixverse.ai"
+      }
+    ],
+    "capabilities": [
+      "video"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "recraft-image",
+    "id": "recraft-image",
+    "name": "Recraft Image",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Recraft Image 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "recraft-image",
+        "label": "Recraft Image",
+        "capabilities": [
+          "image"
+        ],
+        "presets": 0,
+        "create": "POST /v1/images/generations",
+        "authType": "bearer",
+        "baseUrl": "https://external.api.recraft.ai"
+      }
+    ],
+    "capabilities": [
+      "image"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "replicate-prediction-image",
+    "id": "replicate-prediction-image",
+    "name": "Replicate Predictions Image",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Replicate Predictions Image 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "replicate-prediction-image",
+        "label": "Replicate Predictions Image",
+        "capabilities": [
+          "image"
+        ],
+        "presets": 0,
+        "create": "POST /v1/predictions",
+        "authType": "bearer",
+        "baseUrl": "https://api.replicate.com"
+      }
+    ],
+    "capabilities": [
+      "image"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "replicate-prediction-video",
+    "id": "replicate-prediction-video",
+    "name": "Replicate Predictions Video",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Replicate Predictions Video 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "replicate-prediction-video",
+        "label": "Replicate Predictions Video",
+        "capabilities": [
+          "video"
+        ],
+        "presets": 0,
+        "create": "POST /v1/predictions",
+        "authType": "bearer",
+        "baseUrl": "https://api.replicate.com"
+      }
+    ],
+    "capabilities": [
+      "video"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "rolldek-wan-video",
+    "id": "rolldek-wan-video",
+    "name": "RollDek WAN 3.0 Video",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "RollDek WAN 3.0 Video 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "rolldek-wan-video",
+        "label": "RollDek WAN 3.0 Video",
+        "capabilities": [
+          "video"
+        ],
+        "presets": 0,
+        "create": "POST /v1/videos",
+        "authType": "bearer",
+        "baseUrl": "https://rolldek.com"
+      }
+    ],
+    "capabilities": [
+      "video"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "runway-image",
+    "id": "runway-image",
+    "name": "Runway Image",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Runway Image 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "runway-image",
+        "label": "Runway Image",
+        "capabilities": [
+          "image"
+        ],
+        "presets": 0,
+        "create": "POST /v1/text_to_image",
+        "authType": "bearer",
+        "baseUrl": "https://api.dev.runwayml.com"
+      }
+    ],
+    "capabilities": [
+      "image"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "runway-video",
+    "id": "runway-video",
+    "name": "Runway Video",
+    "version": "2.0.1",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Runway Video 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "runway-video",
+        "label": "Runway Video",
+        "capabilities": [
+          "video"
+        ],
+        "presets": 0,
+        "create": "POST /v1/image_to_video",
+        "authType": "bearer",
+        "baseUrl": "https://api.dev.runwayml.com"
+      }
+    ],
+    "capabilities": [
+      "video"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "seedance-videos-compatible",
+    "id": "seedance-videos-compatible",
+    "name": "Seedance Compatible /videos",
+    "version": "2.0.2",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Seedance Compatible /videos 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "seedance-videos-compatible",
+        "label": "Seedance Compatible /videos",
+        "capabilities": [
+          "video"
+        ],
+        "presets": 0,
+        "create": "POST /v1/videos",
+        "authType": "bearer",
+        "baseUrl": "http://127.0.0.1:3000"
+      }
+    ],
+    "capabilities": [
+      "video"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "stability-image",
+    "id": "stability-image",
+    "name": "Stability AI Image",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Stability AI Image 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "stability-image",
+        "label": "Stability AI Image",
+        "capabilities": [
+          "image"
+        ],
+        "presets": 0,
+        "create": "POST undefined",
+        "authType": "bearer",
+        "baseUrl": "https://api.stability.ai"
+      }
+    ],
+    "capabilities": [
+      "image"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "tencent-hunyuan-image",
+    "id": "tencent-hunyuan-image",
+    "name": "腾讯混元图片",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "腾讯混元图片 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "tencent-hunyuan-image",
+        "label": "腾讯混元图片",
+        "capabilities": [
+          "image"
+        ],
+        "presets": 0,
+        "create": "POST /",
+        "authType": "tc3",
+        "baseUrl": "https://hunyuan.tencentcloudapi.com"
+      }
+    ],
+    "capabilities": [
+      "image"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 2
+  },
+  {
+    "dir": "tencent-hunyuan-video",
+    "id": "tencent-hunyuan-video",
+    "name": "腾讯混元视频",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "腾讯混元视频 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "tencent-hunyuan-video",
+        "label": "腾讯混元视频",
+        "capabilities": [
+          "video"
+        ],
+        "presets": 0,
+        "create": "POST /",
+        "authType": "tc3",
+        "baseUrl": "https://hunyuan.tencentcloudapi.com"
+      }
+    ],
+    "capabilities": [
+      "video"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 2
+  },
+  {
+    "dir": "tokengo-engine",
+    "id": "tokengo-engine",
+    "name": "聚创引擎 (TokenGo)",
+    "version": "1.0.0",
+    "author": "SoarTV · 依据聚创 API 文档整理",
+    "description": "聚创引擎 Agent 接口插件：7 种接口类型、31 个图片模型、42 个视频模型（含字节跳动全系、MiniMax H3、MU Video），并内置公开模型目录。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "tokengo-chat",
+        "label": "聚创 · 语言模型 Chat Completions",
+        "capabilities": [
+          "text"
+        ],
+        "presets": 0,
+        "create": "POST /v1/chat/completions",
+        "authType": "bearer",
+        "baseUrl": "https://nexhub.token6688.com/v1"
+      },
+      {
+        "id": "tokengo-responses",
+        "label": "聚创 · GT Responses 原生入口",
+        "capabilities": [
+          "text"
+        ],
+        "presets": 0,
+        "create": "POST /v1/responses",
+        "authType": "bearer",
+        "baseUrl": "https://nexhub.token6688.com/v1"
+      },
+      {
+        "id": "tokengo-messages",
+        "label": "聚创 · CL Messages 原生入口",
+        "capabilities": [
+          "text"
+        ],
+        "presets": 0,
+        "create": "POST /v1/messages",
+        "authType": "bearer",
+        "baseUrl": "https://nexhub.token6688.com/v1"
+      },
+      {
+        "id": "tokengo-media-generate",
+        "label": "聚创 · 媒体统一入口（图片/视频异步）",
+        "capabilities": [
+          "image",
+          "video",
+          "audio"
+        ],
+        "presets": 1,
+        "create": "POST /v1/media/generate",
+        "authType": "bearer",
+        "baseUrl": "https://nexhub.token6688.com/v1"
+      },
+      {
+        "id": "tokengo-video-flat",
+        "label": "聚创 · 视频扁平入口（所有视频模型）",
+        "capabilities": [
+          "video"
+        ],
+        "presets": 0,
+        "create": "POST /v1/videos/generations",
+        "authType": "bearer",
+        "baseUrl": "https://nexhub.token6688.com/v1"
+      },
+      {
+        "id": "tokengo-image-sync",
+        "label": "聚创 · 图片同步入口（GT Images 兼容）",
+        "capabilities": [
+          "image"
+        ],
+        "presets": 0,
+        "create": "POST /v1/images/generations",
+        "authType": "bearer",
+        "baseUrl": "https://nexhub.token6688.com/v1"
+      },
+      {
+        "id": "tokengo-image-async",
+        "label": "聚创 · 图片真异步入口（推荐）",
+        "capabilities": [
+          "image"
+        ],
+        "presets": 0,
+        "create": "POST /api/v1/model-runtime/invoke",
+        "authType": "bearer",
+        "baseUrl": "https://nexhub.token6688.com/v1"
+      }
+    ],
+    "capabilities": [
+      "TEXT",
+      "IMAGE",
+      "VIDEO",
+      "AUDIO"
+    ],
+    "presets": 1,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "vertex-gemini",
+    "id": "vertex-gemini",
+    "name": "Vertex AI Gemini",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Vertex AI Gemini 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "vertex-gemini",
+        "label": "Vertex AI Gemini",
+        "capabilities": [
+          "text"
+        ],
+        "presets": 0,
+        "create": "POST /v1/projects/{{request.providerOptions.vertex-gemini.project}}/locations/{{request.providerOptions.vertex-gemini.location}}/publishers/google/models/{{model}}:generateContent",
+        "authType": "bearer",
+        "baseUrl": "https://{location}-aiplatform.googleapis.com"
+      }
+    ],
+    "capabilities": [
+      "text"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "vertex-imagen",
+    "id": "vertex-imagen",
+    "name": "Vertex Imagen",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Vertex Imagen 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "vertex-imagen",
+        "label": "Vertex Imagen",
+        "capabilities": [
+          "image"
+        ],
+        "presets": 0,
+        "create": "POST /v1/projects/{{request.providerOptions.vertex-imagen.project}}/locations/{{request.providerOptions.vertex-imagen.location}}/publishers/google/models/{{model}}:predict",
+        "authType": "bearer",
+        "baseUrl": "https://{location}-aiplatform.googleapis.com"
+      }
+    ],
+    "capabilities": [
+      "image"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "vertex-veo",
+    "id": "vertex-veo",
+    "name": "Vertex AI Veo",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Vertex AI Veo 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "vertex-veo",
+        "label": "Vertex AI Veo",
+        "capabilities": [
+          "video"
+        ],
+        "presets": 0,
+        "create": "POST /v1/projects/{{request.providerOptions.vertex-veo.project}}/locations/{{request.providerOptions.vertex-veo.location}}/publishers/google/models/{{model}}:predictLongRunning",
+        "authType": "bearer",
+        "baseUrl": "https://{location}-aiplatform.googleapis.com"
+      }
+    ],
+    "capabilities": [
+      "video"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "video-generations-json",
+    "id": "video-generations-json",
+    "name": "视频生成 JSON · ratio / duration",
+    "version": "1.0.0",
+    "author": "BeefTV Contributors",
+    "description": "使用 images、ratio、duration 的异步视频 JSON 协议。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "video-generations-json",
+        "label": "视频生成 JSON · ratio / duration",
+        "capabilities": [
+          "video"
+        ],
+        "presets": 0,
+        "create": "POST /v1/video/generations",
+        "authType": "bearer",
+        "baseUrl": ""
+      }
+    ],
+    "capabilities": [
+      "video"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "vidu-video",
+    "id": "vidu-video",
+    "name": "Vidu Video",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Vidu Video 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "vidu-video",
+        "label": "Vidu Video",
+        "capabilities": [
+          "video"
+        ],
+        "presets": 0,
+        "create": "POST /v1/videos",
+        "authType": "bearer",
+        "baseUrl": "https://api.vidu.com"
+      }
+    ],
+    "capabilities": [
+      "video"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "volcengine-ark-agent-plan-seedance",
+    "id": "volcengine-ark-agent-plan-seedance",
+    "name": "Volcengine Ark Agent Plan Seedance",
+    "version": "2.0.1",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Volcengine Ark Agent Plan Seedance 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "volcengine-ark-agent-plan-video",
+        "label": "Volcengine Ark Agent Plan Seedance",
+        "capabilities": [
+          "video"
+        ],
+        "presets": 0,
+        "create": "POST /api/plan/v3/contents/generations/tasks",
+        "authType": "bearer",
+        "baseUrl": "https://ark.cn-beijing.volces.com"
+      }
+    ],
+    "capabilities": [
+      "video"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "volcengine-ark-agent-plan-seedream",
+    "id": "volcengine-ark-agent-plan-seedream",
+    "name": "Volcengine Ark Agent Plan Seedream Images",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Volcengine Ark Agent Plan Seedream Images 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "volcengine-ark-agent-plan-image",
+        "label": "Volcengine Ark Agent Plan Seedream Images",
+        "capabilities": [
+          "image"
+        ],
+        "presets": 0,
+        "create": "POST /api/plan/v3/images/generations",
+        "authType": "bearer",
+        "baseUrl": "https://ark.cn-beijing.volces.com"
+      }
+    ],
+    "capabilities": [
+      "image"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "volcengine-ark-seedance",
+    "id": "volcengine-ark-seedance",
+    "name": "Volcengine Ark Seedance",
+    "version": "2.0.1",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Volcengine Ark Seedance 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "volcengine-ark-video",
+        "label": "Volcengine Ark Seedance",
+        "capabilities": [
+          "video"
+        ],
+        "presets": 0,
+        "create": "POST /api/v3/contents/generations/tasks",
+        "authType": "bearer",
+        "baseUrl": "https://ark.cn-beijing.volces.com"
+      }
+    ],
+    "capabilities": [
+      "video"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "volcengine-ark-seedream",
+    "id": "volcengine-ark-seedream",
+    "name": "Volcengine Ark Seedream Images",
+    "version": "2.1.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Volcengine Ark Seedream Images 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v3",
+    "providers": [
+      {
+        "id": "volcengine-ark-image",
+        "label": "Volcengine Ark Seedream Images",
+        "capabilities": [
+          "image"
+        ],
+        "presets": 0,
+        "create": "POST /images/generations",
+        "authType": "bearer",
+        "baseUrl": "https://ark.cn-beijing.volces.com"
+      }
+    ],
+    "capabilities": [
+      "image"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "volcengine-jimeng-image",
+    "id": "volcengine-jimeng-image",
+    "name": "Volcengine Jimeng Image",
+    "version": "2.1.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Volcengine Jimeng Image 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v3",
+    "providers": [
+      {
+        "id": "volcengine-jimeng-image",
+        "label": "Volcengine Jimeng Image",
+        "capabilities": [
+          "image"
+        ],
+        "presets": 0,
+        "create": "POST /",
+        "authType": "volcengine-v4",
+        "baseUrl": "https://visual.volcengineapi.com"
+      }
+    ],
+    "capabilities": [
+      "image"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 2
+  },
+  {
+    "dir": "volcengine-jimeng-video",
+    "id": "volcengine-jimeng-video",
+    "name": "Volcengine Jimeng Video",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "Volcengine Jimeng Video 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "volcengine-jimeng-video",
+        "label": "Volcengine Jimeng Video",
+        "capabilities": [
+          "video"
+        ],
+        "presets": 0,
+        "create": "POST /",
+        "authType": "volcengine-v4",
+        "baseUrl": "https://visual.volcengineapi.com"
+      }
+    ],
+    "capabilities": [
+      "video"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 2
+  },
+  {
+    "dir": "xai-grok-images",
+    "id": "xai-grok-images",
+    "name": "xAI Grok Images",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "xAI Grok Images 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "grok-image",
+        "label": "xAI Grok Images",
+        "capabilities": [
+          "image"
+        ],
+        "presets": 0,
+        "create": "POST /v1/images/generations",
+        "authType": "bearer",
+        "baseUrl": "https://api.x.ai"
+      }
+    ],
+    "capabilities": [
+      "image"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "xai-video",
+    "id": "xai-video",
+    "name": "xAI Video",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "xAI Video 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "xai-video",
+        "label": "xAI Video",
+        "capabilities": [
+          "video"
+        ],
+        "presets": 0,
+        "create": "POST /v1/videos/generations",
+        "authType": "bearer",
+        "baseUrl": "https://api.x.ai"
+      }
+    ],
+    "capabilities": [
+      "video"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "zhipu-cogvideox",
+    "id": "zhipu-cogvideox",
+    "name": "智谱 CogVideoX",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "智谱 CogVideoX 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "zhipu-cogvideox",
+        "label": "智谱 CogVideoX",
+        "capabilities": [
+          "video"
+        ],
+        "presets": 0,
+        "create": "POST /v4/videos/generations",
+        "authType": "bearer",
+        "baseUrl": "https://open.bigmodel.cn/api/paas"
+      }
+    ],
+    "capabilities": [
+      "video"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
+    "dir": "zhipu-cogview",
+    "id": "zhipu-cogview",
+    "name": "智谱 CogView",
+    "version": "2.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "智谱 CogView 独立请求协议插件。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "zhipu-cogview",
+        "label": "智谱 CogView",
+        "capabilities": [
+          "image"
+        ],
+        "presets": 0,
+        "create": "POST /v4/images/generations",
+        "authType": "bearer",
+        "baseUrl": "https://open.bigmodel.cn/api/paas"
+      }
+    ],
+    "capabilities": [
+      "image"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  }
+]

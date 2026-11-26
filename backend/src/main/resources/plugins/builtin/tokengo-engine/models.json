@@ -1,0 +1,4439 @@
+{
+  "source": "https://nexhub.token6688.com/v1/logical-models",
+  "guide": "https://nexhub.token6688.com/v1/skills/guide",
+  "docs": "https://nexhub.token6688.com/zh-CN/api-docs",
+  "generatedAt": "2026-11-25T05:00:34.527Z",
+  "total": 155,
+  "counts": {
+    "chat": 73,
+    "audio": 9,
+    "video": 42,
+    "image": 31
+  },
+  "models": [
+    {
+      "id": "deepseek-v4.1-flash",
+      "name": "DeepSeek V4.1 Flash",
+      "displayName": "DeepSeek V4.1 Flash",
+      "provider": "DEE",
+      "providerName": "DeepSeek",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "reasoning_effort"
+      ],
+      "tags": [
+        "chat",
+        "deepseek",
+        "fast",
+        "reasoning",
+        "multimodal"
+      ],
+      "featured": false,
+      "description": "DeepSeek V4.1 Flash，DeepSeek 全新模型结构系列中的最小尺寸，推理模型，原生识图，100 万 token 上下文。"
+    },
+    {
+      "id": "deepseek-v4.1-flash-1017",
+      "name": "DeepSeek V4.1 Flash (1017)",
+      "displayName": "DeepSeek V4.1 Flash (1017)",
+      "provider": "DEE",
+      "providerName": "DeepSeek",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "reasoning_effort"
+      ],
+      "tags": [
+        "chat",
+        "deepseek",
+        "fast",
+        "reasoning",
+        "multimodal"
+      ],
+      "featured": false,
+      "description": "DeepSeek V4.1 Flash 1017 版，DeepSeek 全新模型结构系列中的最小尺寸，推理模型，原生识图，100 万 token 上下文。"
+    },
+    {
+      "id": "deepseek-v4-flash",
+      "name": "DeepSeek V4 Flash",
+      "displayName": "DeepSeek V4 Flash",
+      "provider": "DEE",
+      "providerName": "DeepSeek",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "thinking"
+      ],
+      "tags": [
+        "chat",
+        "deepseek",
+        "fast"
+      ],
+      "featured": false,
+      "description": "DeepSeek V4 性价比款，日常对话场景比 V4 Pro 便宜 12 倍。"
+    },
+    {
+      "id": "deepseek-v4-pro",
+      "name": "DeepSeek V4 Pro",
+      "displayName": "DeepSeek V4 Pro",
+      "provider": "DEE",
+      "providerName": "DeepSeek",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "reasoning_effort",
+        "thinking"
+      ],
+      "tags": [
+        "chat",
+        "deepseek",
+        "reasoning",
+        "long-context"
+      ],
+      "featured": false,
+      "description": "DeepSeek V4 旗舰模型，推理能力更强，原生 1M 超长上下文，胜任复杂分析与长文档任务。"
+    },
+    {
+      "id": "deepseek-v4-pro-0813",
+      "name": "DeepSeek V4 Pro (0813)",
+      "displayName": "DeepSeek V4 Pro (0813)",
+      "provider": "DEE",
+      "providerName": "DeepSeek",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "reasoning_effort"
+      ],
+      "tags": [
+        "chat",
+        "deepseek",
+        "reasoning",
+        "long-context"
+      ],
+      "featured": false,
+      "description": "DeepSeek V4 Pro 0813 版 — 8 月 13 日新快照, 推理与输出质量升级, 原生 1M 上下文。输出按 R1 式口径计价 (输出重)。"
+    },
+    {
+      "id": "gpt-6.2-astra",
+      "name": "GT-6.2 Astra",
+      "displayName": "GT-6.2 Astra",
+      "provider": "OPE",
+      "providerName": "OpenAI / GT",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "reasoning_effort",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "reasoning",
+        "openai",
+        "long-context"
+      ],
+      "featured": false,
+      "description": "GT 6.2 旗舰（Astra），面向复杂推理、跨文件编程与专业文档，推理强度可调，支持图片输入。"
+    },
+    {
+      "id": "gpt-6.2-sol",
+      "name": "GT-6.2 Sol",
+      "displayName": "GT-6.2 Sol",
+      "provider": "OPE",
+      "providerName": "OpenAI / GT",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "reasoning_effort",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "reasoning",
+        "openai",
+        "long-context"
+      ],
+      "featured": false,
+      "description": "GT 6.2 Sol 中端主力，面向日常编程、写作与多步骤工作流，推理强度可调，支持图片输入。"
+    },
+    {
+      "id": "gemini-4-carbon",
+      "name": "GM-4 Carbon",
+      "displayName": "GM-4 Carbon",
+      "provider": "GOO",
+      "providerName": "Google / GM",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "thinking_budget"
+      ],
+      "tags": [
+        "chat",
+        "gemini",
+        "google",
+        "reasoning",
+        "long-context"
+      ],
+      "featured": false,
+      "description": "GM-4 Carbon 最强推理模型，擅长复杂软件工程、深度数理推理与长链路智能体任务，支持图片、视频与音频理解、1M 上下文，思考深度可调（low/medium/high）。"
+    },
+    {
+      "id": "gemini-4-neon",
+      "name": "GM-4 Neon",
+      "displayName": "GM-4 Neon",
+      "provider": "GOO",
+      "providerName": "Google / GM",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "thinking_budget"
+      ],
+      "tags": [
+        "chat",
+        "gemini",
+        "google",
+        "reasoning",
+        "long-context"
+      ],
+      "featured": false,
+      "description": "GM-4 Neon 前沿智能模型，在复杂软件工程、知识工作与科学任务上兼顾推理深度与端到端完成速度，支持图片与视频理解、1M 上下文，思考深度可调（low/medium/high/xhigh）。"
+    },
+    {
+      "id": "gemini-4-hydrogen",
+      "name": "GM-4 Hydrogen",
+      "displayName": "GM-4 Hydrogen",
+      "provider": "GOO",
+      "providerName": "Google / GM",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "thinking_budget"
+      ],
+      "tags": [
+        "chat",
+        "gemini",
+        "google",
+        "fast",
+        "reasoning",
+        "long-context"
+      ],
+      "featured": false,
+      "description": "GM-4 Hydrogen 高速推理模型，兼顾速度与成本的日常编程、工具调用与智能体任务，支持图片与视频理解、1M 上下文，思考深度可调（low/medium/high/xhigh）。"
+    },
+    {
+      "id": "music",
+      "name": "Suno 音乐生成",
+      "displayName": "Suno Music",
+      "provider": "MMX",
+      "providerName": "MiniMax",
+      "category": "audio",
+      "capability": "AUDIO",
+      "interfaceType": "tokengo-media-generate",
+      "alternates": [],
+      "params": [
+        "audio_url",
+        "audio_urls",
+        "bitrate",
+        "clip_id",
+        "continue_at",
+        "continue_clip_id",
+        "cover_audio_url",
+        "cover_clip_id",
+        "duration",
+        "end_s",
+        "infill_lyrics",
+        "lyrics",
+        "mode",
+        "negative_tags",
+        "operation",
+        "persona_id",
+        "persona_name",
+        "sample_rate",
+        "second_clip_id",
+        "source_audio_url",
+        "start_s",
+        "style",
+        "title",
+        "version",
+        "vocal_gender"
+      ],
+      "tags": [
+        "audio",
+        "music",
+        "suno"
+      ],
+      "featured": false,
+      "description": "Suno AI 音乐生成，从文本提示创作完整音乐，支持含人声歌曲与纯音乐器乐。可自定义歌词、风格标签与标题，或用灵感模式自动作词作曲，适合短视频 BGM、概念音乐与创意配乐。"
+    },
+    {
+      "id": "glm-5.3-flashx",
+      "name": "GLM-5.3 FlashX",
+      "displayName": "GLM-5.3 FlashX",
+      "provider": "ZHI",
+      "providerName": "智谱",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "reasoning_effort"
+      ],
+      "tags": [
+        "chat",
+        "glm",
+        "zhipu",
+        "flash"
+      ],
+      "featured": false,
+      "description": "智谱 GLM-5.3 FlashX，GLM-5.3 Flash 的高速增强版，响应更快，中文对话、代码补全与 Agent 工具调用的高性价比选择。"
+    },
+    {
+      "id": "mimo-v2.6-pro",
+      "name": "MiMo-V2.6-Pro",
+      "displayName": "MiMo-V2.6-Pro",
+      "provider": "XIA",
+      "providerName": "小米",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "reasoning_effort"
+      ],
+      "tags": [
+        "chat",
+        "mimo",
+        "xiaomi",
+        "reasoning",
+        "coding"
+      ],
+      "featured": false,
+      "description": "小米 MiMo-V2.6-Pro，MiMo 迄今最强的旗舰模型，面向专业、长程、复杂工作流，兼顾编码、Agent 工具调用与科学研究，原生 1M 上下文，支持图片理解。"
+    },
+    {
+      "id": "qwen4-max",
+      "name": "通义千问 4 Max",
+      "displayName": "Qwen4-Max",
+      "provider": "ALI",
+      "providerName": "阿里 / 通义",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking",
+        "reasoning_effort",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "qwen",
+        "alibaba",
+        "reasoning",
+        "multimodal"
+      ],
+      "featured": false,
+      "description": "阿里通义千问新一代旗舰 Qwen4-Max，多模态理解文字、图片与视频，深度思考与编程、办公、复杂智能体任务能力强，支持工具调用、联网搜索与结构化输出，1M 上下文。"
+    },
+    {
+      "id": "gpt-6.1-sol",
+      "name": "GT-6.1 Sol",
+      "displayName": "GT-6.1 Sol",
+      "provider": "OPE",
+      "providerName": "OpenAI / GT",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "reasoning_effort",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "reasoning",
+        "openai",
+        "long-context"
+      ],
+      "featured": false,
+      "description": "GT 6 Sol 升级版推理模型，智能体编程、计算机操作与专业复杂任务能力贴近旗舰 Astra，推理强度可调，支持图片输入。"
+    },
+    {
+      "id": "gpt-6.1-terra",
+      "name": "GT-6.1 Terra",
+      "displayName": "GT-6.1 Terra",
+      "provider": "OPE",
+      "providerName": "OpenAI / GT",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking",
+        "reasoning_effort",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "reasoning",
+        "openai",
+        "long-context"
+      ],
+      "featured": false,
+      "description": "GT 6.1 系列均衡版（Terra），能力与成本兼顾，推理强度可调，105 万上下文，支持图片输入，日常主力。"
+    },
+    {
+      "id": "gpt-6-sol",
+      "name": "GT-6 Sol",
+      "displayName": "GT-6 Sol",
+      "provider": "OPE",
+      "providerName": "OpenAI / GT",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking",
+        "reasoning_effort",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "reasoning",
+        "openai",
+        "long-context"
+      ],
+      "featured": false,
+      "description": "GT 6 系列中端主力（Sol），继承 Astra 的前沿能力，主打 Agent 与复杂编码，推理强度可调，105 万上下文，性价比突出，支持图片输入。"
+    },
+    {
+      "id": "gpt-6-astra",
+      "name": "GT-6 Astra",
+      "displayName": "GT-6 Astra",
+      "provider": "OPE",
+      "providerName": "OpenAI / GT",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "reasoning_effort",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "reasoning",
+        "openai",
+        "long-context"
+      ],
+      "featured": false,
+      "description": "GT 6 首发旗舰（Astra），文本与视觉多模态推理，计算机操作、软件工程、深度研究与专业工作能力领先，可自主执行浏览网页、写测代码、产出文档表格演示等多步骤任务，1.05M 上下文。"
+    },
+    {
+      "id": "gpt-6-luna",
+      "name": "GT-6 Luna",
+      "displayName": "GT-6 Luna",
+      "provider": "OPE",
+      "providerName": "OpenAI / GT",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking",
+        "reasoning_effort",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "reasoning",
+        "openai",
+        "long-context"
+      ],
+      "featured": false,
+      "description": "GT 6 系列轻量版（Luna），极低成本、响应快，推理强度可调，105 万上下文，支持图片输入，适合高并发与批量任务。"
+    },
+    {
+      "id": "gpt-5.6-sol",
+      "name": "GT-5.6 Sol",
+      "displayName": "GT-5.6 Sol",
+      "provider": "OPE",
+      "providerName": "OpenAI / GT",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "reasoning_effort",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "reasoning",
+        "openai"
+      ],
+      "featured": false,
+      "description": "GT 系列新一代旗舰对话模型（Sol 旗舰版），推理、编程与复杂任务性能最强。"
+    },
+    {
+      "id": "gpt-5.6-terra",
+      "name": "GT-5.6 Terra",
+      "displayName": "GT-5.6 Terra",
+      "provider": "OPE",
+      "providerName": "OpenAI / GT",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "reasoning_effort",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "reasoning",
+        "openai"
+      ],
+      "featured": false,
+      "description": "GT-5.6 均衡版（Terra），智能与成本兼顾，高性能低价，日常最常用。"
+    },
+    {
+      "id": "gpt-5.6-luna",
+      "name": "GT-5.6 Luna",
+      "displayName": "GT-5.6 Luna",
+      "provider": "OPE",
+      "providerName": "OpenAI / GT",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "reasoning_effort",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "reasoning",
+        "openai"
+      ],
+      "featured": false,
+      "description": "GT-5.6 轻量版（Luna），极低成本、高速响应，适合高并发场景。"
+    },
+    {
+      "id": "gpt-5.5",
+      "name": "GT-5.5",
+      "displayName": "GT-5.5",
+      "provider": "OPE",
+      "providerName": "OpenAI / GT",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "reasoning_effort",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "reasoning",
+        "openai"
+      ],
+      "featured": false,
+      "description": "GT 系列新一代旗舰对话模型，推理与写作能力全面升级，支持可调节的思考深度。"
+    },
+    {
+      "id": "gpt-5.4",
+      "name": "GT-5.4",
+      "displayName": "GT-5.4",
+      "provider": "OPE",
+      "providerName": "OpenAI / GT",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking",
+        "reasoning_effort",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "reasoning",
+        "openai"
+      ],
+      "featured": false,
+      "description": "GT 系列旗舰推理模型，专注于专业工作、深度分析和高质量文稿撰写。"
+    },
+    {
+      "id": "gpt-5.4-mini",
+      "name": "GT-5.4 Mini",
+      "displayName": "GT-5.4 Mini",
+      "provider": "OPE",
+      "providerName": "OpenAI / GT",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "openai",
+        "mini"
+      ],
+      "featured": false,
+      "description": "低成本 GT-5.4 轻量版，适合快速通用对话、轻量分析与高频日常任务。"
+    },
+    {
+      "id": "gpt-5.4-nano",
+      "name": "GT-5.4 Nano",
+      "displayName": "GT-5.4 Nano",
+      "provider": "OPE",
+      "providerName": "OpenAI / GT",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "openai",
+        "nano"
+      ],
+      "featured": false,
+      "description": "超轻量 GT-5.4 版本，响应极快、成本极低，适合高频低延迟的助手型交互。"
+    },
+    {
+      "id": "gpt-5.3-codex",
+      "name": "GT-5.3 Codex",
+      "displayName": "GT-5.3 Codex",
+      "provider": "OPE",
+      "providerName": "OpenAI / GT",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking",
+        "reasoning_effort",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "openai",
+        "codex",
+        "code",
+        "reasoning"
+      ],
+      "featured": false,
+      "description": "面向工程的编程模型，擅长代码编写、调试、重构和全栈开发。"
+    },
+    {
+      "id": "codex-auto-review",
+      "name": "GT Codex 代码审查",
+      "displayName": "GT Codex Auto Review",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "openai",
+        "codex",
+        "code",
+        "review",
+        "agent"
+      ],
+      "featured": false,
+      "description": "GT Codex 代码审查助手，读取代码变更并给出审查意见，适合接入 CI 或定时审查流程。"
+    },
+    {
+      "id": "claude-opus-5-5",
+      "name": "CL Opus 5.5",
+      "displayName": "CL Opus 5.5",
+      "provider": "ANT",
+      "providerName": "Anthropic / CL",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking",
+        "reasoning_effort",
+        "thinking",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "anthropic",
+        "reasoning",
+        "long-context"
+      ],
+      "featured": false,
+      "description": "CL 系列全新旗舰，自适应思考常开，Agent 与编码能力突出，速度更快、价格低于 Opus 5，原生 1M 上下文。"
+    },
+    {
+      "id": "gemini-2.5-pro-tts",
+      "name": "GM-2.5 Pro TTS",
+      "displayName": "GM-2.5 Pro TTS",
+      "provider": "GOO",
+      "providerName": "Google / GM",
+      "category": "audio",
+      "capability": "AUDIO",
+      "interfaceType": "tokengo-media-generate",
+      "alternates": [],
+      "params": [
+        "instructions",
+        "response_format",
+        "voice"
+      ],
+      "tags": [
+        "audio",
+        "tts",
+        "google",
+        "gemini",
+        "pro"
+      ],
+      "featured": false,
+      "description": "GM-2.5 Pro 原生文字转语音模型，支持 30 种预置音色与 24 种语言，并支持用自然语言描述语气与情绪。适合有声小说、长文本朗读与多角色配音。"
+    },
+    {
+      "id": "claude-fable-5-2",
+      "name": "CL Fable 5.2",
+      "displayName": "CL Fable 5.2",
+      "provider": "ANT",
+      "providerName": "Anthropic / CL",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking",
+        "reasoning_effort",
+        "thinking",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "anthropic",
+        "reasoning",
+        "long-context"
+      ],
+      "featured": false,
+      "description": "CL 5 家族最新旗舰（Mythos 级）5.2 版，长时间 Agent 会话、多步深度研究与成品文档分析全面顶级，原生 1M 上下文、128K 最大输出，自适应思考恒开。"
+    },
+    {
+      "id": "claude-sonnet-5-5",
+      "name": "CL Sonnet 5.5",
+      "displayName": "CL Sonnet 5.5",
+      "provider": "ANT",
+      "providerName": "Anthropic / CL",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking",
+        "reasoning_effort",
+        "thinking",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "anthropic",
+        "reasoning",
+        "long-context"
+      ],
+      "featured": false,
+      "description": "CL Sonnet 系列新一代，编程、Agent 任务与视觉理解兼顾速度和成本，自适应思考，原生 1M 上下文。"
+    },
+    {
+      "id": "claude-haiku-5-5",
+      "name": "CL Haiku 5.5",
+      "displayName": "CL Haiku 5.5",
+      "provider": "ANT",
+      "providerName": "Anthropic / CL",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking",
+        "reasoning_effort",
+        "thinking",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "anthropic",
+        "reasoning",
+        "long-context"
+      ],
+      "featured": false,
+      "description": "CL Haiku 系列新一代，速度快、成本低，适合分类、抽取、路由、子任务与日常对话，100 万 token 上下文，原生识图，自适应思考。"
+    },
+    {
+      "id": "claude-fable-5-1",
+      "name": "CL Fable 5.1",
+      "displayName": "CL Fable 5.1",
+      "provider": "ANT",
+      "providerName": "Anthropic / CL",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking",
+        "reasoning_effort",
+        "thinking",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "anthropic",
+        "reasoning",
+        "long-context"
+      ],
+      "featured": false,
+      "description": "CL 5 家族最新旗舰（Mythos 级）5.1 版，复杂编码、长程 Agent、深度研究与企业知识工作全面顶级，原生 1M 上下文、128K 最大输出，默认自适应思考。"
+    },
+    {
+      "id": "claude-opus-5",
+      "name": "CL Opus 5",
+      "displayName": "CL Opus 5",
+      "provider": "ANT",
+      "providerName": "Anthropic / CL",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking",
+        "reasoning_effort",
+        "thinking",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "anthropic",
+        "reasoning",
+        "long-context"
+      ],
+      "featured": false,
+      "description": "CL 系列最新一代旗舰模型，推理、写作与 Agentic 能力全面升级，胜任最高难度任务，原生 1M 上下文。"
+    },
+    {
+      "id": "seedance-2-5-special",
+      "name": "Seedance 2.5 · 特价按次",
+      "displayName": "Seedance 2.5 · 特价按次",
+      "provider": "BYT",
+      "providerName": "字节跳动",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "audios",
+        "count",
+        "duration",
+        "images",
+        "mode",
+        "quality",
+        "resolution",
+        "videos"
+      ],
+      "tags": [
+        "video",
+        "seedance",
+        "特价",
+        "special",
+        "按次",
+        "新一代"
+      ],
+      "featured": false,
+      "description": "Seedance 2.5 特价按次——新一代模型按次一口价整条出片。固定 30 秒，480P / 720P / 1080P 三档清晰度可选，五种画面比例任选，原生自带音轨。文生、首帧图生与参考图均支持：最多 30 张参考图，可用于人物形象、场景、画风与构图参考。真人面部可正常生成。也可上传最多 10 段参考视频（合计 30 秒内）与最多 10 段参考音频（合"
+    },
+    {
+      "id": "claude-sonnet-5",
+      "name": "CL Sonnet 5",
+      "displayName": "CL Sonnet 5",
+      "provider": "ANT",
+      "providerName": "Anthropic / CL",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking",
+        "reasoning_effort",
+        "thinking",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "anthropic",
+        "reasoning",
+        "long-context"
+      ],
+      "featured": false,
+      "description": "CL 5 家族均衡旗舰，编程、Agent 工作流与视觉理解全面顶级，原生 1M 上下文，自适应扩展思维。"
+    },
+    {
+      "id": "gpt-4o-mini-tts",
+      "name": "GT-4o Mini TTS",
+      "displayName": "GT-4o Mini TTS",
+      "provider": "OPE",
+      "providerName": "OpenAI / GT",
+      "category": "audio",
+      "capability": "AUDIO",
+      "interfaceType": "tokengo-media-generate",
+      "alternates": [],
+      "params": [
+        "instructions",
+        "response_format",
+        "speed",
+        "voice"
+      ],
+      "tags": [
+        "audio",
+        "tts",
+        "openai",
+        "gpt-4o"
+      ],
+      "featured": false,
+      "description": "GT-4o mini 新一代文字转语音模型，支持用自然语言指令调节情感、口音与语速，价格约为标准 TTS 的 1/24，适合高频语音合成场景。"
+    },
+    {
+      "id": "seedance-2-5-promo",
+      "name": "Seedance 2.5 · 特价按秒",
+      "displayName": "Seedance 2.5 · 特价按秒",
+      "provider": "BYT",
+      "providerName": "字节跳动",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "audios",
+        "count",
+        "duration",
+        "images",
+        "mode",
+        "quality",
+        "resolution",
+        "videos"
+      ],
+      "tags": [
+        "video",
+        "seedance",
+        "特价",
+        "promo",
+        "按秒",
+        "新一代",
+        "ref-audio-voice-lock"
+      ],
+      "featured": false,
+      "description": "Seedance 2.5 特价档——与官方直连同款新一代模型，画质与动态表现较 2.0 全面升级，走特价供给更省。480P / 720P / 1080P 可选，横屏竖屏任选，原生自带音轨。文生 + 图生 + 多模态参考（最多 30 张参考图、10 段参考音频）均支持，真人面部可正常生成。按秒计费，时长越长价越高。注意：偶尔出现审核严格，可自行处理参考图或重试"
+    },
+    {
+      "id": "claude-fable-5",
+      "name": "CL Fable 5",
+      "displayName": "CL Fable 5",
+      "provider": "ANT",
+      "providerName": "Anthropic / CL",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking",
+        "reasoning_effort",
+        "thinking",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "anthropic",
+        "reasoning",
+        "long-context"
+      ],
+      "featured": false,
+      "description": "CL 5 家族首发旗舰（Mythos 级），编程、知识工作与视觉理解全面顶级，原生 1M 上下文。"
+    },
+    {
+      "id": "seedance-2-5",
+      "name": "Seedance 2.5 · 官方直连",
+      "displayName": "Seedance 2.5 · 官方直连",
+      "provider": "BYT",
+      "providerName": "字节跳动",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "audios",
+        "count",
+        "draft",
+        "duration",
+        "images",
+        "mode",
+        "quality",
+        "resolution",
+        "return_last_frame",
+        "videos"
+      ],
+      "tags": [
+        "video",
+        "seedance",
+        "官方直连",
+        "official",
+        "长视频",
+        "新一代",
+        "ref-audio-voice-lock"
+      ],
+      "featured": true,
+      "description": "Seedance 2.5 官方直连——字节跳动新一代视频生成模型，画质与动态表现较 2.0 全面升级。支持 4~30 秒长视频（远超同类 4~15 秒），480P / 720P / 1080P 三档，横屏竖屏任选，原生自带音轨。文生 + 图生 + 多模态参考（最多 30 张参考图、10 段参考视频、10 段参考音频）均支持，真人面部可正常生成。按秒计费，时长"
+    },
+    {
+      "id": "speech-2.8",
+      "name": "海螺 语音克隆 2.8",
+      "displayName": "MiniMax Speech 2.8 (Voice Clone)",
+      "provider": "MMX",
+      "providerName": "MiniMax",
+      "category": "audio",
+      "capability": "AUDIO",
+      "interfaceType": "tokengo-media-generate",
+      "alternates": [],
+      "params": [
+        "emotion",
+        "pitch",
+        "sound_effects",
+        "speed",
+        "tier",
+        "version",
+        "voice"
+      ],
+      "tags": [
+        "audio",
+        "tts",
+        "voice-clone",
+        "speech"
+      ],
+      "featured": false,
+      "description": "MMX 海螺语音克隆 2.8，上传一段音频即可复刻专属音色，首次激活后永久可用。提供高音质 HD 与速度优先 Turbo 两档，支持语速、变声、情绪与音效精细调节，适合有声读物、配音与播客。"
+    },
+    {
+      "id": "claude-opus-4-8",
+      "name": "CL Opus 4.8",
+      "displayName": "CL Opus 4.8",
+      "provider": "ANT",
+      "providerName": "Anthropic / CL",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking",
+        "reasoning_effort",
+        "thinking",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "anthropic",
+        "reasoning",
+        "long-context"
+      ],
+      "featured": false,
+      "description": "CL 系列最新顶级模型，推理深度与写作质量再升级，胜任最高难度任务，原生 1M 上下文。"
+    },
+    {
+      "id": "seedance-2-0-official",
+      "name": "Seedance 2.0 · 官方直连",
+      "displayName": "Seedance 2.0 · 官方直连",
+      "provider": "BYT",
+      "providerName": "字节跳动",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "audios",
+        "count",
+        "duration",
+        "images",
+        "mode",
+        "quality",
+        "resolution",
+        "return_last_frame",
+        "videos"
+      ],
+      "tags": [
+        "video",
+        "seedance",
+        "官方直连",
+        "official",
+        "ref-audio-voice-lock"
+      ],
+      "featured": false,
+      "description": "火山方舟官方 Seedance 2.0——字节跳动出品的官方视频生成模型，稳定不卡人脸、人脸一致性强。分辨率 480P~1080P 全覆盖，按秒计费按需付费。支持文生视频 + 图生视频（多参考图 ≤9 + 参考视频 ≤3 + 首尾帧），人物 / 动作 / 画风多素材融合；还能拿一段视频做**视频延续**（接着往下拍）与**视频编辑**（把片里的商品 / 角色"
+    },
+    {
+      "id": "claude-opus-4-7",
+      "name": "CL Opus 4.7",
+      "displayName": "CL Opus 4.7",
+      "provider": "ANT",
+      "providerName": "Anthropic / CL",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking",
+        "reasoning_effort",
+        "thinking",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "anthropic",
+        "reasoning",
+        "long-context"
+      ],
+      "featured": false,
+      "description": "CL 系列顶级模型，擅长高难度推理、高质量写作与长上下文专家任务，原生 1M 上下文。"
+    },
+    {
+      "id": "seedance-2-0-special",
+      "name": "Seedance 2.0 · 特价按次",
+      "displayName": "Seedance 2.0 · 特价按次",
+      "provider": "BYT",
+      "providerName": "字节跳动",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "audios",
+        "count",
+        "duration",
+        "images",
+        "mode",
+        "quality",
+        "resolution",
+        "videos"
+      ],
+      "tags": [
+        "video",
+        "seedance",
+        "i2v",
+        "multimodal",
+        "special",
+        "ref-audio-voice-lock"
+      ],
+      "featured": false,
+      "description": "真人脸直接过、稳定不卡脸的短剧首选。一口价固定 15 秒一条。三档：Mini 最便宜（性价比之选，默认）；Fast 出片更快；官方满血最稳（真人短剧首选，约 100% 成功率）。分辨率可选 480P / 720P。各档均支持文生、首帧生视频、首尾帧过渡，以及图 / 视频 / 音频多模态参考（图≤9 + 视频≤3 + 音频≤3）。特价版数量有限：高峰时段常被抢"
+    },
+    {
+      "id": "claude-opus-4-6",
+      "name": "CL Opus 4.6",
+      "displayName": "CL Opus 4.6",
+      "provider": "ANT",
+      "providerName": "Anthropic / CL",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking",
+        "reasoning_effort",
+        "thinking",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "anthropic",
+        "reasoning",
+        "long-context"
+      ],
+      "featured": false,
+      "description": "CL Opus 4.6 顶级模型，擅长高难度推理、高质量写作与长上下文专家任务，原生 1M 上下文。"
+    },
+    {
+      "id": "seedance-2-0-manju-special",
+      "name": "Seedance 2.0 · 漫剧特价",
+      "displayName": "Seedance 2.0 · 漫剧特价",
+      "provider": "BYT",
+      "providerName": "字节跳动",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "duration",
+        "images",
+        "mode",
+        "resolution"
+      ],
+      "tags": [
+        "video",
+        "seedance",
+        "漫剧",
+        "特价",
+        "按次",
+        "过真人"
+      ],
+      "featured": false,
+      "description": "可过真人脸：上传真人照片作首帧，人物形象带得住，漫剧 / 短剧首选。Seedance 2.0 快速版，5 / 10 / 15 秒同价，720P 含音轨，可传首尾帧或最多 9 张参考图。特价版数量有限：高峰时段常被抢空，可能排很久的队，或等待后提示失败，失败积分自动退回。赶工期、批量出片请选官方直连。"
+    },
+    {
+      "id": "claude-sonnet-4-6",
+      "name": "CL Sonnet 4.6",
+      "displayName": "CL Sonnet 4.6",
+      "provider": "ANT",
+      "providerName": "Anthropic / CL",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking",
+        "reasoning_effort",
+        "thinking",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "anthropic",
+        "reasoning"
+      ],
+      "featured": false,
+      "description": "均衡的 CL 模型，在编程、Agent 工作流和商业任务中表现出色。"
+    },
+    {
+      "id": "seedance-2-0-promo",
+      "name": "Seedance 2.0 · 特价按秒",
+      "displayName": "Seedance 2.0 · 特价按秒",
+      "provider": "BYT",
+      "providerName": "字节跳动",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "audios",
+        "count",
+        "duration",
+        "images",
+        "mode",
+        "quality",
+        "resolution",
+        "videos"
+      ],
+      "tags": [
+        "video",
+        "seedance",
+        "漫剧",
+        "promo",
+        "ref-audio-voice-lock"
+      ],
+      "featured": false,
+      "description": "特价按秒：可过人脸。上传图 / 视频 / 音频多模态参考融合生成：图片（≤9）+ 视频（≤3）+ 音频（≤3），支持人物 / 动作 / 画风 / BGM 参考。时长可选 4-15 秒，清晰度 480P / 720P / 1080P / 2K / 4K 可选（2K / 4K 仅部分档位与线路支持），按秒计费短片更省。成片质量高，当前生成耗时较长，请耐心等待。注"
+    },
+    {
+      "id": "claude-haiku-4-5",
+      "name": "CL Haiku 4.5",
+      "displayName": "CL Haiku 4.5",
+      "provider": "ANT",
+      "providerName": "Anthropic / CL",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking",
+        "reasoning_effort",
+        "thinking",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "anthropic",
+        "reasoning"
+      ],
+      "featured": false,
+      "description": "CL 系列轻量模型，响应快、成本低，适合日常对话、内容摘要与轻量推理。"
+    },
+    {
+      "id": "muse-video",
+      "name": "MU Video",
+      "displayName": "MU Video",
+      "provider": "MET",
+      "providerName": "MU / Meta",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "duration",
+        "images",
+        "mode",
+        "mute_voice",
+        "resolution",
+        "skill_preset",
+        "style_preset",
+        "videos"
+      ],
+      "tags": [
+        "video",
+        "MU",
+        "有声"
+      ],
+      "featured": true,
+      "description": "MU 系列视频模型，原生同步生成音频（人物台词、环境声），支持纯文生视频、单图作首帧图生视频、首尾帧过渡，或上传最多 9 张参考图片（人物 / 物品 / 场景）融合生成（超过 4 张时仅 10 秒）；也可上传一段视频接着往后续写，成片补满到 20 秒；或选「导演模式」，按提示词里的剧情自动分镜成片（可带最多 6 张角色或场景参考图；下单时按上限预扣，完成后按"
+    },
+    {
+      "id": "doubao-seed-2-1-pro",
+      "name": "豆包 Seed 2.1 Pro",
+      "displayName": "Doubao Seed 2.1 Pro",
+      "provider": "BYT",
+      "providerName": "字节跳动",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "reasoning_effort",
+        "version"
+      ],
+      "tags": [
+        "chat",
+        "doubao",
+        "bytedance",
+        "reasoning",
+        "multimodal"
+      ],
+      "featured": false,
+      "description": "字节跳动豆包 Seed 2.1 旗舰模型，深度思考，原生识图，100 万 token 上下文。"
+    },
+    {
+      "id": "kling-v4",
+      "name": "可灵 4.0",
+      "displayName": "Kling 4.0",
+      "provider": "KUA",
+      "providerName": "快手可灵",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "audios",
+        "count",
+        "duration",
+        "dynamic_range",
+        "images",
+        "keep_original_audio",
+        "mode",
+        "quality",
+        "resolution",
+        "videos"
+      ],
+      "tags": [
+        "video",
+        "kuaishou",
+        "kling",
+        "旗舰"
+      ],
+      "featured": false,
+      "description": "快手可灵 4.0 旗舰视频模型，3.0 Omni 的多模态参考并入主模型：支持纯文生视频，或上传最多 10 张参考图片（人物 / 物品 / 场景）融合生成，部分线路支持最多 5 段参考视频（动作 / 运镜参考）与最多 3 段参考音频（指定说话人音色，台词写在提示词里），参考素材合计最多 15 个；成片通常自带音轨，带参考视频时可能无声。原生 720P（部分线"
+    },
+    {
+      "id": "doubao-seed-2-0-pro",
+      "name": "豆包 Seed 2.0 Pro",
+      "displayName": "Doubao Seed 2.0 Pro",
+      "provider": "BYT",
+      "providerName": "字节跳动",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "reasoning_effort",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "doubao",
+        "bytedance",
+        "reasoning"
+      ],
+      "featured": false,
+      "description": "字节跳动多模态旗舰模型，支持长上下文、搜索增强和强力综合分析。"
+    },
+    {
+      "id": "wan-3-0",
+      "name": "Wan 3.0",
+      "displayName": "Wan 3.0",
+      "provider": "ALI",
+      "providerName": "阿里 / 通义",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "audios",
+        "count",
+        "duration",
+        "images",
+        "mode",
+        "resolution",
+        "videos"
+      ],
+      "tags": [
+        "video",
+        "wan",
+        "阿里",
+        "旗舰",
+        "ref-audio-voice-lock"
+      ],
+      "featured": false,
+      "description": "阿里通义万相 3.0 —— all-in-one 视频生成，统一支持参考 / 编辑 / 复刻 / 驱动：图片 / 视频 / 音频四模态参考融合，生产级角色一致性、音画真实。清晰度 480P / 720P / 1080P，时长最长 30 秒（原生），画面比例 9:16 / 16:9 / 3:4 / 4:3 / 1:1 可选。按秒计费，实际价格以下单时的估价为准"
+    },
+    {
+      "id": "kimi-k3.1-pro",
+      "name": "Kimi K3.1 Pro",
+      "displayName": "Kimi K3.1 Pro",
+      "provider": "MOO",
+      "providerName": "Moonshot",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "reasoning_effort",
+        "speed_tier",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "kimi",
+        "moonshot",
+        "reasoning",
+        "long-context",
+        "vision"
+      ],
+      "featured": false,
+      "description": "Kimi K3.1 Pro 是月之暗面 K3.1 系列的首个模型，3 万亿级参数，100 万 token 上下文，原生识图，在代码、3D 创作、金融研究等长程 Agent 任务上较 K3 明显提升。始终开启思考，可选推理强度与高速版。"
+    },
+    {
+      "id": "wan-3-0-special",
+      "name": "Wan 3.0 · 特价按次",
+      "displayName": "Wan 3.0 · 特价按次",
+      "provider": "ALI",
+      "providerName": "阿里 / 通义",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "audios",
+        "count",
+        "duration",
+        "images",
+        "mode",
+        "resolution",
+        "videos"
+      ],
+      "tags": [
+        "video",
+        "wan",
+        "特价",
+        "special",
+        "按次",
+        "文生视频",
+        "图生视频"
+      ],
+      "featured": false,
+      "description": "阿里通义万相 3.0 特价按次：一口价，**5-30 秒任选且同价**（默认 30 秒）。720P / 1080P，可纯文字生成，也可上传参考图做首帧或参考生。支持最多 10 张参考图（短边 ≥240 像素）、最多 5 段参考视频（合计 ≤15 秒，且参考视频时长 + 输出时长 ≤ 30 秒，放参考视频时请把视频时长调短）、最多 5 段参考音频（合计 ≤15"
+    },
+    {
+      "id": "doubao-seedream-5-5",
+      "name": "豆包 Seedream 5.5",
+      "displayName": "Doubao Seedream 5.5",
+      "provider": "BYT",
+      "providerName": "字节跳动",
+      "category": "image",
+      "capability": "IMAGE",
+      "interfaceType": "tokengo-image-async",
+      "alternates": [
+        "tokengo-image-sync",
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "count",
+        "images",
+        "mode",
+        "resolution",
+        "size"
+      ],
+      "tags": [
+        "image",
+        "doubao",
+        "jimeng",
+        "bytedance"
+      ],
+      "featured": false,
+      "description": "字节跳动 Seedream 5.5 图像生成模型，支持文生图、图生图编辑、最多 10 张参考图的多图融合，以及把一张图拆成补全底图与多个透明图层，10 档画幅比例，2K 高清输出。"
+    },
+    {
+      "id": "kimi-k3",
+      "name": "Kimi K3",
+      "displayName": "Kimi K3",
+      "provider": "MOO",
+      "providerName": "Moonshot",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "kimi",
+        "moonshot",
+        "reasoning",
+        "long-context",
+        "vision"
+      ],
+      "featured": false,
+      "description": "Kimi K3 是 Moonshot 迄今能力最强的旗舰模型，拥有 2.8 万亿参数，基于 KDA 混合线性注意力机制（Kimi Delta Attention）与注意力残差技术构建，拥有 100 万 token 超长上下文。全球首个开源的 3 万亿级模型，面向长程编程、知识工作与推理等前沿智能场景。"
+    },
+    {
+      "id": "minimax-h3",
+      "name": "MiniMax H3",
+      "displayName": "MiniMax H3",
+      "provider": "MMX",
+      "providerName": "MiniMax",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "audios",
+        "count",
+        "duration",
+        "images",
+        "mode",
+        "resolution",
+        "videos"
+      ],
+      "tags": [
+        "video"
+      ],
+      "featured": true,
+      "description": "MMX H3 视频模型，2K 超清输出并自带原生音频，支持文生视频、首帧/首尾帧控制，以及参考图+参考视频+参考音频的多模态参考生成，4~15 秒任意时长（部分线路支持到 30 秒）。"
+    },
+    {
+      "id": "doubao-seedream-5-0-pro",
+      "name": "豆包 Seedream 5.0 Pro",
+      "displayName": "Doubao Seedream 5.0 Pro",
+      "provider": "BYT",
+      "providerName": "字节跳动",
+      "category": "image",
+      "capability": "IMAGE",
+      "interfaceType": "tokengo-image-async",
+      "alternates": [
+        "tokengo-image-sync",
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "count",
+        "images",
+        "mode",
+        "resolution",
+        "size"
+      ],
+      "tags": [
+        "image",
+        "doubao",
+        "jimeng",
+        "bytedance"
+      ],
+      "featured": false,
+      "description": "字节跳动 Seedream 5.0 Pro 图像生成模型，支持文生图、图生图编辑与最多 10 张参考图的多图融合，9 档画幅比例，人物与细节还原出色。"
+    },
+    {
+      "id": "qwen3.8-max",
+      "name": "通义千问 3.8-Max",
+      "displayName": "Qwen3.8-Max",
+      "provider": "ALI",
+      "providerName": "阿里 / 通义",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking",
+        "reasoning_effort",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "qwen",
+        "alibaba",
+        "reasoning",
+        "multimodal"
+      ],
+      "featured": false,
+      "description": "阿里通义千问 Qwen3.8-Max 旗舰，2.4T 参数多模态 MoE，强中文、长上下文与多语言，编码与 Agentic 任务表现优异，原生 1M 上下文。"
+    },
+    {
+      "id": "viduq4",
+      "name": "Vidu Q4",
+      "displayName": "Vidu Q4",
+      "provider": "VID",
+      "providerName": "生数 Vidu",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "duration",
+        "images",
+        "mode",
+        "resolution"
+      ],
+      "tags": [
+        "video",
+        "vidu"
+      ],
+      "featured": false,
+      "description": "生数科技 Vidu Q4 视频模型（预览版），支持两种玩法：首帧图生（上传 1 张图片作为视频首帧，成片比例跟随图片）与参考生（上传参考图片，以图中主体为参考生成视频，主体一致性更好）。音画同步直出，生成的视频自带台词和音效；支持 540P 到 4K 多档清晰度（部分线路），时长 3-16 秒。不支持纯文生视频与首尾帧。实际价格以下单时的估价为准。"
+    },
+    {
+      "id": "doubao-seedream-5-0",
+      "name": "豆包 Seedream 5.0",
+      "displayName": "Doubao Seedream 5.0",
+      "provider": "BYT",
+      "providerName": "字节跳动",
+      "category": "image",
+      "capability": "IMAGE",
+      "interfaceType": "tokengo-image-async",
+      "alternates": [
+        "tokengo-image-sync",
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "count",
+        "images",
+        "mode",
+        "resolution",
+        "size"
+      ],
+      "tags": [
+        "image",
+        "doubao",
+        "jimeng",
+        "bytedance"
+      ],
+      "featured": false,
+      "description": "字节跳动即梦 AI 图像生成模型，基于 Seedream 5.0 架构，支持多图融合、最高 4K 输出、联网搜索生图，文字和人脸细节表现出色。"
+    },
+    {
+      "id": "grok-imagine-1-5-7tu-special",
+      "name": "GK Imagine 1.5 Pro",
+      "displayName": "GK Imagine 1.5 Pro",
+      "provider": "XAI",
+      "providerName": "xAI / GK",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "duration",
+        "images",
+        "mode",
+        "resolution",
+        "voices"
+      ],
+      "tags": [
+        "video",
+        "grok",
+        "7图参考",
+        "全网最低价",
+        "无限并发"
+      ],
+      "featured": false,
+      "description": "最多 14 图参考 · 全网最低价 · 无限并发。文生图生都支持，可选时长、清晰度和画面比例随所选渠道和参数变化，成片自带音轨。"
+    },
+    {
+      "id": "qwen3.8-flash",
+      "name": "通义千问 3.8 Flash",
+      "displayName": "Qwen3.8-Flash",
+      "provider": "ALI",
+      "providerName": "阿里 / 通义",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking"
+      ],
+      "tags": [
+        "chat",
+        "qwen",
+        "alibaba",
+        "flash",
+        "vision"
+      ],
+      "featured": false,
+      "description": "通义千问 Qwen3.8-Flash，最新一代 Flash 档多模态模型，兼顾理解生成与响应速度，支持读图、工具调用与深度思考开关，1M 上下文。"
+    },
+    {
+      "id": "doubao-seedream-4-5",
+      "name": "豆包 Seedream 4.5",
+      "displayName": "Doubao Seedream 4.5",
+      "provider": "BYT",
+      "providerName": "字节跳动",
+      "category": "image",
+      "capability": "IMAGE",
+      "interfaceType": "tokengo-image-async",
+      "alternates": [
+        "tokengo-image-sync",
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "count",
+        "images",
+        "mode",
+        "resolution",
+        "size"
+      ],
+      "tags": [
+        "image"
+      ],
+      "featured": false,
+      "description": "字节 Seedream 4.5 图像生成模型，适合更高质量的中文图像生成与参考图创作。"
+    },
+    {
+      "id": "grok-imagine-1.5",
+      "name": "GK Imagine 1.5",
+      "displayName": "GK Imagine 1.5",
+      "provider": "XAI",
+      "providerName": "xAI / GK",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "duration",
+        "images",
+        "mode",
+        "resolution",
+        "voices"
+      ],
+      "tags": [
+        "video",
+        "grok",
+        "imagine",
+        "i2v"
+      ],
+      "featured": false,
+      "description": "GK 系列全新 GK Imagine 1.5 视频模型，支持图生/文生视频。可选时长、清晰度、画面比例和参考图数量随所选渠道和参数变化，快速生成。"
+    },
+    {
+      "id": "qwen3.8-omni-flash",
+      "name": "通义千问 3.8 全模态 Flash",
+      "displayName": "Qwen3.8-Omni-Flash",
+      "provider": "ALI",
+      "providerName": "阿里 / 通义",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking",
+        "reasoning_effort",
+        "use_multichannel",
+        "vl_high_resolution_images",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "qwen",
+        "alibaba",
+        "omni",
+        "flash",
+        "vision",
+        "audio",
+        "reasoning"
+      ],
+      "featured": false,
+      "description": "千问全模态大模型 3.8 Flash 版，可直接理解文字、图片、音频与视频（含视频里的声音），以文字回答。1M 上下文，支持深度思考档位、工具调用与结构化输出，适合音视频理解、会议纪要与内容分析。"
+    },
+    {
+      "id": "glm-5.3",
+      "name": "GLM-5.3",
+      "displayName": "GLM-5.3",
+      "provider": "ZHI",
+      "providerName": "智谱",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "reasoning_effort"
+      ],
+      "tags": [
+        "chat",
+        "glm",
+        "zhipu",
+        "reasoning",
+        "coding"
+      ],
+      "featured": false,
+      "description": "智谱 GLM-5.3 旗舰，GLM-5.2 的后继版本，长程编码、Agentic 任务与中文表达进一步提升，原生 1M 上下文、最大 128K 输出。"
+    },
+    {
+      "id": "gpt-image-2.6-sunburst",
+      "name": "GT Image 2.6 Sunb 高端版",
+      "displayName": "GT Image 2.6 Sunb",
+      "provider": "OPE",
+      "providerName": "OpenAI / GT",
+      "category": "image",
+      "capability": "IMAGE",
+      "interfaceType": "tokengo-image-async",
+      "alternates": [
+        "tokengo-image-sync",
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "frame_count",
+        "frame_duration_ms",
+        "images",
+        "mode",
+        "moderation",
+        "output_format",
+        "quality",
+        "resolution"
+      ],
+      "tags": [
+        "image",
+        "edit",
+        "openai"
+      ],
+      "featured": true,
+      "description": "GT 系列 2.6 代图像模型高端版，支持文生图、图片编辑与多图融合，可选 1K / 2K / 4K。"
+    },
+    {
+      "id": "grok-imagine-video",
+      "name": "GK Imagine 1.0",
+      "displayName": "GK Imagine 1.0",
+      "provider": "XAI",
+      "providerName": "xAI / GK",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "duration",
+        "images",
+        "mode",
+        "resolution",
+        "videos"
+      ],
+      "tags": [
+        "video"
+      ],
+      "featured": false,
+      "description": "GK Imagine 1.0 视频模型，支持灵活画幅与多档画质，快速生成动态视频。"
+    },
+    {
+      "id": "glm-5.3-flash",
+      "name": "GLM-5.3 Flash",
+      "displayName": "GLM-5.3 Flash",
+      "provider": "ZHI",
+      "providerName": "智谱",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "reasoning_effort"
+      ],
+      "tags": [
+        "chat",
+        "glm",
+        "zhipu",
+        "flash"
+      ],
+      "featured": false,
+      "description": "智谱 GLM-5.3 Flash，GLM-5.3 旗舰的高速轻量版，中文对话、代码补全与 Agent 工具调用的高性价比选择。"
+    },
+    {
+      "id": "gpt-image-2.6-flare",
+      "name": "GT Image 2.6 Flare 快速版",
+      "displayName": "GT Image 2.6 Flare",
+      "provider": "OPE",
+      "providerName": "OpenAI / GT",
+      "category": "image",
+      "capability": "IMAGE",
+      "interfaceType": "tokengo-image-async",
+      "alternates": [
+        "tokengo-image-sync",
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "frame_count",
+        "frame_duration_ms",
+        "images",
+        "mode",
+        "moderation",
+        "output_format",
+        "quality",
+        "resolution"
+      ],
+      "tags": [
+        "image",
+        "edit",
+        "openai"
+      ],
+      "featured": true,
+      "description": "GT 系列 2.6 代图像模型快速版，支持文生图、图片编辑与多图融合，可选 1K / 2K / 4K。"
+    },
+    {
+      "id": "grok-imagine-video-special",
+      "name": "GK-1.0 多图 · 特价",
+      "displayName": "GK-1.0 多图 · 特价",
+      "provider": "XAI",
+      "providerName": "xAI / GK",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "duration",
+        "images",
+        "mode",
+        "resolution"
+      ],
+      "tags": [
+        "video",
+        "grok",
+        "特价",
+        "按次",
+        "10秒",
+        "多图"
+      ],
+      "featured": false,
+      "description": "10 秒多图档：最多 7 张参考图锁人物与场景，按次一口价。也支持纯文生与单图首帧。720P 高清，横竖屏任选，成片自带音轨。想要 15 秒单图请选 GK-1.5 图生 · 特价。特价版数量有限：高峰时段常被抢空，可能排很久的队，或等待后提示失败，失败积分自动退回。赶工期、批量出片请选官方直连。"
+    },
+    {
+      "id": "voice-design",
+      "name": "海螺 音色设计",
+      "displayName": "MiniMax Voice Design",
+      "provider": "MMX",
+      "providerName": "MiniMax",
+      "category": "audio",
+      "capability": "AUDIO",
+      "interfaceType": "tokengo-media-generate",
+      "alternates": [],
+      "params": [
+        "preview_text",
+        "prompt",
+        "voice_id"
+      ],
+      "tags": [
+        "audio",
+        "voice-design",
+        "voice-creation"
+      ],
+      "featured": false,
+      "description": "MMX 海螺音色设计，用一段文字描述想要的声音（如「低沉富有磁性的悬疑播音员」），AI 即可生成专属音色并返回试听音频。生成的音色可直接用于海螺语音克隆 2.8 配音，跨项目复用。"
+    },
+    {
+      "id": "gpt-image-2.5-sunburst",
+      "name": "GT Image 2.5 Sunb 高端版",
+      "displayName": "GT Image 2.5 Sunb",
+      "provider": "OPE",
+      "providerName": "OpenAI / GT",
+      "category": "image",
+      "capability": "IMAGE",
+      "interfaceType": "tokengo-image-async",
+      "alternates": [
+        "tokengo-image-sync",
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "background",
+        "count",
+        "images",
+        "mode",
+        "moderation",
+        "output_compression",
+        "output_format",
+        "quality",
+        "resolution"
+      ],
+      "tags": [
+        "image",
+        "edit",
+        "openai"
+      ],
+      "featured": true,
+      "description": "GT 系列 2.5 代图像模型高端版，画面质感与细节表现更强，支持文生图与图生图、最高 4K 输出。"
+    },
+    {
+      "id": "grok-imagine-1.5-special",
+      "name": "GK-1.5 图生 · 特价",
+      "displayName": "GK-1.5 图生 · 特价",
+      "provider": "XAI",
+      "providerName": "xAI / GK",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "duration",
+        "images",
+        "resolution"
+      ],
+      "tags": [
+        "video",
+        "grok",
+        "特价",
+        "按次",
+        "i2v"
+      ],
+      "featured": false,
+      "description": "上传 1 张参考图生成视频，按次一口价。720P 高清；可用时长、画面比例和生成模式随所选渠道和参数变化，成片自带音轨。特价版数量有限：高峰时段常被抢空，可能排很久的队，或等待后提示失败，失败积分自动退回。赶工期、批量出片请选官方直连。"
+    },
+    {
+      "id": "minimax-m3.1-flash",
+      "name": "MiniMax-M3.1-Flash",
+      "displayName": "MiniMax-M3.1-Flash",
+      "provider": "MMX",
+      "providerName": "MiniMax",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments"
+      ],
+      "tags": [
+        "chat",
+        "reasoning",
+        "coding",
+        "vision",
+        "long-context"
+      ],
+      "featured": false,
+      "description": "MMX-M3.1 Flash，M3 系列的高速版本，面向编码与智能体任务，支持工具调用，100 万 token 上下文，原生理解图片和视频画面；思考始终开启，关闭思考的参数会被忽略。"
+    },
+    {
+      "id": "gpt-image-2.5-flare",
+      "name": "GT Image 2.5 Flare 快速版",
+      "displayName": "GT Image 2.5 Flare",
+      "provider": "OPE",
+      "providerName": "OpenAI / GT",
+      "category": "image",
+      "capability": "IMAGE",
+      "interfaceType": "tokengo-image-async",
+      "alternates": [
+        "tokengo-image-sync",
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "background",
+        "count",
+        "images",
+        "mode",
+        "moderation",
+        "output_compression",
+        "output_format",
+        "quality",
+        "resolution"
+      ],
+      "tags": [
+        "image",
+        "edit",
+        "openai"
+      ],
+      "featured": true,
+      "description": "GT 系列 2.5 代图像模型快速版，生成速度快、成本低，支持文生图与图生图、最高 4K 输出。"
+    },
+    {
+      "id": "minimax-m3",
+      "name": "MiniMax-M3",
+      "displayName": "MiniMax-M3",
+      "provider": "MMX",
+      "providerName": "MiniMax",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments"
+      ],
+      "tags": [
+        "chat",
+        "reasoning",
+        "coding",
+        "vision"
+      ],
+      "featured": false,
+      "description": "MMX-M3 旗舰，首个同时具备前沿编码能力、1M 上下文与原生多模态的开放权重模型，可在单次会话中容纳完整代码库并执行工具调用。"
+    },
+    {
+      "id": "veo-4-omni",
+      "name": "VO-4 Omni",
+      "displayName": "VO-4 Omni",
+      "provider": "GOO",
+      "providerName": "Google / GM",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "duration",
+        "images",
+        "mode",
+        "resolution",
+        "videos"
+      ],
+      "tags": [
+        "video",
+        "veo",
+        "omni",
+        "gemini"
+      ],
+      "featured": false,
+      "description": "GM Omni Flash（市场常称 VO-4 / 4-Omni）统一多模态视频模型：文生 / 图生 / 多图参考融合 / 视频延长，生成带同步音频的视频。"
+    },
+    {
+      "id": "gpt-image-2",
+      "name": "GT Image 2",
+      "displayName": "GT Image 2",
+      "provider": "OPE",
+      "providerName": "OpenAI / GT",
+      "category": "image",
+      "capability": "IMAGE",
+      "interfaceType": "tokengo-image-async",
+      "alternates": [
+        "tokengo-image-sync",
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "images",
+        "mode",
+        "output_format",
+        "quality",
+        "resolution"
+      ],
+      "tags": [
+        "image",
+        "edit",
+        "openai"
+      ],
+      "featured": false,
+      "description": "GT 系列最新一代图像生成模型，语义理解与细节表现更强，支持文生图与图生图。"
+    },
+    {
+      "id": "hy4",
+      "name": "混元 Hy4",
+      "displayName": "Hunyuan Hy4",
+      "provider": "TEN",
+      "providerName": "腾讯",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments"
+      ],
+      "tags": [
+        "chat",
+        "hunyuan",
+        "tencent",
+        "reasoning",
+        "vision",
+        "long-context"
+      ],
+      "featured": false,
+      "description": "腾讯混元 Hy4 正式版，面向 Agent、编程与长程生产力任务，支持工具调用，首次支持图片理解，始终深度思考，100 万 token 上下文。"
+    },
+    {
+      "id": "omni-flash-1-2",
+      "name": "Omni Flash 1.2",
+      "displayName": "Omni Flash 1.2",
+      "provider": "GOO",
+      "providerName": "Google / GM",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "duration",
+        "images",
+        "mode",
+        "resolution",
+        "videos"
+      ],
+      "tags": [
+        "video",
+        "omni",
+        "gemini"
+      ],
+      "featured": false,
+      "description": "GM Omni Flash 1.2：文生 / 首帧图生 / 首尾帧过渡 / 多图参考融合（最多 10 张）/ 视频编辑 / 视频延长，3–15 秒任选，360P / 720P / 1080P / 4K，横竖屏可选，成片自带同步音频。相比 1.1：时长可选、分辨率更多、参考图更多，并新增视频编辑与延长。"
+    },
+    {
+      "id": "gemini-4-argon",
+      "name": "GM-4 Argon",
+      "displayName": "GM-4 Argon",
+      "provider": "GOO",
+      "providerName": "Google / GM",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "thinking_budget"
+      ],
+      "tags": [
+        "chat",
+        "gemini",
+        "google",
+        "reasoning",
+        "long-context"
+      ],
+      "featured": false,
+      "description": "GM-4 Argon 旗舰推理模型，擅长复杂软件工程、深度数理推理与长链路智能体任务，支持图片与视频理解、1M 上下文。"
+    },
+    {
+      "id": "gpt-image-2-official",
+      "name": "GT Image 2 官方版",
+      "displayName": "GT Image 2 Official",
+      "provider": "OPE",
+      "providerName": "OpenAI / GT",
+      "category": "image",
+      "capability": "IMAGE",
+      "interfaceType": "tokengo-image-async",
+      "alternates": [
+        "tokengo-image-sync",
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "count",
+        "images",
+        "mode",
+        "output_format",
+        "quality",
+        "resolution",
+        "size"
+      ],
+      "tags": [
+        "image"
+      ],
+      "featured": false,
+      "description": "GT Image 2 旗舰图像模型，支持高质量图像生成与精准局部编辑。"
+    },
+    {
+      "id": "omni-flash-1-1",
+      "name": "Omni Flash 1.1",
+      "displayName": "Omni Flash 1.1",
+      "provider": "GOO",
+      "providerName": "Google / GM",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "duration",
+        "images",
+        "mode",
+        "resolution"
+      ],
+      "tags": [
+        "video",
+        "omni",
+        "gemini"
+      ],
+      "featured": false,
+      "description": "GM Omni Flash 1.1：文生 / 首帧图生 / 首尾帧过渡 / 多图参考融合（最多 7 张），固定 10 秒，720P / 1080P 可选，横竖屏可选，成片自带同步音频。"
+    },
+    {
+      "id": "gemini-3.8-flash",
+      "name": "GM-3.8 Flash",
+      "displayName": "GM-3.8 Flash",
+      "provider": "GOO",
+      "providerName": "Google / GM",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking",
+        "thinking_budget",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "gemini",
+        "google",
+        "flash"
+      ],
+      "featured": false,
+      "description": "GM-3.8 Flash 多模态模型，最新一代 Flash，速度更快、推理更强，适合高频对话、多模态理解与助手流程。"
+    },
+    {
+      "id": "gpt-image-2-c",
+      "name": "GT Image 2 C",
+      "displayName": "GT Image 2 C",
+      "provider": "OPE",
+      "providerName": "OpenAI / GT",
+      "category": "image",
+      "capability": "IMAGE",
+      "interfaceType": "tokengo-image-async",
+      "alternates": [
+        "tokengo-image-sync",
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "count",
+        "images",
+        "mode",
+        "output_format",
+        "quality",
+        "size"
+      ],
+      "tags": [
+        "image",
+        "openai"
+      ],
+      "featured": false,
+      "description": "GT Image 2 紧凑版，专注 1K 分辨率图像生成，支持返回 URL 与 base64，出图快、成本低（不支持 2K/4K）。"
+    },
+    {
+      "id": "veo-3.1",
+      "name": "VO-3.1",
+      "displayName": "VO-3.1",
+      "provider": "GOO",
+      "providerName": "Google / GM",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "duration",
+        "images",
+        "mode",
+        "quality",
+        "resolution"
+      ],
+      "tags": [
+        "video",
+        "google",
+        "veo",
+        "i2v",
+        "first-last",
+        "extend"
+      ],
+      "featured": false,
+      "description": "GM 系列推出的高可控性视频模型，凭借独特的“首尾帧控制”技术（补全起始与结束画面）和精准运镜指令，能生成自带背景音乐的专业级视频。"
+    },
+    {
+      "id": "voice-clone",
+      "name": "海螺 音色克隆",
+      "displayName": "MiniMax Voice Clone",
+      "provider": "MMX",
+      "providerName": "MiniMax",
+      "category": "audio",
+      "capability": "AUDIO",
+      "interfaceType": "tokengo-media-generate",
+      "alternates": [],
+      "params": [
+        "preview_text",
+        "sample_url",
+        "voice_id"
+      ],
+      "tags": [
+        "audio",
+        "voice-clone",
+        "voice-creation"
+      ],
+      "featured": false,
+      "description": "MMX 海螺音色克隆，上传一段 10 秒以上的清晰人声样本即可复刻专属音色。克隆时一次性收取音色费，创建即激活、永久可用；生成的音色可直接用于海螺语音克隆 2.8 配音，跨项目复用。"
+    },
+    {
+      "id": "doubao-tts-2.0",
+      "name": "豆包 语音合成 2.0",
+      "displayName": "Doubao TTS 2.0",
+      "provider": "BYT",
+      "providerName": "字节跳动",
+      "category": "audio",
+      "capability": "AUDIO",
+      "interfaceType": "tokengo-media-generate",
+      "alternates": [],
+      "params": [
+        "emotion",
+        "emotion_scale",
+        "response_format",
+        "speed",
+        "voice"
+      ],
+      "tags": [
+        "audio",
+        "tts",
+        "doubao",
+        "speech"
+      ],
+      "featured": false,
+      "description": "豆包语音合成 2.0，提供数十种精品预置音色，覆盖通用、视频配音、角色扮演、客服、有声阅读等场景，支持多情感与情绪强度调节、多语种，单次最多 10 万字。"
+    },
+    {
+      "id": "gemini-3.7-flash",
+      "name": "GM-3.7 Flash",
+      "displayName": "GM-3.7 Flash",
+      "provider": "GOO",
+      "providerName": "Google / GM",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking",
+        "thinking_budget",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "gemini",
+        "google",
+        "flash"
+      ],
+      "featured": false,
+      "description": "GM-3.7 Flash 多模态模型，速度与质量兼顾的新一代 Flash，适合高频对话、多模态理解与助手流程。"
+    },
+    {
+      "id": "gpt-image-1.5-all",
+      "name": "GT Image 1.5",
+      "displayName": "GT Image 1.5",
+      "provider": "OPE",
+      "providerName": "OpenAI / GT",
+      "category": "image",
+      "capability": "IMAGE",
+      "interfaceType": "tokengo-image-async",
+      "alternates": [
+        "tokengo-image-sync",
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "count",
+        "images",
+        "mode",
+        "output_format",
+        "size"
+      ],
+      "tags": [
+        "image",
+        "openai"
+      ],
+      "featured": false,
+      "description": "GT 系列最新绘图引擎，拥有行业第一的语义理解力，无需复杂提示词即可听懂大白话逻辑，精准还原画面细节。"
+    },
+    {
+      "id": "veo-3-1-manju-special",
+      "name": "VO-3.1 · 漫剧特价",
+      "displayName": "VO-3.1 · 漫剧特价",
+      "provider": "GOO",
+      "providerName": "Google / GM",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "duration",
+        "images",
+        "mode",
+        "resolution"
+      ],
+      "tags": [
+        "video",
+        "veo",
+        "漫剧",
+        "特价",
+        "按次"
+      ],
+      "featured": false,
+      "description": "一口价 8 秒，时长不额外加价。支持纯文生、首帧延伸、首尾帧过渡与参考素材。720P 出片。特价版数量有限：高峰时段常被抢空，可能排很久的队，或等待后提示失败，失败积分自动退回。赶工期、批量出片请选官方直连。"
+    },
+    {
+      "id": "flux-3-video",
+      "name": "FX-3 Video",
+      "displayName": "FX-3 Video",
+      "provider": "BFL",
+      "providerName": "Black Forest Labs",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "duration",
+        "generate_audio",
+        "images",
+        "mode",
+        "quality",
+        "resolution",
+        "videos"
+      ],
+      "tags": [
+        "video",
+        "flux",
+        "bfl"
+      ],
+      "featured": false,
+      "description": "FX-3 Video —— 新一代视频生成：文生视频、首帧 / 首尾帧图生视频、最多 10 张图按顺序排成关键帧（首张开头、末张结尾、中间均匀分布）、视频续写；5–20 秒任选，720P / 1080P，7 种画面比例，成片自带同步音频。另有约 1/3 价的样片档（仅 720P）先看效果，满意后可由样片直接生成 720P / 1080P 正式版。"
+    },
+    {
+      "id": "gemini-3.6-flash",
+      "name": "GM-3.6 Flash",
+      "displayName": "GM-3.6 Flash",
+      "provider": "GOO",
+      "providerName": "Google / GM",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking",
+        "thinking_budget",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "gemini",
+        "google",
+        "flash"
+      ],
+      "featured": false,
+      "description": "GM-3.6 Flash 多模态模型，兼顾速度与质量，适合高频对话、多模态理解与助手流程。"
+    },
+    {
+      "id": "mj_imagine",
+      "name": "MJ",
+      "displayName": "MJ",
+      "provider": "MID",
+      "providerName": "Midjourney",
+      "category": "image",
+      "capability": "IMAGE",
+      "interfaceType": "tokengo-image-async",
+      "alternates": [
+        "tokengo-image-sync",
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "bot_type",
+        "chaos",
+        "count",
+        "cref",
+        "cw",
+        "draft",
+        "extra",
+        "hd",
+        "images",
+        "iw",
+        "mode",
+        "negative_prompt",
+        "output_format",
+        "quality",
+        "seed",
+        "sref",
+        "stop",
+        "style",
+        "stylize",
+        "sw",
+        "tile",
+        "version",
+        "weird"
+      ],
+      "tags": [
+        "image",
+        "midjourney",
+        "niji",
+        "async"
+      ],
+      "featured": false,
+      "description": "MJ 是全球最火的 AI 图像生成模型，以极高的艺术性和美感著称。擅长生成电影级概念艺术、插画、海报、氛围图，支持通过垫图控制风格，或多图融合（Blend）混合多张图的主体与风格。"
+    },
+    {
+      "id": "gemini-3.5-flash",
+      "name": "GM-3.5 Flash",
+      "displayName": "GM-3.5 Flash",
+      "provider": "GOO",
+      "providerName": "Google / GM",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking",
+        "thinking_budget",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "gemini",
+        "google",
+        "flash"
+      ],
+      "featured": false,
+      "description": "GM-3.5 Flash 多模态模型，兼顾速度与质量，适合高频对话、多模态理解与助手流程。"
+    },
+    {
+      "id": "gemini-nano-banana-2.1-image",
+      "name": "GM NB 2.1 Image",
+      "displayName": "GM NB 2.1 Image",
+      "provider": "GOO",
+      "providerName": "Google / GM",
+      "category": "image",
+      "capability": "IMAGE",
+      "interfaceType": "tokengo-image-async",
+      "alternates": [
+        "tokengo-image-sync",
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "images",
+        "mode",
+        "size"
+      ],
+      "tags": [
+        "image",
+        "google",
+        "gemini",
+        "multimodal"
+      ],
+      "featured": true,
+      "description": "GM 系列 NB 2 的更新版本（NB 2.1），保持 Flash 级速度与成本，画质、提示词遵循、多轮主体一致性与文字渲染明显提升，支持 1:4 / 4:1 / 8:1 超宽幅与 1K/2K/4K 输出。"
+    },
+    {
+      "id": "seedance-2-0-9tu-special",
+      "name": "Seedance 2.0 · 九图特价",
+      "displayName": "Seedance 2.0 · 九图特价",
+      "provider": "BYT",
+      "providerName": "字节跳动",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "duration",
+        "images",
+        "mode",
+        "quality",
+        "resolution"
+      ],
+      "tags": [
+        "video",
+        "seedance",
+        "九图",
+        "特价",
+        "真人"
+      ],
+      "featured": false,
+      "description": "满血九图专线：支持真人照片，上传最多 9 张参考图生成高质量视频。15 秒 720P 含音轨，竖屏或横屏。特价版数量有限：高峰时段常被抢空，可能排很久的队，或等待后提示失败，失败积分自动退回。赶工期、批量出片请选官方直连。"
+    },
+    {
+      "id": "gemini-3.1-flash-image",
+      "name": "GM-3.1 Flash Image",
+      "displayName": "GM-3.1 Flash Image",
+      "provider": "GOO",
+      "providerName": "Google / GM",
+      "category": "image",
+      "capability": "IMAGE",
+      "interfaceType": "tokengo-image-async",
+      "alternates": [
+        "tokengo-image-sync",
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "images",
+        "mode",
+        "size",
+        "thinking_level"
+      ],
+      "tags": [
+        "image",
+        "google",
+        "gemini",
+        "multimodal"
+      ],
+      "featured": false,
+      "description": "GM 系列最新高效图像模型（又名 NB 2），是 NB Pro 的高速版本，针对速度和高用量场景优化。支持联网搜索生图、联网图片搜索接地、512px 快速预览，新增 1:4/4:1/1:8/8:1 超宽比例。"
+    },
+    {
+      "id": "gemini-3.5-flash-lite",
+      "name": "GM-3.5 Flash Lite",
+      "displayName": "GM-3.5 Flash Lite",
+      "provider": "GOO",
+      "providerName": "Google / GM",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking",
+        "thinking_budget",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "gemini",
+        "google",
+        "flash"
+      ],
+      "featured": false,
+      "description": "轻量高性价比 GM 模型，适合高频智能体子任务、文档解析与简单信息抽取，低延迟，支持文本、图片、视频、音频与 PDF 输入。"
+    },
+    {
+      "id": "seedance-2-0-ecom-special",
+      "name": "Seedance 2.0 · 电商特价",
+      "displayName": "Seedance 2.0 · 电商特价",
+      "provider": "BYT",
+      "providerName": "字节跳动",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "duration",
+        "images",
+        "mode",
+        "quality"
+      ],
+      "tags": [
+        "video",
+        "seedance",
+        "电商",
+        "特价",
+        "ecom"
+      ],
+      "featured": false,
+      "description": "满血九图主推：效果最好的满血 9 图档支持真人照片，商品图或真人模特照（最多 9 张）生成展示视频，也可纯文生。5/10/15 秒可选，720P 含音轨。特价版数量有限：高峰时段常被抢空，可能排很久的队，或等待后提示失败，失败积分自动退回。赶工期、批量出片请选官方直连。"
+    },
+    {
+      "id": "whisper-1",
+      "name": "GT 语音转文字",
+      "displayName": "GT Whisper",
+      "provider": "OPE",
+      "providerName": "OpenAI / GT",
+      "category": "audio",
+      "capability": "AUDIO",
+      "interfaceType": "tokengo-media-generate",
+      "alternates": [],
+      "params": [
+        "audio_duration_sec",
+        "audios",
+        "language"
+      ],
+      "tags": [
+        "audio",
+        "asr",
+        "speech-to-text",
+        "openai"
+      ],
+      "featured": false,
+      "description": "GT 语音转文字模型，把一段音频转写成文字并给出每个词的起止时间，适合字幕生成、口播对齐与剪辑定位；支持中文、英文等多语种。"
+    },
+    {
+      "id": "gemini-3-pro-image",
+      "name": "GM-3 Pro Image",
+      "displayName": "GM-3 Pro Image",
+      "provider": "GOO",
+      "providerName": "Google / GM",
+      "category": "image",
+      "capability": "IMAGE",
+      "interfaceType": "tokengo-image-async",
+      "alternates": [
+        "tokengo-image-sync",
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "images",
+        "mode",
+        "size"
+      ],
+      "tags": [
+        "image",
+        "google",
+        "gemini",
+        "multimodal",
+        "4k"
+      ],
+      "featured": false,
+      "description": "GM 系列2025年最新超高清图像模型，拥有目前最强的文字渲染能力，擅长生成8K分辨率的微距摄影、皮肤质感与复杂排版设计。"
+    },
+    {
+      "id": "gemini-3.1-pro",
+      "name": "GM-3.1 Pro",
+      "displayName": "GM-3.1 Pro",
+      "provider": "GOO",
+      "providerName": "Google / GM",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking",
+        "thinking_budget",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "gemini",
+        "google",
+        "reasoning",
+        "long-context"
+      ],
+      "featured": false,
+      "description": "GM-3.1 顶级多模态模型，推理与多模态理解进一步增强，支持图片、视频、音频与长文档。"
+    },
+    {
+      "id": "minimax-hailuo-2-3",
+      "name": "MiniMax 海螺 2.3",
+      "displayName": "MiniMax Hailuo 2.3",
+      "provider": "MMX",
+      "providerName": "MiniMax",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "count",
+        "duration",
+        "images",
+        "mode",
+        "resolution"
+      ],
+      "tags": [
+        "video"
+      ],
+      "featured": false,
+      "description": "MMX 海螺 2.3 视频模型，支持文生视频与首帧图生视频，768p/1080p 清晰度，6/10 秒时长。"
+    },
+    {
+      "id": "gemini-3.1-flash-lite",
+      "name": "GM-3.1 Flash Lite",
+      "displayName": "GM-3.1 Flash Lite",
+      "provider": "GOO",
+      "providerName": "Google / GM",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking",
+        "thinking_budget",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "gemini",
+        "google",
+        "flash"
+      ],
+      "featured": false,
+      "description": "轻量 GM 模型，适合高频使用、低延迟请求和简单助手流程。"
+    },
+    {
+      "id": "gemini-3.1-flash-lite-image",
+      "name": "GM-3.1 Flash Lite Image",
+      "displayName": "GM-3.1 Flash Lite Image",
+      "provider": "GOO",
+      "providerName": "Google / GM",
+      "category": "image",
+      "capability": "IMAGE",
+      "interfaceType": "tokengo-image-async",
+      "alternates": [
+        "tokengo-image-sync",
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "images",
+        "mode",
+        "size"
+      ],
+      "tags": [
+        "image",
+        "google",
+        "gemini",
+        "multimodal"
+      ],
+      "featured": false,
+      "description": "GM 系列 NB Lite 图像效率专家，NB 系列的超低延迟经济版，针对速度和高用量场景优化，支持文生图与图片修改（仅 1K 分辨率）。"
+    },
+    {
+      "id": "viduq3",
+      "name": "Vidu Q3",
+      "displayName": "Vidu Q3",
+      "provider": "VID",
+      "providerName": "生数 Vidu",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "duration",
+        "images",
+        "mode",
+        "model_variant",
+        "resolution",
+        "tier"
+      ],
+      "tags": [
+        "video",
+        "vidu"
+      ],
+      "featured": false,
+      "description": "Vidu 推出的 Q3 系列视频生成模型，支持文生视频、首帧图生视频、首尾帧过渡视频三种模式。内置音视频同步直出能力，生成的视频自带台词和音效。提供快速(turbo)和高质量(pro)两种版本，最长支持16秒视频生成。"
+    },
+    {
+      "id": "gemini-3-pro",
+      "name": "GM-3 Pro",
+      "displayName": "GM-3 Pro",
+      "provider": "GOO",
+      "providerName": "Google / GM",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking",
+        "thinking_budget",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "gemini",
+        "google",
+        "reasoning",
+        "long-context"
+      ],
+      "featured": false,
+      "description": "GM 系列先进多模态模型，适合长文档、复杂推理和跨模态理解。"
+    },
+    {
+      "id": "kling-v3",
+      "name": "可灵 V3",
+      "displayName": "Kling V3",
+      "provider": "KUA",
+      "providerName": "快手可灵",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "duration",
+        "generate_audio",
+        "images",
+        "mode",
+        "resolution"
+      ],
+      "tags": [
+        "video"
+      ],
+      "featured": false,
+      "description": "快手可灵 V3 视频模型，支持文生视频、首帧图生视频与首尾帧控制（部分线路），标准 720P / 专业 1080P，可同步生成音轨。"
+    },
+    {
+      "id": "minimax-h3-image",
+      "name": "MiniMax H3 图像",
+      "displayName": "MiniMax H3 Image",
+      "provider": "MMX",
+      "providerName": "MiniMax",
+      "category": "image",
+      "capability": "IMAGE",
+      "interfaceType": "tokengo-image-async",
+      "alternates": [
+        "tokengo-image-sync",
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "images",
+        "mode",
+        "size"
+      ],
+      "tags": [
+        "image"
+      ],
+      "featured": false,
+      "description": "MMX H3 图像模型，擅长写实摄影、海报、商品图与带文字的画面，支持文生图、图片编辑与最多 16 张参考图融合，1K / 2K / 4K 三档输出，支持 3:1 / 1:3 超宽画幅。"
+    },
+    {
+      "id": "gemini-3-flash",
+      "name": "GM-3 Flash",
+      "displayName": "GM-3 Flash",
+      "provider": "GOO",
+      "providerName": "Google / GM",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking",
+        "thinking_budget",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "gemini",
+        "google",
+        "flash"
+      ],
+      "featured": false,
+      "description": "更快的 GM 变体，优化吞吐量、交互工作和低延迟多模态任务。"
+    },
+    {
+      "id": "kling-image-o3",
+      "name": "可灵图片 O3",
+      "displayName": "Kling Image O3",
+      "provider": "KUA",
+      "providerName": "快手可灵",
+      "category": "image",
+      "capability": "IMAGE",
+      "interfaceType": "tokengo-image-async",
+      "alternates": [
+        "tokengo-image-sync",
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "images",
+        "mode",
+        "size"
+      ],
+      "tags": [
+        "image",
+        "kling",
+        "kuaishou",
+        "chinese-text"
+      ],
+      "featured": false,
+      "description": "快手可灵图片 O3，中文文字排版与参考图还原俱佳，支持文生图与多图参考融合，可出 1K/2K/4K 三档。"
+    },
+    {
+      "id": "kling-v3-omni-cankao",
+      "name": "可灵 V3 Omni 参考生",
+      "displayName": "Kling V3 Omni",
+      "provider": "KUA",
+      "providerName": "快手可灵",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "duration",
+        "generate_audio",
+        "images",
+        "mode",
+        "videos"
+      ],
+      "tags": [
+        "video",
+        "kuaishou",
+        "kling",
+        "cankao",
+        "bb-relay"
+      ],
+      "featured": false,
+      "description": "可灵 V3 Omni 参考生模式，支持纯文生视频或上传1-7张参考图片，AI参考图片风格/内容智能分镜生成有声视频，标准/高品质双模式，5-15秒。"
+    },
+    {
+      "id": "grok-4.7",
+      "name": "GK-4.7",
+      "displayName": "GK-4.7",
+      "provider": "XAI",
+      "providerName": "xAI / GK",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "reasoning_effort",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "grok",
+        "xai",
+        "reasoning",
+        "agentic"
+      ],
+      "featured": false,
+      "description": "GK-4.7 推理模型，面向编码、智能体任务与知识工作，支持图片输入、函数调用与结构化输出，500K 上下文。"
+    },
+    {
+      "id": "kling-3.0-turbo",
+      "name": "可灵 3.0 Turbo",
+      "displayName": "Kling 3.0 Turbo",
+      "provider": "KUA",
+      "providerName": "快手可灵",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "duration",
+        "generate_audio",
+        "images",
+        "mode",
+        "resolution"
+      ],
+      "tags": [
+        "video",
+        "kuaishou",
+        "kling"
+      ],
+      "featured": false,
+      "description": "快手可灵 3.0 Turbo 轻量化极速视频模型，在保障人物动作稳定连贯的前提下大幅提升出片速度、降低成本，适合大批量短视频素材生产。支持文生视频与首帧图生视频，720P，3-15 秒；可选同步生成音轨（部分线路）。"
+    },
+    {
+      "id": "qwen-image-3.0",
+      "name": "通义千问 3.0 图像",
+      "displayName": "Qwen Image 3.0",
+      "provider": "ALI",
+      "providerName": "阿里 / 通义",
+      "category": "image",
+      "capability": "IMAGE",
+      "interfaceType": "tokengo-image-async",
+      "alternates": [
+        "tokengo-image-sync",
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "count",
+        "images",
+        "mode",
+        "quality",
+        "resolution",
+        "size"
+      ],
+      "tags": [
+        "image",
+        "qwen",
+        "阿里",
+        "旗舰"
+      ],
+      "featured": false,
+      "description": "阿里通义千问 3.0 图像生成，文字与人脸细节出色，支持图生图 / 编辑（≤3 张参考图融合），清晰度 1K / 2K，多种画面比例。Pro 档质量更高。"
+    },
+    {
+      "id": "grok-4.6",
+      "name": "GK-4.6",
+      "displayName": "GK-4.6",
+      "provider": "XAI",
+      "providerName": "xAI / GK",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "reasoning_effort",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "grok",
+        "xai",
+        "reasoning",
+        "agentic"
+      ],
+      "featured": false,
+      "description": "GK-4.6 旗舰，在 4.5 的 token 效率优势上继续迭代，工具调用与 Agentic 自动化表现顶尖。"
+    },
+    {
+      "id": "kling-v3-motion-control",
+      "name": "可灵 V3 运动控制",
+      "displayName": "Kling V3 Motion Control",
+      "provider": "KUA",
+      "providerName": "快手可灵",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "images",
+        "resolution",
+        "videos"
+      ],
+      "tags": [
+        "video",
+        "kling",
+        "motion-control"
+      ],
+      "featured": false,
+      "description": "可灵 V3 运动控制视频模型：上传一段运动参考视频，AI 将视频中的运动/动作迁移到根据提示词生成的主体上，可选上传主体参考图。适合让角色复刻指定舞蹈、动作。"
+    },
+    {
+      "id": "wan2.7-image",
+      "name": "Wan 2.7 图像",
+      "displayName": "Wan 2.7 Image",
+      "provider": "ALI",
+      "providerName": "阿里 / 通义",
+      "category": "image",
+      "capability": "IMAGE",
+      "interfaceType": "tokengo-image-async",
+      "alternates": [
+        "tokengo-image-sync",
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "count",
+        "images",
+        "mode",
+        "quality",
+        "resolution",
+        "seed",
+        "size"
+      ],
+      "tags": [
+        "image"
+      ],
+      "featured": false,
+      "description": "阿里 Wan 2.7 图像生成模型，适合通用图像创作和中文场景。"
+    },
+    {
+      "id": "grok-4.5",
+      "name": "GK-4.5",
+      "displayName": "GK-4.5",
+      "provider": "XAI",
+      "providerName": "xAI / GK",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "reasoning_effort",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "grok",
+        "xai",
+        "reasoning",
+        "agentic"
+      ],
+      "featured": false,
+      "description": "GK-4.5 旗舰，Opus 级能力但 token 效率大幅领先（同任务 token 消耗约为竞品 1/4），工具调用与 Agentic 自动化表现顶尖，性价比突出。"
+    },
+    {
+      "id": "muse-image",
+      "name": "MU Image",
+      "displayName": "MU Image",
+      "provider": "MET",
+      "providerName": "MU / Meta",
+      "category": "image",
+      "capability": "IMAGE",
+      "interfaceType": "tokengo-image-async",
+      "alternates": [
+        "tokengo-image-sync",
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "count",
+        "images",
+        "mode",
+        "output_format",
+        "resolution",
+        "size"
+      ],
+      "tags": [
+        "image",
+        "MU"
+      ],
+      "featured": false,
+      "description": "MU 系列图像模型，支持文生图、单图编辑与最多 9 张参考图融合，7 种画面比例，原生 2K 分辨率。"
+    },
+    {
+      "id": "pixverse-c1",
+      "name": "PixVerse C1 · 过人脸",
+      "displayName": "PixVerse C1 · 过人脸",
+      "provider": "PIX",
+      "providerName": "PixVerse",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "duration",
+        "images",
+        "mode",
+        "resolution"
+      ],
+      "tags": [
+        "video",
+        "pixverse",
+        "i2v",
+        "真人"
+      ],
+      "featured": false,
+      "description": "PixVerse C1：支持真人照片首帧生视频或纯文字生成，5 或 8 秒，720P 或 1080P。竖屏或横屏。"
+    },
+    {
+      "id": "grok-4-20-non-reasoning",
+      "name": "GK-4.20 非推理版",
+      "displayName": "GK-4.20 Non-Reasoning",
+      "provider": "XAI",
+      "providerName": "xAI / GK",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "grok",
+        "xai"
+      ],
+      "featured": false,
+      "description": "GK-4.20 非推理版，跳过深度思考直接作答，响应更快、成本更低，适合日常对话与即时问答。"
+    },
+    {
+      "id": "grok-imagine-image-2.0",
+      "name": "GK Imagine 2.0 图像",
+      "displayName": "GK Imagine 2.0 图像",
+      "provider": "XAI",
+      "providerName": "xAI / GK",
+      "category": "image",
+      "capability": "IMAGE",
+      "interfaceType": "tokengo-image-async",
+      "alternates": [
+        "tokengo-image-sync",
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "count",
+        "images",
+        "mode",
+        "size"
+      ],
+      "tags": [
+        "image",
+        "xai",
+        "grok"
+      ],
+      "featured": false,
+      "description": "GK Imagine 2.0 生图：新一代画质与语义理解，支持文字生图、单图编辑与多图融合（最多 5 张参考图）。支持 1:1 / 16:9 / 9:16 / 3:2 / 2:3 / 4:3 / 3:4 多种画幅，出图快，按张计费。"
+    },
+    {
+      "id": "pixverse-v6",
+      "name": "PixVerse V6",
+      "displayName": "PixVerse V6",
+      "provider": "PIX",
+      "providerName": "PixVerse",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "duration",
+        "images",
+        "mode",
+        "resolution"
+      ],
+      "tags": [
+        "video",
+        "pixverse"
+      ],
+      "featured": false,
+      "description": "PixVerse V6 视频生成模型，支持文生视频与首帧图生视频，720P / 1080P 两档，时长 5-8 秒，画面稳定、运动自然，适合短视频与创意素材生产。"
+    },
+    {
+      "id": "grok-imagine-image",
+      "name": "GK Imagine 1.0 图像",
+      "displayName": "GK Imagine 1.0 Image",
+      "provider": "XAI",
+      "providerName": "xAI / GK",
+      "category": "image",
+      "capability": "IMAGE",
+      "interfaceType": "tokengo-image-async",
+      "alternates": [
+        "tokengo-image-sync",
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "count",
+        "images",
+        "mode",
+        "size"
+      ],
+      "tags": [
+        "image"
+      ],
+      "featured": false,
+      "description": "GK Imagine 1.0 图像模型，快速生成与编辑高质量创意图像。"
+    },
+    {
+      "id": "happyhorse-1-1",
+      "name": "HappyHorse 1.1",
+      "displayName": "HappyHorse 1.1",
+      "provider": "ALI",
+      "providerName": "阿里 / 通义",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "duration",
+        "images",
+        "mode",
+        "resolution"
+      ],
+      "tags": [
+        "video",
+        "happyhorse"
+      ],
+      "featured": false,
+      "description": "HappyHorse 1.1 视频模型，支持文生视频、首帧图生、多图参考生成，自动根据所选模式路由，进一步提升文本语义理解、镜头调度与动态生成，人物动作、场景氛围、视觉美感与物理运动更流畅自然、一致性更高。720P/1080P，5~15 秒（部分线路固定出约 5 秒 1080P），原生音频（首帧图生分辨率/画幅跟随参考图）。"
+    },
+    {
+      "id": "muse-spark-1.3",
+      "name": "MU Spark 1.3",
+      "displayName": "MU Spark 1.3",
+      "provider": "MET",
+      "providerName": "MU / Meta",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "reasoning_effort"
+      ],
+      "tags": [
+        "chat",
+        "MU",
+        "reasoning",
+        "coding",
+        "vision",
+        "long-context"
+      ],
+      "featured": false,
+      "description": "MU 系列推理模型 Spark 1.3，面向智能体与编程任务，支持工具调用与结构化输出，原生理解图片、视频画面和 PDF，104.8 万 token 上下文。"
+    },
+    {
+      "id": "aliyun-video-superres",
+      "name": "阿里云视频超分",
+      "displayName": "Aliyun Video Super-Resolution",
+      "provider": "ALI",
+      "providerName": "阿里 / 通义",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "bitrate",
+        "url"
+      ],
+      "tags": [
+        "video",
+        "upscale",
+        "super-resolution"
+      ],
+      "featured": false,
+      "description": "对已有视频做超分辨率放大 (固定 2 倍, 最高 4K), 提升清晰度, 区别于生成式模型。"
+    },
+    {
+      "id": "flux-3",
+      "name": "FX-3",
+      "displayName": "FX-3",
+      "provider": "BFL",
+      "providerName": "Black Forest Labs",
+      "category": "image",
+      "capability": "IMAGE",
+      "interfaceType": "tokengo-image-async",
+      "alternates": [
+        "tokengo-image-sync",
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "count",
+        "images",
+        "mode",
+        "resolution",
+        "size"
+      ],
+      "tags": [
+        "image",
+        "flux",
+        "bfl"
+      ],
+      "featured": false,
+      "description": "FX-3 —— 新一代高质量图像生成，支持文生图、单图编辑与最多 10 张参考图融合，多种画面比例，1K / 2K / 4K 三档分辨率。"
+    },
+    {
+      "id": "qwen3.7-flash",
+      "name": "通义千问 3.7 Flash",
+      "displayName": "Qwen3.7-Flash",
+      "provider": "ALI",
+      "providerName": "阿里 / 通义",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "qwen",
+        "alibaba",
+        "flash",
+        "vision"
+      ],
+      "featured": false,
+      "description": "通义千问 Qwen3.7-Flash，轻量高速档，支持视觉输入与深度思考开关，原生 1M 上下文，适合高并发、低成本的常规对话与批量任务。"
+    },
+    {
+      "id": "flux-2",
+      "name": "FX-2.0 Pro",
+      "displayName": "FX-2.0 Pro",
+      "provider": "BFL",
+      "providerName": "Black Forest Labs",
+      "category": "image",
+      "capability": "IMAGE",
+      "interfaceType": "tokengo-image-async",
+      "alternates": [
+        "tokengo-image-sync",
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "count",
+        "images",
+        "mode",
+        "size"
+      ],
+      "tags": [
+        "image",
+        "flux",
+        "bfl"
+      ],
+      "featured": false,
+      "description": "FX-2.0 Pro —— 高质量图像生成，细节与光影表现出色，支持文生图与图生图（≤7 张参考图），多种画面比例。"
+    },
+    {
+      "id": "qwen3.7-max",
+      "name": "通义千问 3.7 Max",
+      "displayName": "Qwen3.7-Max",
+      "provider": "ALI",
+      "providerName": "阿里 / 通义",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "enable_thinking"
+      ],
+      "tags": [
+        "chat",
+        "qwen",
+        "alibaba",
+        "reasoning"
+      ],
+      "featured": false,
+      "description": "通义千问 Qwen3.7-Max，Qwen3.7 系列规模最大的旗舰模型，编程、办公与长周期自主执行能力强，支持工具调用与深度思考开关，1M 上下文 (当前开放纯文本能力)。"
+    },
+    {
+      "id": "video-desubtitle",
+      "name": "视频去字幕",
+      "displayName": "视频去字幕",
+      "provider": "BAI",
+      "providerName": "百度",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "quality",
+        "region_height",
+        "region_width",
+        "region_x",
+        "region_y",
+        "url"
+      ],
+      "tags": [
+        "video",
+        "subtitle-removal"
+      ],
+      "featured": false,
+      "description": "擦除已有视频指定区域里的字幕, 画面其余部分、时长和声音保持不变; 区别于生成式模型。"
+    },
+    {
+      "id": "flux-kontext",
+      "name": "FX Kontext 编辑",
+      "displayName": "FX Kontext",
+      "provider": "BFL",
+      "providerName": "Black Forest Labs",
+      "category": "image",
+      "capability": "IMAGE",
+      "interfaceType": "tokengo-image-async",
+      "alternates": [
+        "tokengo-image-sync",
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "count",
+        "images",
+        "mode",
+        "quality",
+        "size"
+      ],
+      "tags": [
+        "image",
+        "flux",
+        "编辑",
+        "bfl"
+      ],
+      "featured": false,
+      "description": "FX Kontext —— 图像编辑特化模型：上传参考图 + 文字指令进行编辑改写，不传图则为文生图。Max 档质量更高。"
+    },
+    {
+      "id": "qwen3.7-plus",
+      "name": "通义千问 3.7 Plus",
+      "displayName": "Qwen3.7-Plus",
+      "provider": "ALI",
+      "providerName": "阿里 / 通义",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "qwen",
+        "alibaba",
+        "reasoning",
+        "vision"
+      ],
+      "featured": false,
+      "description": "通义千问 Qwen3.7-Plus，Qwen3.6-Plus 的后继版本，推理与视觉理解增强，支持工具调用与结构化输出，原生 1M 上下文、最大 131K 输出。"
+    },
+    {
+      "id": "seedance-video-edit",
+      "name": "自研·视频编辑",
+      "displayName": "自研·视频编辑",
+      "provider": "BYT",
+      "providerName": "字节跳动",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "images",
+        "mode",
+        "videos"
+      ],
+      "tags": [
+        "video",
+        "自研",
+        "视频编辑",
+        "换人",
+        "动作迁移",
+        "edit"
+      ],
+      "featured": false,
+      "description": "自研·视频编辑（换人 / 动作迁移）：上传 1 段视频（5–25 秒）和 1 张人物参考图，把视频里的人物换成参考图里的人。动作、镜头、背景和原声都跟随原视频，成片时长与原视频一致，按原视频秒数计费。"
+    },
+    {
+      "id": "gemini-3.8-flash-tts",
+      "name": "GM-3.8 Flash TTS",
+      "displayName": "GM-3.8 Flash TTS",
+      "provider": "GOO",
+      "providerName": "Google / GM",
+      "category": "audio",
+      "capability": "AUDIO",
+      "interfaceType": "tokengo-media-generate",
+      "alternates": [],
+      "params": [
+        "instructions",
+        "quality",
+        "response_format",
+        "voice"
+      ],
+      "tags": [
+        "audio",
+        "tts",
+        "google",
+        "gemini"
+      ],
+      "featured": false,
+      "description": "GM-3.8 Flash 原生文字转语音模型，30 种预置音色、多语言，支持用自然语言控制语气与情绪；轻量档更便宜。适合有声小说、长文本朗读与配音。"
+    },
+    {
+      "id": "qwen-image-2.0",
+      "name": "通义 Qwen Image 2.0",
+      "displayName": "Qwen Image 2.0",
+      "provider": "ALI",
+      "providerName": "阿里 / 通义",
+      "category": "image",
+      "capability": "IMAGE",
+      "interfaceType": "tokengo-image-async",
+      "alternates": [
+        "tokengo-image-sync",
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "count",
+        "images",
+        "mode",
+        "resolution",
+        "size"
+      ],
+      "tags": [
+        "image"
+      ],
+      "featured": false,
+      "description": "通义 Qwen Image 2.0 图像生成模型，适合中文文字、海报和通用创意图。"
+    },
+    {
+      "id": "qwen3.6-plus",
+      "name": "通义千问 3.6 Plus",
+      "displayName": "Qwen3.6-Plus",
+      "provider": "ALI",
+      "providerName": "阿里 / 通义",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "enable_thinking"
+      ],
+      "tags": [
+        "chat",
+        "qwen",
+        "alibaba",
+        "reasoning",
+        "vision"
+      ],
+      "featured": false,
+      "description": "通义千问 Qwen3.6-Plus，原生视觉语言 Plus 模型，编程与智能体能力强，支持读图、工具调用与深度思考开关，1M 上下文。"
+    },
+    {
+      "id": "veo-4-omni-v2v",
+      "name": "Omni 视频转视频",
+      "displayName": "Omni 视频转视频",
+      "provider": "GOO",
+      "providerName": "Google / GM",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "images",
+        "mode",
+        "videos"
+      ],
+      "tags": [
+        "video",
+        "v2v",
+        "omni",
+        "gemini"
+      ],
+      "featured": false,
+      "description": "视频转视频（V2V，VO Omni）：上传源视频（最多 2 段）+ 参考图（最多 2 张）混合输入，用提示词描述期望的融合方式生成新视频。输出无水印。"
+    },
+    {
+      "id": "aliyun-image-superres",
+      "name": "阿里云图像超分",
+      "displayName": "Aliyun Image Super-Resolution",
+      "provider": "ALI",
+      "providerName": "阿里 / 通义",
+      "category": "image",
+      "capability": "IMAGE",
+      "interfaceType": "tokengo-image-async",
+      "alternates": [
+        "tokengo-image-sync",
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "mode",
+        "output_format",
+        "output_quality",
+        "upscale_factor",
+        "url"
+      ],
+      "tags": [
+        "image",
+        "upscale",
+        "super-resolution"
+      ],
+      "featured": false,
+      "description": "对已有图片做超分辨率放大 (最高 4 倍), 提升清晰度, 区别于生成式模型。"
+    },
+    {
+      "id": "kling-avatar",
+      "name": "可灵 · 数字人",
+      "displayName": "Kling Digital Human",
+      "provider": "KUA",
+      "providerName": "快手可灵",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "audios",
+        "count",
+        "images",
+        "mode",
+        "quality"
+      ],
+      "tags": [
+        "video",
+        "kling",
+        "avatar"
+      ],
+      "featured": false,
+      "description": "可灵数字人：上传一张人物形象图和一段音频，生成人物开口说话的视频，口型跟随音频，视频时长等于音频时长。适合口播、配音讲解、虚拟主播。"
+    },
+    {
+      "id": "qwen3.5-omni-flash",
+      "name": "通义千问 3.5 全模态 Flash",
+      "displayName": "Qwen3.5-Omni-Flash",
+      "provider": "ALI",
+      "providerName": "阿里 / 通义",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "attachments",
+        "reply_voice",
+        "voice_reply",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "qwen",
+        "alibaba",
+        "omni",
+        "audio",
+        "vision"
+      ],
+      "featured": false,
+      "description": "千问全模态大模型 Flash 版，支持文本、图片、音频、音视频理解与交互，可同时输出文字与自然语音。支持超过 10 小时音频理解、60+ 种语言音频输入与 30+ 种语言语音输出，适合语音助手、多媒体分析与内容创作。"
+    },
+    {
+      "id": "face-repaint",
+      "name": "人脸转绘",
+      "displayName": "人脸转绘",
+      "provider": "TIA",
+      "providerName": "其它",
+      "category": "image",
+      "capability": "IMAGE",
+      "interfaceType": "tokengo-image-async",
+      "alternates": [
+        "tokengo-image-sync",
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "images",
+        "prompt",
+        "style"
+      ],
+      "tags": [
+        "image",
+        "i2i",
+        "face",
+        "repaint"
+      ],
+      "featured": false,
+      "description": "人脸转绘：将照片中的真人面部转为手绘风格，人物、姿态与服装保持不变。转绘后可用于不支持真人的视频生成，输出 2K。"
+    },
+    {
+      "id": "glm-5.2",
+      "name": "GLM-5.2",
+      "displayName": "GLM-5.2",
+      "provider": "ZHI",
+      "providerName": "智谱",
+      "category": "chat",
+      "capability": "TEXT",
+      "interfaceType": "tokengo-chat",
+      "alternates": [
+        "tokengo-responses",
+        "tokengo-messages"
+      ],
+      "params": [
+        "enable_thinking",
+        "reasoning_effort",
+        "web_search"
+      ],
+      "tags": [
+        "chat",
+        "glm",
+        "zhipu",
+        "reasoning",
+        "coding"
+      ],
+      "featured": false,
+      "description": "智谱 GLM-5.2 旗舰，当前最强开源级模型之一，长程编码与 Agentic 任务接近顶级闭源模型，中文与工具调用尤为出色，原生 1M 上下文。"
+    },
+    {
+      "id": "kling-lip-sync",
+      "name": "可灵 · 对口型",
+      "displayName": "Kling Lip Sync",
+      "provider": "KUA",
+      "providerName": "快手可灵",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "audios",
+        "count",
+        "mode",
+        "original_audio_volume",
+        "sound_volume",
+        "videos"
+      ],
+      "tags": [
+        "video",
+        "kling",
+        "lip-sync"
+      ],
+      "featured": false,
+      "description": "可灵对口型：上传一段单人说话视频和一段新音频，把视频里人物的嘴型换成跟随新音频，其余画面保持不变，视频时长不变。适合换台词、多语言配音。"
+    },
+    {
+      "id": "kling-image-4.0",
+      "name": "可灵图片 4.0",
+      "displayName": "Kling Image 4.0",
+      "provider": "KUA",
+      "providerName": "快手可灵",
+      "category": "image",
+      "capability": "IMAGE",
+      "interfaceType": "tokengo-image-async",
+      "alternates": [
+        "tokengo-image-sync",
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "count",
+        "images",
+        "mode",
+        "size"
+      ],
+      "tags": [
+        "image",
+        "kling"
+      ],
+      "featured": false,
+      "description": "快手可灵图片 4.0（官方直连），画面质感与中文文字表现出色，支持文生图、图片编辑与最多 10 张参考图融合，可出 2K / 4K / 8K 三档。"
+    },
+    {
+      "id": "minimax-h3-lipsync",
+      "name": "MiniMax H3 · 对口型 / 数字人口播",
+      "displayName": "MiniMax H3 Lip Sync",
+      "provider": "MMX",
+      "providerName": "MiniMax",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "audios",
+        "count",
+        "images",
+        "mode"
+      ],
+      "tags": [
+        "video",
+        "avatar",
+        "lipsync"
+      ],
+      "featured": false,
+      "description": "MMX H3 对口型：上传一张人物形象图和一段音频（最长 15 秒），自动生成人物开口说话的视频，口型跟随音频，镜头会自然推近。适合口播、歌曲 MV、数字人讲解。"
+    }
+  ]
+}

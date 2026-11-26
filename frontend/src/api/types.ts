@@ -1,0 +1,479 @@
+export interface ApiEnvelope<T> {
+  code: number
+  message: string
+  data: T
+}
+
+export interface PageResult<T> {
+  records: T[]
+  total: number
+  page: number
+  size: number
+  pages: number
+}
+
+export interface UserView {
+  id: number
+  username: string
+  nickname: string
+  avatarUrl?: string | null
+  roles: string[]
+}
+
+export interface SessionView {
+  accessToken: string
+  expiresIn: number
+  user: UserView
+}
+
+export interface ProjectView {
+  id: number
+  name: string
+  description?: string | null
+  coverUrl?: string | null
+  folder: string
+  status: string
+  canvasCount: number
+  /** 当前登录用户在该项目里的角色：OWNER/EDITOR/VIEWER */
+  role?: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CanvasView {
+  id: number
+  projectId: number
+  name: string
+  viewport?: string | null
+  sort: number
+  /** 乐观锁版本号，保存时回传 baseVersion，被他人改过会 409 */
+  version: number
+}
+
+export type NodeType =
+  | 'TEXT'
+  | 'IMAGE'
+  | 'VIDEO'
+  | 'AUDIO'
+  | 'SCRIPT'
+  | 'SKILL'
+  | 'CONFIG'
+  | 'FRAME'
+  | 'FOLDER'
+
+export interface CanvasNodeDto {
+  key: string
+  type: NodeType
+  title?: string | null
+  x: number
+  y: number
+  width?: number | null
+  height?: number | null
+  zIndex: number
+  status: string
+  data: Record<string, any> | null
+}
+
+export interface CanvasEdgeDto {
+  key: string
+  source: string
+  target: string
+  sourceHandle?: string | null
+  targetHandle?: string | null
+  label?: string | null
+  data: Record<string, any> | null
+}
+
+export interface CanvasDetail {
+  canvas: CanvasView
+  nodes: CanvasNodeDto[]
+  edges: CanvasEdgeDto[]
+  /** 当前用户在该画布所属项目里的角色 */
+  role?: string
+}
+
+export interface ProjectMemberView {
+  userId: number
+  username: string
+  nickname?: string | null
+  avatarUrl?: string | null
+  role: string
+  joinedAt?: string | null
+}
+
+/** 画布协同票据：握手时塞进 ws query，服务端按票据里绑定的画布校验权限。 */
+export interface CollabTicket {
+  ticket: string
+  ttlSeconds: number
+  role: string
+  self: {
+    userId: number
+    username: string
+    nickname: string
+    color: string
+  }
+}
+
+/** 画布助手的动作：action 决定前端怎么执行，其余字段随动作变化。 */
+export interface AgentActionDto {
+  action: string
+  [key: string]: unknown
+}
+
+export interface AgentChatResult {
+  reply: string
+  actions: AgentActionDto[]
+  model: string
+  mode: string
+}
+
+export interface AssetView {
+  id: number
+  type: string
+  name: string
+  url: string
+  thumbUrl?: string | null
+  mime?: string | null
+  sizeBytes: number
+  width?: number | null
+  height?: number | null
+  durationSeconds?: number | null
+  source: string
+  createdAt: string
+}
+
+export interface ModelView {
+  id: number
+  channelId: number
+  /** 所属渠道名，模型下拉按「渠道 · 模型」展示，避免同名模型分不清来源 */
+  channelName?: string | null
+  modelKey: string
+  displayName: string
+  capability: string
+  enabled: boolean
+  isDefault: boolean
+}
+
+export interface ModelCatalogItem {
+  id: string
+  capability: string
+}
+
+export interface ModelCatalogResult {
+  models: ModelCatalogItem[]
+}
+
+/** 官方目录里模型的单个可选项。 */
+export interface ModelOptionItem {
+  value: string
+  label: string
+  isDefault: boolean
+  description: string
+}
+
+/** 按所选模型从官方目录返回的画幅 / 清晰度 / 时长可选项。 */
+export interface ModelOptions {
+  modelKey: string
+  source: 'provider' | 'unavailable'
+  ratios: ModelOptionItem[]
+  qualities: ModelOptionItem[]
+  durations: ModelOptionItem[]
+}
+
+/** 生成前估价：1 ⚡ = ¥1，source=provider 表示服务商实时价。 */
+export interface EstimateResult {
+  amount: number
+  label: string
+  source: 'provider' | 'local'
+  detail: string
+}
+
+export interface ChannelTestResult {
+  reachable: boolean
+  statusCode: number
+  latencyMs: number
+  message: string
+  modelCount: number
+}
+
+export interface Diagnostics {
+  appName: string
+  javaVersion: string
+  database: string
+  databaseVersion: string
+  jdbcUrl: string
+  storagePath: string
+  storageFiles: number
+  storageBytes: number
+  maxFileMb: number
+  jobsRunning: number
+  jobsSucceeded: number
+  jobsFailed: number
+  channels: number
+  channelsEnabled: number
+  skills: number
+}
+
+export interface ChannelView {
+  id: number
+  name: string
+  protocol: string
+  baseUrl: string
+  enabled: boolean
+  isDefault: boolean
+  hasApiKey: boolean
+  keyPreview?: string | null
+  models: ModelView[]
+}
+
+export interface JobView {
+  id: number
+  capability: string
+  status: 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'CANCELED'
+  progress: number
+  prompt?: string | null
+  modelKey: string
+  channelId: number
+  resultAssetId?: number | null
+  resultAssetUrl?: string | null
+  resultText?: string | null
+  errorMessage?: string | null
+  nodeKey?: string | null
+  projectId?: number | null
+  canvasId?: number | null
+  createdAt: string
+  finishedAt?: string | null
+}
+
+export interface AdminStats {
+  users: number
+  projects: number
+  assets: number
+  jobs: number
+  jobsSucceeded: number
+  jobsFailed: number
+  jobsRunning: number
+  storageBytes: number
+  recent: Array<Record<string, any>>
+}
+
+/** 插件中心：内置接口、用户安装的接口插件、应用插件。 */
+export interface PluginView {
+  id: number
+  pluginId: string
+  name: string
+  version: string
+  author: string
+  description: string
+  source: string
+  origin: string
+  enabled: boolean
+  builtin: boolean
+  group: 'builtin' | 'interface' | 'app'
+  capabilities: string[]
+  providerIds: string[]
+  presetCount: number
+  hasConfig: boolean
+  installedAt: string
+  updatedAt: string
+  loadError?: string | null
+}
+
+/** 接口格式目录里的一条协议，模型向导的「接口格式」下拉消费它。 */
+export interface PluginProtocolView {
+  value: string
+  pluginId: string
+  label: string
+  capabilities: string[]
+  capability: string
+  request: string
+  path: string
+  contentType: string
+  authType: string
+  baseUrl: string
+  presets: PluginPresetView[]
+  aliases: string[]
+  module: boolean
+  builtin: boolean
+  source: string
+}
+
+export interface PluginPresetView {
+  id: string
+  label: string
+  baseUrl: string
+  protocol: string
+  pluginId: string
+}
+
+/** 插件自带模型目录：模型 ID、能力与该模型推荐使用的接口类型。 */
+export interface PluginModelItem {
+  id: string
+  name: string
+  displayName: string
+  provider: string
+  providerName: string
+  capability: string
+  interfaceType: string
+  alternates: string[]
+  params: string[]
+  featured: boolean
+}
+
+/** 插件自带接口类型目录：文档里的调用方式与对应 provider。 */
+export interface PluginInterfaceItem {
+  id: string
+  providerId: string
+  name: string
+  format: string
+  method: string
+  path: string
+  appliesTo: string
+  pollPath: string
+}
+
+export interface PluginConfigField {
+  name: string
+  type: string
+  label: string
+  required: boolean
+  secret: boolean
+  defaultValue?: unknown
+  options: string[]
+}
+
+export interface PluginDetail {
+  plugin: PluginView
+  manifest: Record<string, any>
+  documentation: string
+  configFields: PluginConfigField[]
+  config: Record<string, any>
+  permissions: string[]
+  requestAddresses: string[]
+}
+
+export interface PluginTryResult {
+  method: string
+  url: string
+  contentType: string
+  headers: Record<string, string>
+  body: unknown
+  protocol: string
+  pluginId: string
+  notes: string[]
+}
+
+export interface SkillView {
+  id: number
+  slug: string
+  name: string
+  summary?: string | null
+  category: string
+  author: string
+  official: boolean
+  latestVersion: string
+  requiredCapabilities: string[]
+  installCount: number
+  installed: boolean
+  installedVersion?: string | null
+  enabled: boolean
+}
+
+export interface SkillVersionView {
+  version: string
+  changelog?: string | null
+  createdAt: string
+}
+
+export interface SkillDetail {
+  skill: SkillView
+  contentMd: string
+  versions: SkillVersionView[]
+}
+
+export interface MySkillView {
+  userSkillId: number
+  skillId: number
+  slug: string
+  name: string
+  summary?: string | null
+  category: string
+  author: string
+  official: boolean
+  version: string
+  latestVersion: string
+  hasUpdate: boolean
+  enabled: boolean
+  contentMd: string
+  installedAt: string
+}
+
+/** 桌面端「共享」设置：局域网监听状态与公网中继状态（仅 app.desktop.enabled 时存在）。 */
+export interface DesktopShareState {
+  enabled: boolean
+  port: number
+  urls: string[]
+  passwordIsDefault: boolean
+}
+
+export interface DesktopRelayState {
+  configured: boolean
+  enabled: boolean
+  connected: boolean
+  url: string | null
+  room: string | null
+  publicPort: number
+  publicUrl: string | null
+  lastError: string | null
+}
+
+export interface DesktopInfo {
+  desktop: boolean
+  lanShare: boolean
+  relay: boolean
+}
+
+/* ---- 桌面热更新 ---- */
+
+export interface UpdateCurrent {
+  version: string
+  uiDir: string | null
+}
+
+export interface UpdateCheck {
+  updatable: boolean
+  current: string
+  latest: string
+  notes: string
+  url: string
+}
+
+export interface UpdateApply {
+  applied: boolean
+  version: string
+}
+
+/* ---- 桌面 ↔ 云协同桥接 ---- */
+
+/** 云端项目（绑定选择用，来自云端 /api/projects）。 */
+export interface CloudRemoteProject {
+  id: number
+  name: string
+  canvases?: number
+}
+
+/** 已绑定项目：本地项目 ↔ 云端项目，画布按名称对齐到云端同一张。 */
+export interface CloudBinding {
+  projectId: number
+  name: string
+  cloudProjectId: number
+  canvases: CloudBoundCanvas[]
+}
+
+export interface CloudBoundCanvas {
+  canvasId: number
+  name: string
+  cloudCanvasId: number
+  bridging: boolean
+  bridgeError: string
+}

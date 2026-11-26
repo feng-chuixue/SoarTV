@@ -1,0 +1,392 @@
+package com.soartv.project;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.soartv.asset.FileStorageService;
+import com.soartv.project.entity.Canvas;
+import com.soartv.project.entity.Project;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.zip.Deflater;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+/**
+ * 画布导出：把一张画布的图数据和它引用到的所有素材一起打成 zip。
+ *
+ * <p>包结构：
+ * <pre>
+ * canvas.json           # format=soartv-canvas，节点里的素材地址已改写为 assets/xxx
+ * assets/001-a.png      # 画布用到的图片 / 视频 / 音频
+ * </pre>
+ * 导入端（前端）按 canvas.json 里的 assets 清单把文件重新上传，再把 assets/xxx 换回新地址。
+ */
+@Service
+public class CanvasExportService {
+
+    private static final Logger log = LoggerFactory.getLogger(CanvasExportService.class);
+
+    /** 只有这些字段才当成素材地址，提示词正文里的 URL 不会被下载。 */
+    private static final Set<String> MEDIA_KEYS = Set.of(
+            "url", "poster", "thumbnail", "thumb", "cover", "src", "preview", "previewUrl");
+    private static final Set<String> LOCAL_PREFIXES = Set.of("/files/", "/uploads/");
+    /** 单个外部素材的下载上限，防止把整个画布卡死。 */
+    private static final long MAX_REMOTE_BYTES = 512L * 1024 * 1024;
+    private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmm")
+            .withZone(ZoneId.systemDefault());
+
+    private final ProjectService projectService;
+    private final FileStorageService storageService;
+    private final ObjectMapper objectMapper;
+    private final HttpClient httpClient = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(15))
+            .followRedirects(HttpClient.Redirect.NORMAL)
+            .build();
+
+    public CanvasExportService(ProjectService projectService, FileStorageService storageService,
+                              ObjectMapper objectMapper) {
+        this.projectService = projectService;
+        this.storageService = storageService;
+        this.objectMapper = objectMapper;
+    }
+
+    /** 供控制器拼下载文件名用。 */
+    public String fileName(String canvasName) {
+        String base = canvasName == null || canvasName.isBlank() ? "画布" : canvasName.trim();
+        base = base.replaceAll("[\\\\/:*?\"<>|\\s]+", "_");
+        if (base.length() > 60) {
+            base = base.substring(0, 60);
+        }
+        return base + "-" + STAMP.format(Instant.now()) + ".soartv.zip";
+    }
+
+    /**
+     * 生成压缩包并直接写进响应流。素材先写、canvas.json 最后写，
+     * 这样清单里能记录每个素材的真实结果（是否下载成功、大小、mime）。
+     */
+    public void writeZip(Long userId, Long canvasId, OutputStream out) throws IOException {
+        Canvas canvas = projectService.requireCanvas(userId, canvasId);
+        ProjectDtos.CanvasDetail detail = projectService.getCanvas(userId, canvasId);
+
+        Map<String, AssetRef> refs = new LinkedHashMap<>();
+        List<Map<String, Object>> nodes = new ArrayList<>();
+        for (ProjectDtos.NodeView node : detail.nodes()) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("key", node.key());
+            item.put("type", node.type());
+            item.put("title", node.title());
+            item.put("x", node.x());
+            item.put("y", node.y());
+            item.put("width", node.width());
+            item.put("height", node.height());
+            item.put("zIndex", node.zIndex());
+            item.put("status", node.status());
+            item.put("data", rewrite(node.data(), refs));
+            nodes.add(item);
+        }
+        List<Map<String, Object>> edges = new ArrayList<>();
+        for (ProjectDtos.EdgeView edge : detail.edges()) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("key", edge.key());
+            item.put("source", edge.source());
+            item.put("target", edge.target());
+            item.put("sourceHandle", edge.sourceHandle());
+            item.put("targetHandle", edge.targetHandle());
+            item.put("label", edge.label());
+            item.put("data", edge.data());
+            edges.add(item);
+        }
+
+        try (ZipOutputStream zip = new ZipOutputStream(out)) {
+            zip.setLevel(Deflater.DEFAULT_COMPRESSION);
+
+            for (AssetRef ref : refs.values()) {
+                ref.ok = writeAsset(zip, ref);
+            }
+
+            Map<String, Object> manifest = new LinkedHashMap<>();
+            manifest.put("format", "soartv-canvas");
+            manifest.put("version", 2);
+            manifest.put("projectName", projectName(userId, canvas));
+            manifest.put("canvasName", canvas.getName());
+            manifest.put("exportedAt", Instant.now().toString());
+            manifest.put("viewport", detail.canvas().viewport());
+            manifest.put("assets", refs.values().stream().map(AssetRef::toJson).toList());
+            manifest.put("nodes", nodes);
+            manifest.put("edges", edges);
+
+            zip.putNextEntry(new ZipEntry("canvas.json"));
+            zip.write(objectMapper.writerWithDefaultPrettyPrinter().writeValueAsBytes(manifest));
+            zip.closeEntry();
+        }
+        log.info("画布导出完成 canvasId={} assets={} ok={}", canvasId, refs.size(),
+                refs.values().stream().filter(r -> r.ok).count());
+    }
+
+    private String projectName(Long userId, Canvas canvas) {
+        try {
+            Project project = projectService.requireProject(userId, canvas.getProjectId());
+            return project.getName() == null || project.getName().isBlank() ? "导入的项目" : project.getName();
+        } catch (RuntimeException e) {
+            return "导入的项目";
+        }
+    }
+
+    // ---------- 节点数据里的素材地址改写 ----------
+
+    private Object rewrite(Object value, Map<String, AssetRef> refs) {
+        if (value instanceof Map<?, ?> raw) {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> map = (Map<String, Object>) raw;
+            for (Map.Entry<String, Object> entry : map.entrySet()) {
+                Object child = entry.getValue();
+                if (child instanceof String text && MEDIA_KEYS.contains(entry.getKey())) {
+                    AssetRef ref = register(text, refs);
+                    if (ref != null) {
+                        entry.setValue(ref.path);
+                        continue;
+                    }
+                }
+                entry.setValue(rewrite(child, refs));
+            }
+            return map;
+        }
+        if (value instanceof List<?> list) {
+            List<Object> out = new ArrayList<>(list.size());
+            for (Object item : list) {
+                out.add(rewrite(item, refs));
+            }
+            return out;
+        }
+        return value;
+    }
+
+    /** 同一个地址只打包一次（多个节点/版本常复用同一张图）。 */
+    private AssetRef register(String raw, Map<String, AssetRef> refs) {
+        String url = raw.trim();
+        if (url.isEmpty() || url.startsWith("assets/") || url.startsWith("data:")) {
+            return null;
+        }
+        boolean local = LOCAL_PREFIXES.stream().anyMatch(url::startsWith);
+        boolean remote = url.startsWith("http://") || url.startsWith("https://");
+        if (!local && !remote) {
+            return null;
+        }
+        AssetRef cached = refs.get(url);
+        if (cached != null) {
+            return cached;
+        }
+        AssetRef ref = AssetRef.of(url, refs.size() + 1);
+        refs.put(url, ref);
+        return ref;
+    }
+
+    // ---------- 素材写入 ----------
+
+    private boolean writeAsset(ZipOutputStream zip, AssetRef ref) throws IOException {
+        Path local = localPath(ref.url);
+        if (local != null) {
+            zip.putNextEntry(new ZipEntry(ref.path));
+            Files.copy(local, zip);
+            zip.closeEntry();
+            ref.size = Files.size(local);
+            return true;
+        }
+        if (!ref.url.startsWith("http")) {
+            log.warn("跳过无法定位的素材 url={}", ref.url);
+            return false;
+        }
+        Path downloaded = download(ref);
+        if (downloaded == null) {
+            return false;
+        }
+        try {
+            zip.putNextEntry(new ZipEntry(ref.path));
+            Files.copy(downloaded, zip);
+            zip.closeEntry();
+            ref.size = Files.size(downloaded);
+            return true;
+        } finally {
+            try {
+                Files.deleteIfExists(downloaded);
+            } catch (IOException ignored) {
+                // 临时文件删不掉不影响导出结果
+            }
+        }
+    }
+
+    private Path localPath(String url) {
+        for (String prefix : LOCAL_PREFIXES) {
+            if (!url.startsWith(prefix)) {
+                continue;
+            }
+            Path root = storageService.root();
+            Path path = root.resolve(url.substring(prefix.length())).normalize();
+            if (!path.startsWith(root)) {
+                return null;
+            }
+            return Files.isRegularFile(path) ? path : null;
+        }
+        return null;
+    }
+
+    /** 先落到临时文件再入包：下载失败时不会留下半截 zip 条目。 */
+    private Path download(AssetRef ref) {
+        Path tmp = null;
+        try {
+            HttpRequest request = HttpRequest.newBuilder(URI.create(ref.url))
+                    .timeout(Duration.ofMinutes(5))
+                    .GET()
+                    .build();
+            HttpResponse<InputStream> response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            if (response.statusCode() / 100 != 2) {
+                try (InputStream ignored = response.body()) {
+                    log.warn("素材下载失败 status={} url={}", response.statusCode(), ref.url);
+                }
+                return null;
+            }
+            String mime = response.headers().firstValue("Content-Type").orElse("");
+            int semi = mime.indexOf(';');
+            if (semi > 0) {
+                mime = mime.substring(0, semi);
+            }
+            if (mime.startsWith("image/") || mime.startsWith("video/") || mime.startsWith("audio/")) {
+                ref.mime = mime.trim().toLowerCase(Locale.ROOT);
+            }
+            long declared = response.headers().firstValueAsLong("Content-Length").orElse(-1L);
+            if (declared > MAX_REMOTE_BYTES) {
+                try (InputStream ignored = response.body()) {
+                    log.warn("素材超过导出上限 {} bytes url={}", declared, ref.url);
+                }
+                return null;
+            }
+            tmp = Files.createTempFile("soartv-export-", ".bin");
+            long total = 0;
+            try (InputStream in = response.body(); OutputStream fileOut = Files.newOutputStream(tmp)) {
+                byte[] buffer = new byte[64 * 1024];
+                int read;
+                while ((read = in.read(buffer)) > 0) {
+                    total += read;
+                    if (total > MAX_REMOTE_BYTES) {
+                        throw new IOException("素材超过导出上限");
+                    }
+                    fileOut.write(buffer, 0, read);
+                }
+            }
+            return tmp;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            deleteQuietly(tmp);
+            return null;
+        } catch (IOException | RuntimeException e) {
+            log.warn("素材下载失败 url={} err={}", ref.url, e.getMessage());
+            deleteQuietly(tmp);
+            return null;
+        }
+    }
+
+    private void deleteQuietly(Path path) {
+        if (path == null) {
+            return;
+        }
+        try {
+            Files.deleteIfExists(path);
+        } catch (IOException ignored) {
+            // ignore
+        }
+    }
+
+    /** 一个待打包素材：包内路径、原始地址、猜测的 mime，以及最终是否成功。 */
+    private static final class AssetRef {
+        final String path;
+        final String url;
+        String mime;
+        long size = -1;
+        boolean ok;
+
+        private AssetRef(String path, String url, String mime) {
+            this.path = path;
+            this.url = url;
+            this.mime = mime;
+        }
+
+        static AssetRef of(String url, int index) {
+            String clean = url;
+            int cut = clean.indexOf('?');
+            if (cut >= 0) {
+                clean = clean.substring(0, cut);
+            }
+            cut = clean.indexOf('#');
+            if (cut >= 0) {
+                clean = clean.substring(0, cut);
+            }
+            String file = clean.substring(clean.lastIndexOf('/') + 1);
+            int dot = file.lastIndexOf('.');
+            String ext = dot > 0 && dot < file.length() - 1
+                    ? file.substring(dot + 1).toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "")
+                    : "";
+            if (ext.length() > 6) {
+                ext = "";
+            }
+            String base = (dot > 0 ? file.substring(0, dot) : file).replaceAll("[^A-Za-z0-9_-]", "");
+            if (base.isEmpty()) {
+                base = "asset";
+            }
+            if (base.length() > 40) {
+                base = base.substring(0, 40);
+            }
+            if (ext.isEmpty()) {
+                ext = "bin";
+            }
+            String path = "assets/%03d-%s.%s".formatted(index, base, ext);
+            return new AssetRef(path, url, mimeOf(ext));
+        }
+
+        static String mimeOf(String ext) {
+            return switch (ext.toLowerCase(Locale.ROOT)) {
+                case "png" -> "image/png";
+                case "jpg", "jpeg" -> "image/jpeg";
+                case "webp" -> "image/webp";
+                case "gif" -> "image/gif";
+                case "mp4" -> "video/mp4";
+                case "webm" -> "video/webm";
+                case "mov" -> "video/quicktime";
+                case "mp3" -> "audio/mpeg";
+                case "wav" -> "audio/wav";
+                case "m4a" -> "audio/mp4";
+                case "aac" -> "audio/aac";
+                default -> "application/octet-stream";
+            };
+        }
+
+        Map<String, Object> toJson() {
+            Map<String, Object> map = new LinkedHashMap<>();
+            map.put("path", path);
+            map.put("url", url);
+            map.put("mime", mime);
+            map.put("size", size);
+            map.put("ok", ok);
+            return map;
+        }
+    }
+}

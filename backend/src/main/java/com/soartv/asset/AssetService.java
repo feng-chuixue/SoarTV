@@ -1,0 +1,631 @@
+package com.soartv.asset;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.soartv.asset.entity.Asset;
+import com.soartv.asset.mapper.AssetMapper;
+import com.soartv.common.BizException;
+import com.soartv.common.ErrorCode;
+import com.soartv.common.PageResult;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+
+@Service
+public class AssetService {
+
+    private static final Logger log = LoggerFactory.getLogger(AssetService.class);
+
+    private final AssetMapper assetMapper;
+    private final FileStorageService storageService;
+    private final CloudAssetPublisher cloudPublisher;
+    private final String ffmpegPath;
+    private final String ffprobePath;
+
+    public AssetService(AssetMapper assetMapper, FileStorageService storageService,
+                        CloudAssetPublisher cloudPublisher,
+                        @Value("${app.ffmpeg.path:ffmpeg}") String ffmpegPath,
+                        @Value("${app.ffmpeg.probe-path:ffprobe}") String ffprobePath) {
+        this.assetMapper = assetMapper;
+        this.storageService = storageService;
+        this.cloudPublisher = cloudPublisher;
+        this.ffmpegPath = ffmpegPath;
+        this.ffprobePath = ffprobePath;
+    }
+
+    /**
+     * 云素材发布：设置里启用了云存储就上传并返回公开 URL（协同方直接读云存储），
+     * 未启用或超限返回本地 URL。本地副本始终保留。
+     */
+    private String publishOrLocal(Long userId, FileStorageService.StoredFile stored) {
+        String remote = cloudPublisher.publish(userId, stored.path(), stored.mime(), stored.originalName());
+        return remote != null ? remote : stored.url();
+    }
+
+    public AssetDtos.AssetView upload(Long userId, Long projectId, MultipartFile file) {
+        FileStorageService.StoredFile stored = storageService.store(file);
+        Asset asset = new Asset();
+        asset.setUserId(userId);
+        asset.setProjectId(projectId);
+        asset.setType(typeOf(stored.mime()));
+        asset.setName(stored.originalName());
+        asset.setUrl(publishOrLocal(userId, stored));
+        asset.setMime(stored.mime());
+        asset.setSizeBytes(stored.size());
+        asset.setSource("UPLOAD");
+        assetMapper.insert(asset);
+        return toView(asset);
+    }
+
+    /**
+     * 把画布上已有的素材收进资产库。资产是跨项目的公用库，收起时不带 projectId。
+     * 本地存储的文件直接引用，不复制；外部链接则先落盘，避免资产库依赖别人的 URL。
+     */
+    public AssetDtos.AssetView importFromUrl(Long userId, String url, String name) {
+        if (url == null || url.isBlank()) {
+            throw BizException.badRequest("请选择要入库的素材");
+        }
+        String trimmed = url.trim();
+        Asset exists = assetMapper.selectOne(new LambdaQueryWrapper<Asset>()
+                .eq(Asset::getUserId, userId).eq(Asset::getUrl, trimmed).last("limit 1"));
+        if (exists != null) {
+            return toView(exists);
+        }
+
+        String mime;
+        long size;
+        String fileName = (name == null || name.isBlank()) ? null : name.trim();
+
+        String localPrefix = trimmed.startsWith("/files/") ? "/files/"
+                : trimmed.startsWith("/uploads/") ? "/uploads/" : null;
+        Path localPath = null;
+        FileStorageService.StoredFile downloaded = null;
+        if (localPrefix != null) {
+            Path path = storageService.root().resolve(trimmed.substring(localPrefix.length())).normalize();
+            if (!path.startsWith(storageService.root()) || !Files.isRegularFile(path)) {
+                throw BizException.notFound("素材文件");
+            }
+            try {
+                size = Files.size(path);
+            } catch (IOException e) {
+                throw BizException.badRequest("无法读取素材文件");
+            }
+            mime = guessMime(path.getFileName().toString());
+            localPath = path;
+            if (fileName == null) {
+                fileName = path.getFileName().toString();
+            }
+        } else if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+            FileStorageService.StoredFile stored = storageService.download(trimmed, fileName == null ? "asset" : fileName);
+            downloaded = stored;
+            mime = stored.mime();
+            size = stored.size();
+            if (fileName == null) {
+                fileName = stored.originalName();
+            }
+        } else {
+            throw BizException.badRequest("只支持本机素材或 http(s) 链接");
+        }
+
+        // 外部链接素材也发布到云存储：入库的目的是给别人用，留在本地 URL 就失去了意义
+        String finalUrl;
+        if (localPath != null) {
+            String mime0 = mime;
+            String name0 = fileName;
+            String remote = cloudPublisher.publish(userId, localPath, mime0, name0);
+            finalUrl = remote != null ? remote : trimmed;
+        } else if (downloaded != null) {
+            finalUrl = publishOrLocal(userId, downloaded);
+        } else {
+            finalUrl = trimmed;
+        }
+
+        Asset asset = new Asset();
+        asset.setUserId(userId);
+        asset.setType(typeOf(mime));
+        asset.setName(fileName);
+        asset.setUrl(finalUrl);
+        asset.setMime(mime);
+        asset.setSizeBytes(size);
+        asset.setSource("CANVAS");
+        assetMapper.insert(asset);
+        log.info("素材入库 assetId={} url={}", asset.getId(), finalUrl);
+        return toView(asset);
+    }
+
+    /**
+     * 从视频提取音轨（音视频分离）：ffprobe 先探测音轨，ffmpeg 转成 mp3 落盘入库。
+     * 很多 AI 生成的视频本身没有音轨，这种情况给出明确提示而不是产出空文件。
+     */
+    public AssetDtos.AssetView extractAudio(Long userId, Long projectId, String url, String name) {
+        if (url == null || url.isBlank()) {
+            throw BizException.badRequest("请选择要提取音频的视频节点");
+        }
+        String trimmed = url.trim();
+        Path video = resolveLocalVideo(trimmed);
+
+        if (!hasAudioStream(video)) {
+            throw BizException.badRequest("这个视频没有音轨，无法提取音频");
+        }
+
+        Path tmp = null;
+        try {
+            tmp = Files.createTempFile("soartv-audio-", ".mp3");
+            ProcessBuilder pb = new ProcessBuilder(ffmpegPath, "-y", "-v", "error", "-i",
+                    video.toString(), "-vn", "-map", "0:a:0", "-c:a", "libmp3lame",
+                    "-q:a", "4", tmp.toString());
+            pb.redirectErrorStream(true);
+            int code = runProcess(pb);
+            if (code != 0 || !Files.isRegularFile(tmp) || Files.size(tmp) == 0) {
+                throw BizException.badRequest("提取音频失败，请确认视频包含可用音轨");
+            }
+            byte[] data = Files.readAllBytes(tmp);
+            String baseName = (name == null || name.isBlank()) ? "提取的音频" : name.trim();
+            String audioName = baseName.endsWith(".mp3") ? baseName : baseName + ".mp3";
+            FileStorageService.StoredFile stored = storageService.writeBytes(data, "mp3", "audio/mpeg", audioName);
+            Asset asset = createGenerated(userId, projectId, "AUDIO", audioName,
+                    publishOrLocal(userId, stored), "audio/mpeg", stored.size());
+            log.info("提取音频 assetId={} url={} 来源={}", asset.getId(), stored.url(), trimmed);
+            return toView(asset);
+        } catch (IOException e) {
+            throw new BizException(ErrorCode.INTERNAL_ERROR, "提取音频时读写文件失败: " + e.getMessage());
+        } finally {
+            if (tmp != null) {
+                try {
+                    Files.deleteIfExists(tmp);
+                } catch (IOException ignored) {
+                    // 临时文件清理失败不影响主流程
+                }
+            }
+        }
+    }
+
+    /**
+     * 视频关键帧截取：按 FIRST/CURRENT/LAST 定位时间点，用 ffmpeg 抓一帧存成图片资产。
+     * CURRENT 若前端带了 time（播放器当前秒数）则按该时间抓帧，否则回退到首帧。
+     */
+    public AssetDtos.AssetView extractFrame(Long userId, Long projectId, String url, String name,
+                                            String mode, Double time) {
+        if (url == null || url.isBlank()) {
+            throw BizException.badRequest("请选择要截取关键帧的视频节点");
+        }
+        Path video = resolveLocalVideo(url.trim());
+        String normalizedMode = mode == null || mode.isBlank() ? "CURRENT" : mode.trim().toUpperCase(Locale.ROOT);
+        double seconds;
+        if ("FIRST".equals(normalizedMode)) {
+            seconds = 0;
+        } else if ("LAST".equals(normalizedMode)) {
+            seconds = Math.max(0, probeDuration(video) - 0.08);
+        } else {
+            seconds = time != null && Double.isFinite(time) ? Math.max(0, time) : 0;
+        }
+
+        Path tmp = null;
+        try {
+            tmp = Files.createTempFile("soartv-frame-", ".jpg");
+            ProcessBuilder pb = new ProcessBuilder(ffmpegPath, "-y", "-v", "error",
+                    "-ss", String.format(Locale.ROOT, "%.3f", seconds), "-i", video.toString(),
+                    "-frames:v", "1", "-q:v", "2", tmp.toString());
+            pb.redirectErrorStream(true);
+            int code = runProcess(pb);
+            if (code != 0 || !Files.isRegularFile(tmp) || Files.size(tmp) == 0) {
+                throw BizException.badRequest("截取关键帧失败，请确认视频文件可用");
+            }
+            byte[] data = Files.readAllBytes(tmp);
+            String baseName = (name == null || name.isBlank()) ? "关键帧" : name.trim();
+            String frameName = baseName.endsWith(".jpg") ? baseName : baseName + ".jpg";
+            FileStorageService.StoredFile stored = storageService.writeBytes(data, "jpg", "image/jpeg", frameName);
+            Asset asset = createGenerated(userId, projectId, "IMAGE", frameName,
+                    publishOrLocal(userId, stored), "image/jpeg", stored.size());
+            log.info("截取关键帧 assetId={} url={} mode={} time={} 来源={}",
+                    asset.getId(), stored.url(), normalizedMode, seconds, url.trim());
+            return toView(asset);
+        } catch (IOException e) {
+            throw new BizException(ErrorCode.INTERNAL_ERROR, "截取关键帧时读写文件失败: " + e.getMessage());
+        } finally {
+            if (tmp != null) {
+                try {
+                    Files.deleteIfExists(tmp);
+                } catch (IOException ignored) {
+                    // 临时文件清理失败不影响主流程
+                }
+            }
+        }
+    }
+
+    /**
+     * 音视频截取：按 [start, end) 秒区间用 ffmpeg 裁剪，输出与原文件同类型的资产。
+     * 视频保留原编码封装为 mp4；音频统一转 mp3。区间非法或超出时长直接报可读错误。
+     */
+    public AssetDtos.AssetView trim(Long userId, Long projectId, String url, String name,
+                                    String type, Double start, Double end) {
+        if (url == null || url.isBlank()) {
+            throw BizException.badRequest("请选择要截取的音视频节点");
+        }
+        String trimmed = url.trim();
+        Path source = resolveLocalVideo(trimmed);
+        double from = start != null && Double.isFinite(start) ? Math.max(0, start) : 0;
+        double to = end != null && Double.isFinite(end) ? end : 0;
+        if (to <= from) {
+            throw BizException.badRequest("截取结束时间必须大于开始时间");
+        }
+        double duration = probeDuration(source);
+        if (duration > 0 && to > duration + 0.05) {
+            throw BizException.badRequest(String.format(Locale.ROOT,
+                    "截取区间超出素材时长（素材约 %.1f 秒）", duration));
+        }
+        boolean audio = "AUDIO".equalsIgnoreCase(type == null ? "" : type.trim())
+                || isAudioMime(source);
+
+        Path tmp = null;
+        try {
+            String ext = audio ? "mp3" : "mp4";
+            tmp = Files.createTempFile("soartv-trim-", "." + ext);
+            java.util.List<String> cmd = new java.util.ArrayList<>();
+            cmd.add(ffmpegPath);
+            cmd.addAll(java.util.List.of("-y", "-v", "error",
+                    "-ss", String.format(Locale.ROOT, "%.3f", from),
+                    "-to", String.format(Locale.ROOT, "%.3f", to),
+                    "-i", source.toString()));
+            if (audio) {
+                cmd.addAll(java.util.List.of("-vn", "-c:a", "libmp3lame", "-q:a", "4"));
+            } else {
+                cmd.addAll(java.util.List.of("-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                        "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart"));
+            }
+            cmd.add(tmp.toString());
+            ProcessBuilder pb = new ProcessBuilder(cmd);
+            pb.redirectErrorStream(true);
+            int code = runProcess(pb);
+            if (code != 0 || !Files.isRegularFile(tmp) || Files.size(tmp) == 0) {
+                throw BizException.badRequest("截取失败，请确认素材包含可用音视频轨");
+            }
+            byte[] data = Files.readAllBytes(tmp);
+            String baseName = (name == null || name.isBlank()) ? (audio ? "截取的音频" : "截取的视频") : name.trim();
+            String outName = baseName.toLowerCase(Locale.ROOT).endsWith("." + ext) ? baseName : baseName + "." + ext;
+            String mime = audio ? "audio/mpeg" : "video/mp4";
+            FileStorageService.StoredFile stored = storageService.writeBytes(data, ext, mime, outName);
+            String finalUrl = publishOrLocal(userId, stored);
+            Asset asset = createGenerated(userId, projectId, audio ? "AUDIO" : "VIDEO",
+                    outName, finalUrl, mime, stored.size());
+            log.info("截取{} assetId={} url={} 区间=[{}, {}] 来源={}",
+                    audio ? "音频" : "视频", asset.getId(), finalUrl, from, to, trimmed);
+            return toView(asset);
+        } catch (IOException e) {
+            throw new BizException(ErrorCode.INTERNAL_ERROR, "截取时读写文件失败: " + e.getMessage());
+        } finally {
+            if (tmp != null) {
+                try {
+                    Files.deleteIfExists(tmp);
+                } catch (IOException ignored) {
+                    // 临时文件清理失败不影响主流程
+                }
+            }
+        }
+    }
+
+    /** 按扩展名/魔数粗略判断是否为纯音频文件。 */
+    private boolean isAudioMime(Path file) {
+        String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
+        return name.endsWith(".mp3") || name.endsWith(".wav") || name.endsWith(".aac")
+                || name.endsWith(".m4a") || name.endsWith(".flac") || name.endsWith(".ogg");
+    }
+
+    /** 用 ffprobe 读视频时长（秒），用于 LAST 关键帧定位。 */
+    private double probeDuration(Path video) {
+        try {
+            ProcessBuilder pb = new ProcessBuilder(ffprobePath, "-v", "error",
+                    "-show_entries", "format=duration", "-of",
+                    "default=noprint_wrappers=1:nokey=1", video.toString());
+            pb.redirectErrorStream(true);
+            Process process = pb.start();
+            String output;
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+                output = reader.lines().reduce("", String::concat).trim();
+            }
+            if (!process.waitFor(30, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                throw BizException.badRequest("探测视频时长超时");
+            }
+            try {
+                double duration = Double.parseDouble(output);
+                return Double.isFinite(duration) && duration > 0 ? duration : 0;
+            } catch (NumberFormatException e) {
+                throw BizException.badRequest("无法读取视频时长，请确认视频文件可用");
+            }
+        } catch (IOException e) {
+            throw new BizException(ErrorCode.INTERNAL_ERROR,
+                    "无法执行 ffprobe，请确认已安装 ffmpeg 工具: " + e.getMessage());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw BizException.badRequest("探测视频时长被中断");
+        }
+    }
+
+    /** 只接受本机 /files/ 或 /uploads/ 下的视频文件，避免路径穿越与任意文件读取。 */
+    private Path resolveLocalVideo(String url) {
+        String localPrefix = url.startsWith("/files/") ? "/files/"
+                : url.startsWith("/uploads/") ? "/uploads/" : null;
+        if (localPrefix == null) {
+            throw BizException.badRequest("只有已存入本机的视频才能进行处理");
+        }
+        Path path = storageService.root().resolve(url.substring(localPrefix.length())).normalize();
+        if (!path.startsWith(storageService.root()) || !Files.isRegularFile(path)) {
+            throw BizException.notFound("视频文件");
+        }
+        return path;
+    }
+
+    private boolean hasAudioStream(Path video) {
+        try {
+            ProcessBuilder pb = new ProcessBuilder(ffprobePath, "-v", "error", "-select_streams", "a",
+                    "-show_entries", "stream=index", "-of", "csv=p=0", video.toString());
+            pb.redirectErrorStream(true);
+            Process process = pb.start();
+            String output;
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+                output = reader.lines().reduce("", String::concat).trim();
+            }
+            if (!process.waitFor(30, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                throw BizException.badRequest("探测视频音轨超时");
+            }
+            return !output.isEmpty();
+        } catch (IOException e) {
+            throw new BizException(ErrorCode.INTERNAL_ERROR,
+                    "无法执行 ffprobe，请确认已安装 ffmpeg 工具: " + e.getMessage());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw BizException.badRequest("探测视频音轨被中断");
+        }
+    }
+
+    private int runProcess(ProcessBuilder pb) {
+        try {
+            Process process = pb.start();
+            // 消费输出，避免缓冲区写满导致进程阻塞
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+                while (reader.readLine() != null) {
+                    // 仅丢弃 ffmpeg 日志
+                }
+            }
+            if (!process.waitFor(3, TimeUnit.MINUTES)) {
+                process.destroyForcibly();
+                throw BizException.badRequest("视频处理超时");
+            }
+            return process.exitValue();
+        } catch (IOException e) {
+            throw new BizException(ErrorCode.INTERNAL_ERROR,
+                    "无法执行 ffmpeg，请确认已安装 ffmpeg 工具: " + e.getMessage());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw BizException.badRequest("视频处理被中断");
+        }
+    }
+
+    private String guessMime(String fileName) {
+        String lower = fileName.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".png")) {
+            return "image/png";
+        }
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) {
+            return "image/jpeg";
+        }
+        if (lower.endsWith(".webp")) {
+            return "image/webp";
+        }
+        if (lower.endsWith(".gif")) {
+            return "image/gif";
+        }
+        if (lower.endsWith(".mp4")) {
+            return "video/mp4";
+        }
+        if (lower.endsWith(".webm")) {
+            return "video/webm";
+        }
+        if (lower.endsWith(".mov")) {
+            return "video/quicktime";
+        }
+        if (lower.endsWith(".mp3")) {
+            return "audio/mpeg";
+        }
+        if (lower.endsWith(".wav")) {
+            return "audio/wav";
+        }
+        if (lower.endsWith(".m4a") || lower.endsWith(".aac")) {
+            return "audio/aac";
+        }
+        return "application/octet-stream";
+    }
+
+    public Asset createGenerated(Long userId, Long projectId, String type, String name, String localUrl,
+                                 String mime, long size) {
+        Asset asset = new Asset();
+        asset.setUserId(userId);
+        asset.setProjectId(projectId);
+        asset.setType(type);
+        asset.setName(name);
+        asset.setUrl(localUrl);
+        asset.setMime(mime);
+        asset.setSizeBytes(size);
+        asset.setSource("GENERATED");
+        assetMapper.insert(asset);
+        return asset;
+    }
+
+    public PageResult<AssetDtos.AssetView> list(Long userId, String type, Long projectId, long page, long size) {
+        LambdaQueryWrapper<Asset> query = new LambdaQueryWrapper<Asset>()
+                .eq(Asset::getUserId, userId).orderByDesc(Asset::getCreatedAt);
+        if (type != null && !type.isBlank()) {
+            query.eq(Asset::getType, type.toUpperCase());
+        }
+        if (projectId != null) {
+            query.eq(Asset::getProjectId, projectId);
+        }
+        Page<Asset> result = assetMapper.selectPage(new Page<>(page, Math.min(size, 100)), query);
+        return PageResult.of(result, this::toView);
+    }
+
+    /**
+     * 协作项目里的素材：不按上传者过滤，成员都能看到同一个项目下别人传的文件。
+     * 调用方必须先做项目成员校验（Controller 里已做）。
+     */
+    public PageResult<AssetDtos.AssetView> listInProject(Long projectId, String type, long page, long size) {
+        LambdaQueryWrapper<Asset> query = new LambdaQueryWrapper<Asset>()
+                .eq(Asset::getProjectId, projectId).orderByDesc(Asset::getCreatedAt);
+        if (type != null && !type.isBlank()) {
+            query.eq(Asset::getType, type.toUpperCase());
+        }
+        Page<Asset> result = assetMapper.selectPage(new Page<>(page, Math.min(size, 100)), query);
+        return PageResult.of(result, this::toView);
+    }
+
+    public List<AssetDtos.AssetView> listByIds(Long userId, List<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        return assetMapper.selectList(new LambdaQueryWrapper<Asset>()
+                        .eq(Asset::getUserId, userId).in(Asset::getId, ids))
+                .stream().map(this::toView).toList();
+    }
+
+    public void delete(Long userId, Long id) {
+        Asset asset = assetMapper.selectById(id);
+        if (asset == null) {
+            throw BizException.notFound("素材");
+        }
+        if (!asset.getUserId().equals(userId)) {
+            throw new BizException(ErrorCode.FORBIDDEN, "无权删除该素材");
+        }
+        assetMapper.deleteById(id);
+    }
+
+    /**
+     * 手动把单个素材上云（设置里配好七牛后，协同前想先传、或某个素材对端拉不到时用）。
+     * 只处理本地 /files/ 素材；已在云端或外部链接的直接返回。返回更新后的视图。
+     */
+    public AssetDtos.AssetView publishToCloud(Long userId, Long id) {
+        Asset asset = assetMapper.selectById(id);
+        if (asset == null) {
+            throw BizException.notFound("素材");
+        }
+        if (!asset.getUserId().equals(userId)) {
+            throw new BizException(ErrorCode.FORBIDDEN, "无权操作该素材");
+        }
+        String remote = publishAssetUrl(userId, asset.getUrl());
+        if (remote != null) {
+            asset.setUrl(remote);
+        }
+        if (asset.getThumbUrl() != null && !asset.getThumbUrl().isBlank()) {
+            String thumb = publishAssetUrl(userId, asset.getThumbUrl());
+            if (thumb != null) {
+                asset.setThumbUrl(thumb);
+            }
+        }
+        assetMapper.updateById(asset);
+        return toView(asset);
+    }
+
+    /**
+     * 批量上云：自己名下（可按项目过滤）仍是本地 /files/ URL 的素材全部转传七牛。
+     * 单个失败不中断，结果里给出成功/失败/跳过计数与失败明细。
+     */
+    public Map<String, Object> publishAllToCloud(Long userId, Long projectId) {
+        LambdaQueryWrapper<Asset> query = new LambdaQueryWrapper<Asset>()
+                .eq(Asset::getUserId, userId)
+                .orderByDesc(Asset::getCreatedAt);
+        if (projectId != null) {
+            query.eq(Asset::getProjectId, projectId);
+        }
+        List<Asset> assets = assetMapper.selectList(query);
+        int published = 0;
+        int failed = 0;
+        int skipped = 0;
+        List<String> errors = new java.util.ArrayList<>();
+        for (Asset asset : assets) {
+            if (!isLocalFileUrl(asset.getUrl())) {
+                skipped++;
+                continue;
+            }
+            try {
+                String remote = publishAssetUrl(userId, asset.getUrl());
+                if (remote == null) {
+                    skipped++;   // 云存储未启用 / 超限等，保持本地
+                    continue;
+                }
+                asset.setUrl(remote);
+                if (asset.getThumbUrl() != null && isLocalFileUrl(asset.getThumbUrl())) {
+                    String thumb = publishAssetUrl(userId, asset.getThumbUrl());
+                    if (thumb != null) {
+                        asset.setThumbUrl(thumb);
+                    }
+                }
+                assetMapper.updateById(asset);
+                published++;
+            } catch (Exception e) {
+                failed++;
+                errors.add(asset.getName() + "：" + e.getMessage());
+            }
+        }
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("published", published);
+        out.put("failed", failed);
+        out.put("skipped", skipped);
+        out.put("errors", errors);
+        return out;
+    }
+
+    /** 本地 /files/ URL → 七牛公开 URL。非本地地址或未启用云存储返回 null（保持原样）。 */
+    private String publishAssetUrl(Long userId, String url) {
+        if (url == null || !isLocalFileUrl(url)) {
+            return null;
+        }
+        String rel = url.startsWith("/files/") ? url.substring("/files/".length()) : url.substring("/uploads/".length());
+        Path root = storageService.root();
+        Path file = root.resolve(rel).normalize();
+        if (!file.startsWith(root) || !Files.isRegularFile(file)) {
+            return null;
+        }
+        String mime = Files.isDirectory(file) ? "application/octet-stream" : guessMime(file.getFileName().toString());
+        return cloudPublisher.publishNow(userId, file, mime, file.getFileName().toString());
+    }
+
+    private boolean isLocalFileUrl(String url) {
+        return url != null && (url.startsWith("/files/") || url.startsWith("/uploads/"));
+    }
+
+    private String typeOf(String mime) {
+        if (mime.startsWith("image/")) {
+            return "IMAGE";
+        }
+        if (mime.startsWith("video/")) {
+            return "VIDEO";
+        }
+        if (mime.startsWith("audio/")) {
+            return "AUDIO";
+        }
+        return "TEXT";
+    }
+
+    AssetDtos.AssetView toView(Asset asset) {
+        return new AssetDtos.AssetView(asset.getId(), asset.getType(), asset.getName(), asset.getUrl(),
+                asset.getThumbUrl(), asset.getMime(), asset.getSizeBytes(), asset.getWidth(), asset.getHeight(),
+                asset.getDurationSeconds(), asset.getSource(), asset.getCreatedAt());
+    }
+}

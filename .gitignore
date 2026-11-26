@@ -1,0 +1,25 @@
+# deps & build
+node_modules/
+dist/
+target/
+
+# tauri 桌面端构建产物（打包脚本生成，不进仓库）
+frontend/src-tauri/runtime/
+frontend/src-tauri/webui/
+frontend/src-tauri/app/
+
+# local env & secrets
+.env
+backend/.env
+.workbuddy/
+
+# runtime data
+uploads/
+backend/uploads/
+
+# system
+.DS_Store
+*.log
+
+# 上游参考源码，不参与构建
+ref/

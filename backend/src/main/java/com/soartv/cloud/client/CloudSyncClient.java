@@ -1,0 +1,183 @@
+package com.soartv.cloud.client;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.soartv.config.AppProperties;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.stereotype.Component;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+
+/**
+ * 本地后端 → 云端的 HTTP 客户端。
+ *
+ * <p>只封装四个动作：登录、推快照、拉快照、列云端项目。认证用云端账号换 access token，
+ * 过期就重新登录（桌面端把账号密码放在本机配置里，浏览器标签页登录的是本地系统，两者互不相干）。
+ */
+@Component
+@ConditionalOnProperty(name = "app.cloud-sync.enabled", havingValue = "true")
+public class CloudSyncClient {
+
+    private static final Logger log = LoggerFactory.getLogger(CloudSyncClient.class);
+
+    private final AppProperties properties;
+    private final ObjectMapper objectMapper;
+    private final HttpClient http;
+
+    private volatile String accessToken;
+    private volatile long tokenExpiresAt;
+
+    public CloudSyncClient(AppProperties properties, ObjectMapper objectMapper) {
+        this.properties = properties;
+        this.objectMapper = objectMapper;
+        this.http = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(10))
+                .build();
+    }
+
+    /** 推一版快照。返回 true 表示云端确认写入（含重复跳过）。 */
+    public boolean pushSnapshot(long cloudCanvasId, int version, String payload, int nodeCount) throws Exception {
+        String body = objectMapper.writeValueAsString(java.util.Map.of(
+                "version", version,
+                "payload", payload,
+                "nodeCount", nodeCount));
+        JsonNode data = call("PUT", "/api/cloud/canvas/" + cloudCanvasId + "/snapshot", body);
+        return data == null || data.path("accepted").asBoolean(true);
+    }
+
+    /** 拉最新快照，换机恢复 / 新设备初始化用。云端没有快照时返回 null。 */
+    public JsonNode latestSnapshot(long cloudCanvasId) throws Exception {
+        JsonNode data = call("GET", "/api/cloud/canvas/" + cloudCanvasId + "/snapshot/latest", null);
+        return data == null || data.isNull() || data.isMissingNode() ? null : data;
+    }
+
+    /** 云端项目列表（自己的），绑定 / 恢复入口用。 */
+    public JsonNode listProjects() throws Exception {
+        return call("GET", "/api/projects?page=1&size=100", null);
+    }
+
+    /** 在云端建项目（绑定「本地已有项目」时用），返回云端项目 id。 */
+    public long createProject(String name, String description) throws Exception {
+        String body = objectMapper.writeValueAsString(java.util.Map.of(
+                "name", name,
+                "description", description == null ? "" : description));
+        JsonNode data = call("POST", "/api/projects", body);
+        if (data == null || data.path("id").isMissingNode()) {
+            throw new IllegalStateException("云端建项目失败：" + data);
+        }
+        return data.path("id").asLong();
+    }
+
+    /** 在云端建画布，返回云端画布 id。 */
+    public long createCanvas(long cloudProjectId, String name) throws Exception {
+        String body = objectMapper.writeValueAsString(java.util.Map.of("name", name));
+        JsonNode data = call("POST", "/api/projects/" + cloudProjectId + "/canvases", body);
+        if (data == null || data.path("id").isMissingNode()) {
+            throw new IllegalStateException("云端建画布失败：" + data);
+        }
+        return data.path("id").asLong();
+    }
+
+    /** 云端画布列表（绑定时按名称对齐用）。 */
+    public JsonNode listCanvases(long cloudProjectId) throws Exception {
+        return call("GET", "/api/projects/" + cloudProjectId + "/canvases", null);
+    }
+
+    /** 云端协同票据（桥接 WS 握手用），绑定了 canvasId 的短时 token。 */
+    public JsonNode collabTicket(long cloudCanvasId) throws Exception {
+        JsonNode data = call("POST", "/api/canvases/" + cloudCanvasId + "/collab-ticket", "{}");
+        if (data == null || data.path("ticket").isMissingNode()) {
+            throw new CloudSyncException("云端协同票据获取失败：" + data);
+        }
+        return data;
+    }
+
+    private JsonNode call(String method, String path, String body) throws Exception {
+        String base = properties.getCloudSync().getUrl();
+        if (base == null || base.isBlank()) {
+            throw new IllegalStateException("app.cloud-sync.url 未配置");
+        }
+        String url = base.endsWith("/") ? base.substring(0, base.length() - 1) + path : base + path;
+        HttpRequest.Builder builder = HttpRequest.newBuilder()
+                .uri(URI.create(url))
+                .timeout(Duration.ofSeconds(60))
+                .header("Content-Type", "application/json");
+        if (body != null) {
+            builder.method(method, HttpRequest.BodyPublishers.ofString(body));
+        } else {
+            builder.method(method, HttpRequest.BodyPublishers.noBody());
+        }
+
+        HttpResponse<String> response = sendWithAuth(builder);
+        if (response.statusCode() == 401) {
+            // token 过期：强制重登一次再试，仍失败就把错误抛出去（上层退避重试）
+            accessToken = null;
+            response = sendWithAuth(builder);
+        }
+        if (response.statusCode() >= 400) {
+            throw new CloudSyncException("云端请求失败 " + response.statusCode() + " " + path
+                    + ": " + truncate(response.body()));
+        }
+        JsonNode root = objectMapper.readTree(response.body());
+        if (root.path("code").asInt(-1) != 0) {
+            throw new CloudSyncException("云端返回错误 " + root.path("code").asInt() + ": " + root.path("message").asText());
+        }
+        return root.path("data");
+    }
+
+    private HttpResponse<String> sendWithAuth(HttpRequest.Builder builder) throws Exception {
+        String token = ensureToken();
+        if (token != null) {
+            builder.header("Authorization", "Bearer " + token);
+        }
+        return http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private synchronized String ensureToken() throws Exception {
+        if (accessToken != null && System.currentTimeMillis() < tokenExpiresAt) {
+            return accessToken;
+        }
+        AppProperties.CloudSync conf = properties.getCloudSync();
+        String body = objectMapper.writeValueAsString(java.util.Map.of(
+                "username", conf.getUsername() == null ? "" : conf.getUsername(),
+                "password", conf.getPassword() == null ? "" : conf.getPassword()));
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(conf.getUrl() + "/api/auth/login"))
+                .timeout(Duration.ofSeconds(15))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build();
+        HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+        JsonNode root = objectMapper.readTree(response.body());
+        if (response.statusCode() != 200 || root.path("code").asInt(-1) != 0) {
+            throw new CloudSyncException("云端登录失败：" + root.path("message").asText("HTTP " + response.statusCode()));
+        }
+        JsonNode session = root.path("data");
+        accessToken = session.path("accessToken").asText();
+        // 提前 60 秒过期，避免边界竞态
+        tokenExpiresAt = System.currentTimeMillis()
+                + Math.max(60, session.path("expiresIn").asLong(1800) - 60) * 1000L;
+        log.info("云端登录成功 user={}", session.path("user").path("username").asText(""));
+        return accessToken;
+    }
+
+    private String truncate(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value.length() > 200 ? value.substring(0, 200) + "…" : value;
+    }
+
+    /** 让上层能区分「云端的问题」和「本地的问题」，决定要不要退避重试。 */
+    public static class CloudSyncException extends RuntimeException {
+        public CloudSyncException(String message) {
+            super(message);
+        }
+    }
+}

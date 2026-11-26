@@ -1,0 +1,17 @@
+{
+  "name": "soartv-relay",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "SoarTV 协作中继：主机主动连出，访客的 TCP/HTTP/WebSocket 流量按房间透传",
+  "main": "server.mjs",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

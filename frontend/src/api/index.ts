@@ -1,0 +1,264 @@
+import http from './http'
+import type {
+  AdminStats,
+  AgentChatResult,
+  ModelCatalogResult,
+  ModelOptions,
+  EstimateResult,
+  AssetView,
+  CanvasDetail,
+  CanvasEdgeDto,
+  CanvasNodeDto,
+  CanvasView,
+  ChannelTestResult,
+  ChannelView,
+  CloudBinding,
+  CloudRemoteProject,
+  CollabTicket,
+  DesktopInfo,
+  DesktopRelayState,
+  DesktopShareState,
+  UpdateApply,
+  UpdateCheck,
+  UpdateCurrent,
+  Diagnostics,
+  JobView,
+  ModelView,
+  MySkillView,
+  PageResult,
+  PluginDetail,
+  PluginInterfaceItem,
+  PluginModelItem,
+  PluginProtocolView,
+  PluginPresetView,
+  PluginTryResult,
+  PluginView,
+  ProjectMemberView,
+  ProjectView,
+  SkillDetail,
+  SkillView,
+  SessionView,
+  UserView
+} from './types'
+
+const unwrap = <T>(promise: Promise<{ data: { data: T } }>) => promise.then((res) => res.data.data)
+
+export const authApi = {
+  login: (username: string, password: string) =>
+    unwrap<SessionView>(http.post('/auth/login', { username, password })),
+  register: (username: string, password: string, nickname?: string) =>
+    unwrap<SessionView>(http.post('/auth/register', { username, password, nickname })),
+  refresh: () => unwrap<SessionView>(http.post('/auth/refresh')),
+  logout: () => http.post('/auth/logout'),
+  me: () => unwrap<UserView>(http.get('/auth/me'))
+}
+
+export const projectApi = {
+  list: (params: { keyword?: string; folder?: string; page?: number; size?: number }) =>
+    unwrap<PageResult<ProjectView>>(http.get('/projects', { params })),
+  create: (payload: { name: string; description?: string; folder?: string }) =>
+    unwrap<ProjectView>(http.post('/projects', payload)),
+  update: (id: number, payload: Partial<{ name: string; description: string; folder: string; status: string }>) =>
+    unwrap<ProjectView>(http.patch(`/projects/${id}`, payload)),
+  remove: (id: number) => http.delete(`/projects/${id}`),
+  canvases: (id: number) => unwrap<CanvasView[]>(http.get(`/projects/${id}/canvases`)),
+  createCanvas: (id: number, name?: string) => unwrap<CanvasView>(http.post(`/projects/${id}/canvases`, { name })),
+  members: (id: number) => unwrap<ProjectMemberView[]>(http.get(`/projects/${id}/members`)),
+  addMember: (id: number, username: string, role: string) =>
+    unwrap<ProjectMemberView>(http.post(`/projects/${id}/members`, { username, role })),
+  updateMemberRole: (id: number, userId: number, role: string) =>
+    unwrap<ProjectMemberView>(http.patch(`/projects/${id}/members/${userId}`, { role })),
+  removeMember: (id: number, userId: number) => http.delete(`/projects/${id}/members/${userId}`)
+}
+
+export const canvasApi = {
+  detail: (id: number) => unwrap<CanvasDetail>(http.get(`/canvases/${id}`)),
+  /** baseVersion 为空表示不校验（导入）；带上则服务端做乐观锁比对，被他人改过返回 409。 */
+  saveGraph: (id: number, payload: { nodes: CanvasNodeDto[]; edges: CanvasEdgeDto[]; viewport?: string; baseVersion?: number }) =>
+    unwrap<{ version: number }>(http.put(`/canvases/${id}/graph`, payload)),
+  rename: (id: number, name: string) => unwrap<CanvasView>(http.patch(`/canvases/${id}`, { name })),
+  /** 导出画布压缩包（canvas.json + assets），素材一起打包。大文件不给超时。 */
+  exportZip: (id: number) =>
+    http.get<Blob>(`/canvases/${id}/export`, { responseType: 'blob', timeout: 0 }),
+  remove: (id: number) => http.delete(`/canvases/${id}`),
+  /** 换一张协同票据：WebSocket 握手带不了 Bearer 头，先换票再用 query 带上。 */
+  collabTicket: (id: number) => unwrap<CollabTicket>(http.post(`/canvases/${id}/collab-ticket`))
+}
+
+export const assetApi = {
+  list: (params: { type?: string; projectId?: number; page?: number; size?: number }) =>
+    unwrap<PageResult<AssetView>>(http.get('/assets', { params })),
+  importFromUrl: (url: string, name?: string) =>
+    unwrap<AssetView>(http.post('/assets/from-url', { url, name })),
+  extractAudio: (url: string, name?: string) =>
+    unwrap<AssetView>(http.post('/assets/extract-audio', { url, name })),
+  extractFrame: (url: string, name?: string, mode: 'CURRENT' | 'FIRST' | 'LAST' = 'CURRENT', time?: number) =>
+    unwrap<AssetView>(http.post('/assets/extract-frame', { url, name, mode, time })),
+  /** 按时间区间截取音视频，type 传 VIDEO / AUDIO 决定输出类型。 */
+  trim: (url: string, start: number, end: number, type?: string, name?: string) =>
+    unwrap<AssetView>(http.post('/assets/trim', { url, start, end, type, name })),
+  upload: (file: File, projectId?: number) => {
+    const form = new FormData()
+    form.append('file', file)
+    if (projectId) {
+      form.append('projectId', String(projectId))
+    }
+    return unwrap<AssetView>(http.post('/assets', form, { headers: { 'Content-Type': 'multipart/form-data' } }))
+  },
+  /** 手动把单个素材转传七牛云并回写公开 URL。 */
+  publishCloud: (id: number) =>
+    unwrap<AssetView>(http.post(`/assets/${id}/cloud`)),
+  /** 批量上云：自己名下（可按项目过滤）仍是本地地址的素材全部转传七牛。 */
+  publishAllCloud: (projectId?: number) =>
+    unwrap<{ published: number; failed: number; skipped: number; errors: string[] }>(
+      http.post('/assets/cloud-publish', { projectId })
+    ),
+  remove: (id: number) => http.delete(`/assets/${id}`)
+}
+
+export const modelApi = {
+  channels: () => unwrap<ChannelView[]>(http.get('/model-channels')),
+  createChannel: (payload: Record<string, unknown>) => unwrap<ChannelView>(http.post('/model-channels', payload)),
+  updateChannel: (id: number, payload: Record<string, unknown>) =>
+    unwrap<ChannelView>(http.patch(`/model-channels/${id}`, payload)),
+  removeChannel: (id: number) => http.delete(`/model-channels/${id}`),
+  sync: (id: number) => unwrap<{ added: number; total: number }>(http.post(`/model-channels/${id}/sync-models`)),
+  /** 向导第二步：只读取服务商 /models 目录，不落库。 */
+  catalog: (payload: { baseUrl: string; apiKey?: string; protocol?: string }) =>
+    unwrap<ModelCatalogResult>(http.post('/model-channels/catalog', payload)),
+  models: (capability?: string) => unwrap<ModelView[]>(http.get('/models', { params: { capability } })),
+  /** 按所选模型从官方目录返回画幅 / 清晰度 / 时长可选项。 */
+  options: (modelKey: string, capability?: string) =>
+    unwrap<ModelOptions>(http.get('/models/options', { params: { modelKey, capability } })),
+  /** 按当前模型与配置估价（不落库、不扣费）。 */
+  estimate: (payload: {
+    channelId?: number
+    modelKey: string
+    capability: string
+    params: Record<string, unknown>
+  }) => unwrap<EstimateResult>(http.post('/models/estimate', payload)),
+  addModel: (payload: { channelId: number; modelKey: string; displayName?: string; capability: string }) =>
+    unwrap<ModelView>(http.post('/models', payload)),
+  removeModel: (id: number) => http.delete(`/models/${id}`),
+  testChannel: (id: number) => unwrap<ChannelTestResult>(http.post(`/model-channels/${id}/test`)),
+  setModelDefault: (id: number, isDefault: boolean) =>
+    unwrap<ModelView>(http.patch(`/models/${id}/default`, { isDefault }))
+}
+
+/** 用户级设置：storage（云存储）/ reference-transport（参考素材传输）/ channel-plugins（接口插件）。 */
+/** 桌面端能力：局域网共享开关、公网中继开关、改密码（浏览器访问普通服务端时这些接口不存在）。 */
+export const desktopApi = {
+  info: () => unwrap<DesktopInfo>(http.get('/public/desktop')),
+  share: () => unwrap<DesktopShareState>(http.get('/desktop/share')),
+  setShare: (payload: { enabled: boolean; port?: number }) =>
+    unwrap<DesktopShareState>(http.post('/desktop/share', payload)),
+  relay: () => unwrap<DesktopRelayState>(http.get('/desktop/relay')),
+  setRelay: (payload: { enabled?: boolean; url?: string; room?: string; token?: string; publicPort?: number | null }) =>
+    unwrap<DesktopRelayState>(http.post('/desktop/relay', payload)),
+  changePassword: (payload: { oldPassword: string; newPassword: string }) =>
+    http.post('/auth/password', payload),
+  cloudBindings: () => unwrap<CloudBinding[]>(http.get('/cloud/bindings')),
+  cloudRemoteProjects: () =>
+    unwrap<{ records: CloudRemoteProject[] }>(http.get('/cloud/remote-projects')),
+  cloudBind: (payload: { projectId: number; cloudProjectId?: number | null }) =>
+    unwrap<Record<string, unknown>>(http.post('/cloud/bind', payload)),
+  cloudUnbind: (payload: { projectId: number }) => http.post('/cloud/unbind', payload),
+  /** 当前生效的前端版本（热更新用）。 */
+  updateCurrent: () => unwrap<UpdateCurrent>(http.get('/desktop/update/current')),
+  /** 拉取更新清单并比较版本；远端不可达会抛错。 */
+  updateCheck: () => unwrap<UpdateCheck>(http.get('/desktop/update/check', { timeout: 30000 })),
+  /** 下载并应用更新（后端解压+切换目录），成功后前端刷新页面即可。 */
+  updateApply: () => unwrap<UpdateApply>(http.post('/desktop/update/apply', null, { timeout: 300000 }))
+}
+
+export const settingApi = {
+  read: <T>(scope: string) => unwrap<T>(http.get(`/settings/${scope}`)),
+  save: <T>(scope: string, payload: unknown) => unwrap<T>(http.put(`/settings/${scope}`, payload))
+}
+
+/** 画布助手：把一句话交给已连接的文本模型，拿回一组待执行的画布动作。 */
+export const agentApi = {
+  chat: (payload: {
+    canvasId: number
+    message: string
+    history: Array<{ role: string; content: string }>
+    snapshot: { nodes: unknown[]; edges: unknown[]; selection: string[] }
+  }) => unwrap<AgentChatResult>(http.post('/agent/chat', payload, { timeout: 120000 }))
+}
+
+/** 插件中心：接口插件的安装、启停、配置、协议目录与离线试跑。 */
+export const pluginApi = {
+  list: () => unwrap<PluginView[]>(http.get('/plugins')),
+  catalog: (capability?: string) =>
+    unwrap<PluginProtocolView[]>(http.get('/plugins/catalog', { params: { capability } })),
+  presets: () => unwrap<PluginPresetView[]>(http.get('/plugins/presets')),
+  /** 插件自带的模型目录快照（聚创等服务商的公开模型清单）。 */
+  models: (pluginId = 'tokengo-engine', capability?: string) =>
+    unwrap<PluginModelItem[]>(http.get(`/plugins/${pluginId}/models`, { params: { capability } })),
+  interfaces: (pluginId = 'tokengo-engine') =>
+    unwrap<PluginInterfaceItem[]>(http.get(`/plugins/${pluginId}/interfaces`)),
+  detail: (pluginId: string) => unwrap<PluginDetail>(http.get(`/plugins/${pluginId}`)),
+  install: (payload: { manifest?: unknown; manifestText?: string; source?: string; origin?: string }) =>
+    unwrap<PluginView>(http.post('/plugins/install', payload)),
+  upload: (file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return unwrap<PluginView>(http.post('/plugins/upload', form, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    }))
+  },
+  activation: (pluginId: string, enabled: boolean) =>
+    unwrap<PluginView>(http.put(`/plugins/${pluginId}/activation`, { enabled })),
+  saveConfig: (pluginId: string, config: Record<string, unknown>) =>
+    unwrap<PluginView>(http.put(`/plugins/${pluginId}/config`, { config })),
+  remove: (pluginId: string) => http.delete(`/plugins/${pluginId}`),
+  tryProtocol: (payload: {
+    protocol: string
+    baseUrl: string
+    apiKey?: string
+    model: string
+    prompt: string
+    capability?: string
+    options?: Record<string, unknown>
+  }) => unwrap<PluginTryResult>(http.post('/plugins/try', payload)),
+  downloadPackage: (pluginId: string) =>
+    http.get(`/plugins/${pluginId}/package`, { responseType: 'blob' })
+}
+
+export const diagnosticsApi = {
+  get: () => unwrap<Diagnostics>(http.get('/diagnostics'))
+}
+
+export const jobApi = {
+  create: (payload: Record<string, unknown>) => unwrap<JobView>(http.post('/jobs', payload)),
+  get: (id: number) => unwrap<JobView>(http.get(`/jobs/${id}`)),
+  list: (params: { status?: string; canvasId?: number; page?: number; size?: number }) =>
+    unwrap<PageResult<JobView>>(http.get('/jobs', { params })),
+  cancel: (id: number) => http.post(`/jobs/${id}/cancel`)
+}
+
+export const adminApi = {
+  stats: () => unwrap<AdminStats>(http.get('/admin/stats')),
+  users: (params: { keyword?: string; page?: number; size?: number }) =>
+    unwrap<PageResult<Record<string, any>>>(http.get('/admin/users', { params })),
+  setUserStatus: (id: number, status: number) => http.patch(`/admin/users/${id}/status`, { status }),
+  jobs: (params: { status?: string; page?: number; size?: number }) =>
+    unwrap<PageResult<Record<string, any>>>(http.get('/admin/jobs', { params }))
+}
+
+export const skillApi = {
+  market: (params: { keyword?: string; category?: string }) =>
+    unwrap<SkillView[]>(http.get('/skills', { params })),
+  mine: () => unwrap<MySkillView[]>(http.get('/skills/mine')),
+  detail: (id: number, version?: string) =>
+    unwrap<SkillDetail>(http.get(`/skills/${id}`, { params: { version } })),
+  install: (id: number, version?: string) =>
+    unwrap<SkillView>(http.post(`/skills/${id}/install`, { version })),
+  setStatus: (id: number, status: number) => http.patch(`/skills/${id}/status`, { status }),
+  rollback: (id: number, version: string) =>
+    unwrap<MySkillView>(http.post(`/skills/${id}/rollback`, { version })),
+  fork: (id: number) => unwrap<SkillView>(http.post(`/skills/${id}/fork`)),
+  saveContent: (id: number, contentMd: string, changelog?: string) =>
+    unwrap<SkillDetail>(http.put(`/skills/${id}/content`, { contentMd, changelog })),
+  uninstall: (id: number) => http.delete(`/skills/${id}/install`)
+}

@@ -1,0 +1,246 @@
+package com.soartv.cloud.client;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.soartv.common.ApiResponse;
+import com.soartv.common.BizException;
+import com.soartv.common.ErrorCode;
+import com.soartv.project.entity.Canvas;
+import com.soartv.project.entity.Project;
+import com.soartv.project.mapper.CanvasMapper;
+import com.soartv.project.mapper.ProjectMapper;
+import com.soartv.security.SecurityUtils;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 桌面端的项目 ↔ 云端绑定接口。
+ *
+ * <p>绑定就是建立两条映射：project.cloud_project_id（按云端项目 id 或自动创建）与
+ * canvas.cloud_canvas_id（按画布【名称】对齐——两台机器各自有同名画布，映射到云端同一张，
+ * 桥接才有意义）。绑定完成立即推一版初始快照并拉起实时桥接。
+ *
+ * <p>前提：设置里已配置 app.cloud-sync.*（云端地址 + 账号）；云端账号必须是该项目的
+ * 所有者或成员，否则云端接口会 403，这里原样把错误抛给前端。
+ */
+@RestController
+@RequestMapping("/api/cloud")
+@ConditionalOnProperty(name = "app.cloud-sync.enabled", havingValue = "true")
+public class CloudBindController {
+
+    private static final Logger log = LoggerFactory.getLogger(CloudBindController.class);
+
+    private final ProjectMapper projectMapper;
+    private final CanvasMapper canvasMapper;
+    private final CloudSyncClient client;
+    private final CloudSyncService syncService;
+    private final CloudBridgeService bridgeService;
+    private final ObjectMapper objectMapper;
+
+    public CloudBindController(ProjectMapper projectMapper, CanvasMapper canvasMapper,
+                               CloudSyncClient client, CloudSyncService syncService,
+                               CloudBridgeService bridgeService, ObjectMapper objectMapper) {
+        this.projectMapper = projectMapper;
+        this.canvasMapper = canvasMapper;
+        this.client = client;
+        this.syncService = syncService;
+        this.bridgeService = bridgeService;
+        this.objectMapper = objectMapper;
+    }
+
+    public record BindRequest(Long projectId, Long cloudProjectId) {
+    }
+
+    public record UnbindRequest(Long projectId) {
+    }
+
+    /** 已绑定的项目与画布映射，附带桥接实时状态。 */
+    @GetMapping("/bindings")
+    public ApiResponse<List<Map<String, Object>>> bindings() {
+        long userId = SecurityUtils.currentUserId();
+        List<Project> projects = projectMapper.selectList(new LambdaQueryWrapper<Project>()
+                .eq(Project::getUserId, userId)
+                .eq(Project::getDeleted, 0)
+                .isNotNull(Project::getCloudProjectId));
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Project project : projects) {
+            Map<String, Object> view = new LinkedHashMap<>();
+            view.put("projectId", project.getId());
+            view.put("name", project.getName());
+            view.put("cloudProjectId", project.getCloudProjectId());
+            List<Map<String, Object>> canvases = new ArrayList<>();
+            for (Canvas canvas : canvasesOf(project.getId())) {
+                if (canvas.getCloudCanvasId() == null) {
+                    continue;
+                }
+                Map<String, Object> cv = new LinkedHashMap<>();
+                cv.put("canvasId", canvas.getId());
+                cv.put("name", canvas.getName());
+                cv.put("cloudCanvasId", canvas.getCloudCanvasId());
+                CloudBridgeService.BridgeStatus status = bridgeService.statusOf(canvas.getId());
+                cv.put("bridging", status.bridging());
+                cv.put("bridgeError", status.lastError());
+                canvases.add(cv);
+            }
+            view.put("canvases", canvases);
+            out.add(view);
+        }
+        return ApiResponse.ok(out);
+    }
+
+    /** 云端项目列表（绑定选择用）。 */
+    @GetMapping("/remote-projects")
+    public ApiResponse<JsonNode> remoteProjects() {
+        try {
+            return ApiResponse.ok(client.listProjects());
+        } catch (Exception ex) {
+            throw new BizException(com.soartv.common.ErrorCode.BAD_REQUEST, "读取云端项目失败: " + ex.getMessage());
+        }
+    }
+
+    /**
+     * 绑定：云端项目可传 id（绑定已有）或不传（按本地项目名新建）。
+     * 刻意不开事务——方法里要做多次云端网络调用，网络失败随时可重试，
+     * 本地映射落库逐条提交，半途失败重绑一次即可收敛。
+     */
+    @PostMapping("/bind")
+    public ApiResponse<Map<String, Object>> bind(@RequestBody BindRequest req) {
+        long userId = SecurityUtils.currentUserId();
+        Project project = projectMapper.selectById(req.projectId());
+        if (project == null || project.getDeleted() != null && project.getDeleted() == 1) {
+            throw BizException.notFound("项目");
+        }
+        if (project.getUserId() == null || userId != project.getUserId()) {
+            throw new BizException(ErrorCode.FORBIDDEN, "只能绑定自己的项目");
+        }
+
+        long cloudProjectId = req.cloudProjectId() != null ? req.cloudProjectId() : 0;
+        if (cloudProjectId <= 0) {
+            try {
+                cloudProjectId = client.createProject(project.getName(), "");
+            } catch (Exception ex) {
+                throw new BizException(ErrorCode.BAD_REQUEST, "云端建项目失败: " + ex.getMessage());
+            }
+        }
+
+        // 云端画布按名称对齐：同名画布映射到云端同一张，两台机器各自绑定同名画布即可桥接
+        Map<String, Long> cloudCanvasIds = new HashMap<>();
+        try {
+            JsonNode cloudCanvases = client.listCanvases(cloudProjectId);
+            if (cloudCanvases != null && cloudCanvases.isArray()) {
+                for (JsonNode item : cloudCanvases) {
+                    cloudCanvasIds.put(item.path("name").asText(""), item.path("id").asLong());
+                }
+            }
+        } catch (Exception ex) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "读取云端画布列表失败: " + ex.getMessage());
+        }
+
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Canvas canvas : canvasesOf(project.getId())) {
+            Long cloudCanvasId = canvas.getCloudCanvasId();
+            if (cloudCanvasId == null) {
+                cloudCanvasId = cloudCanvasIds.get(canvas.getName());
+                if (cloudCanvasId == null) {
+                    try {
+                        cloudCanvasId = client.createCanvas(cloudProjectId, canvas.getName());
+                    } catch (Exception ex) {
+                        throw new BizException(ErrorCode.BAD_REQUEST,
+                                "云端建画布「" + canvas.getName() + "」失败: " + ex.getMessage());
+                    }
+                }
+                canvas.setCloudCanvasId(cloudCanvasId);
+                canvasMapper.updateById(canvas);
+            }
+            Map<String, Object> cv = new LinkedHashMap<>();
+            cv.put("canvasId", canvas.getId());
+            cv.put("name", canvas.getName());
+            cv.put("cloudCanvasId", cloudCanvasId);
+            result.add(cv);
+        }
+
+        project.setCloudProjectId(cloudProjectId);
+        projectMapper.updateById(project);
+
+        // 绑定完成：立即推初始快照 + 拉起实时桥接（失败不回滚绑定，桥接会自动重连）
+        for (Map<String, Object> cv : result) {
+            long canvasId = ((Number) cv.get("canvasId")).longValue();
+            long cloudCanvasId = ((Number) cv.get("cloudCanvasId")).longValue();
+            syncService.pushImmediately(canvasId);
+            bridgeService.startBridge(canvasId, cloudCanvasId);
+        }
+
+        log.info("项目绑定云端 projectId={} cloudProjectId={} canvases={}",
+                project.getId(), cloudProjectId, result.size());
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("projectId", project.getId());
+        out.put("cloudProjectId", cloudProjectId);
+        out.put("canvases", result);
+        return ApiResponse.ok(out);
+    }
+
+    /** 解绑：清掉映射、停掉桥接。云端项目与快照保留不动。 */
+    @PostMapping("/unbind")
+    public ApiResponse<Void> unbind(@RequestBody UnbindRequest req) {
+        long userId = SecurityUtils.currentUserId();
+        Project project = projectMapper.selectById(req.projectId());
+        if (project == null || !String.valueOf(userId).equals(String.valueOf(project.getUserId()))) {
+            throw BizException.notFound("项目");
+        }
+        for (Canvas canvas : canvasesOf(project.getId())) {
+            bridgeService.stopBridge(canvas.getId());
+            if (canvas.getCloudCanvasId() != null) {
+                canvas.setCloudCanvasId(null);
+                canvasMapper.updateById(canvas);
+            }
+        }
+        project.setCloudProjectId(null);
+        projectMapper.updateById(project);
+        return ApiResponse.ok();
+    }
+
+    private List<Canvas> canvasesOf(Long projectId) {
+        return canvasMapper.selectList(new LambdaQueryWrapper<Canvas>()
+                .eq(Canvas::getProjectId, projectId)
+                .eq(Canvas::getDeleted, 0)
+                .orderByAsc(Canvas::getId));
+    }
+
+    /** 启动时扫描已绑定的画布，自动恢复桥接（断电重启后不用重新绑定）。 */
+    @org.springframework.context.event.EventListener(
+            org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    public void resumeBridgesOnBoot() {
+        try {
+            List<Project> projects = projectMapper.selectList(new LambdaQueryWrapper<Project>()
+                    .eq(Project::getDeleted, 0)
+                    .isNotNull(Project::getCloudProjectId));
+            List<long[]> pairs = new ArrayList<>();
+            for (Project project : projects) {
+                for (Canvas canvas : canvasesOf(project.getId())) {
+                    if (canvas.getCloudCanvasId() != null) {
+                        pairs.add(new long[]{canvas.getId(), canvas.getCloudCanvasId()});
+                    }
+                }
+            }
+            if (!pairs.isEmpty()) {
+                bridgeService.startAll(pairs);
+                log.info("启动时恢复云桥接 {} 张画布", pairs.size());
+            }
+        } catch (Exception ex) {
+            log.warn("启动恢复云桥接失败: {}", ex.getMessage());
+        }
+    }
+}

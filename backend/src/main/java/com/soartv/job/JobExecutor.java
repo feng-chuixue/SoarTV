@@ -1,0 +1,394 @@
+package com.soartv.job;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.soartv.asset.AssetService;
+import com.soartv.asset.FileStorageService;
+import com.soartv.asset.entity.Asset;
+import com.soartv.common.BizException;
+import com.soartv.common.CryptoService;
+import com.soartv.common.ErrorCode;
+import com.soartv.config.AppProperties;
+import com.soartv.job.entity.GenerationJob;
+import com.soartv.job.mapper.GenerationJobMapper;
+import com.soartv.job.provider.AudioProvider;
+import com.soartv.job.provider.JobCanceledException;
+import com.soartv.job.provider.MediaResult;
+import com.soartv.job.provider.ProviderHttp;
+import com.soartv.job.provider.ProviderRequest;
+import com.soartv.job.provider.VideoProvider;
+import com.soartv.model.entity.ModelChannel;
+import com.soartv.model.mapper.ModelChannelMapper;
+import com.soartv.plugin.PluginDtos.ProviderDef;
+import com.soartv.plugin.PluginProtocolResolver;
+import com.soartv.plugin.MediaReferenceResolver;
+import com.soartv.plugin.PluginRuntime;
+import com.soartv.plugin.PluginService;
+import com.soartv.project.NodeStateService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Async;
+import org.springframework.stereotype.Component;
+
+import java.time.LocalDateTime;
+import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/**
+ * 异步执行生成任务：文本与图片走 OpenAI 兼容协议内联实现，
+ * 视频与音频按渠道协议分发给 job.provider 下的具体实现（OpenAI / 火山方舟 / 可灵 / TTS）。
+ */
+@Component
+public class JobExecutor {
+
+    private static final Logger log = LoggerFactory.getLogger(JobExecutor.class);
+
+    private final GenerationJobMapper jobMapper;
+    private final ModelChannelMapper channelMapper;
+    private final CryptoService cryptoService;
+    private final FileStorageService storageService;
+    private final AssetService assetService;
+    private final NodeStateService nodeStateService;
+    private final ProviderHttp providerHttp;
+    private final ObjectMapper objectMapper;
+    private final AppProperties.Job jobProps;
+    private final Map<String, VideoProvider> videoProviders;
+    private final Map<String, AudioProvider> audioProviders;
+    private final PluginProtocolResolver pluginResolver;
+    private final PluginService pluginService;
+    private final PluginRuntime pluginRuntime;
+    private final MediaReferenceResolver referenceResolver;
+
+    public JobExecutor(GenerationJobMapper jobMapper, ModelChannelMapper channelMapper, CryptoService cryptoService,
+                       FileStorageService storageService, AssetService assetService, NodeStateService nodeStateService,
+                       ProviderHttp providerHttp, ObjectMapper objectMapper,
+                       AppProperties appProperties, List<VideoProvider> videoProviders,
+                       List<AudioProvider> audioProviders, PluginProtocolResolver pluginResolver,
+                       PluginService pluginService, PluginRuntime pluginRuntime,
+                       MediaReferenceResolver referenceResolver) {
+        this.jobMapper = jobMapper;
+        this.channelMapper = channelMapper;
+        this.cryptoService = cryptoService;
+        this.storageService = storageService;
+        this.assetService = assetService;
+        this.nodeStateService = nodeStateService;
+        this.providerHttp = providerHttp;
+        this.objectMapper = objectMapper;
+        this.jobProps = appProperties.getJob();
+        this.videoProviders = videoProviders.stream()
+                .collect(Collectors.toMap(VideoProvider::protocol, Function.identity()));
+        this.audioProviders = audioProviders.stream()
+                .collect(Collectors.toMap(AudioProvider::protocol, Function.identity()));
+        this.pluginResolver = pluginResolver;
+        this.pluginService = pluginService;
+        this.pluginRuntime = pluginRuntime;
+        this.referenceResolver = referenceResolver;
+    }
+
+    @Async("generationExecutor")
+    public void runAsync(Long jobId) {
+        GenerationJob job = jobMapper.selectById(jobId);
+        if (job == null || "CANCELED".equals(job.getStatus())) {
+            return;
+        }
+        job.setStatus("RUNNING");
+        job.setProgress(5);
+        job.setStartedAt(LocalDateTime.now());
+        jobMapper.updateById(job);
+
+        try {
+            ModelChannel channel = channelMapper.selectById(job.getChannelId());
+            if (channel == null) {
+                throw BizException.badRequest("模型渠道不存在");
+            }
+            String apiKey = cryptoService.decrypt(channel.getApiKeyCipher());
+            Map<String, Object> params = readParams(job.getParams());
+
+            // 选了具体接口插件时按清单执行；没选就走原来的内置 Provider，老配置不受影响。
+            String pluginProtocol = pluginResolver.resolve(job.getUserId(), channel, job.getModelKey());
+            if (pluginProtocol != null) {
+                ProviderDef def = pluginService.providerFor(job.getUserId(), pluginProtocol);
+                if (def == null) {
+                    throw BizException.badRequest("接口类型未安装或已停用：" + pluginProtocol
+                            + "，请到插件中心启用对应接口插件");
+                }
+                runByPlugin(job, channel, apiKey, params, def);
+            } else {
+
+            switch (job.getCapability()) {
+                case "TEXT" -> runText(job, channel, apiKey, params);
+                case "IMAGE" -> runImage(job, channel, apiKey, params);
+                case "VIDEO" -> runVideo(job, channel, apiKey, params);
+                case "AUDIO" -> runAudio(job, channel, apiKey, params);
+                default -> throw new BizException(ErrorCode.BAD_REQUEST,
+                        "不支持的生成能力：" + job.getCapability());
+            }
+            }
+
+            job.setStatus("SUCCEEDED");
+            job.setProgress(100);
+            job.setFinishedAt(LocalDateTime.now());
+            jobMapper.updateById(job);
+            syncNode(job);
+        } catch (JobCanceledException e) {
+            log.info("任务已被取消，停止执行 jobId={}", jobId);
+        } catch (BizException e) {
+            fail(job, e.getMessage());
+        } catch (Exception e) {
+            log.error("生成任务失败 jobId={}", jobId, e);
+            fail(job, "生成失败：" + rootMessage(e));
+        }
+    }
+
+    /** 按插件清单执行：表达式引擎拼请求 → 同步/轮询 → 结果落盘并回写任务。 */
+    private void runByPlugin(GenerationJob job, ModelChannel channel, String apiKey,
+                             Map<String, Object> params, ProviderDef def) {
+        Map<String, Object> requestParams = new LinkedHashMap<>(params);
+        // 画布里的关联资产是本站相对地址，先换成渠道能读的公网 URL（或 data URL）再拼请求体。
+        requestParams.put("references", referenceResolver.resolve(
+                def, channel.getBaseUrl(), apiKey, requestParams.get("references"), job.getUserId()));
+        requestParams.put("pluginConfig", pluginService.configFor(job.getUserId(), def.pluginId()));
+        Map<String, Object> request = pluginRuntime.buildRequest(job.getModelKey(), job.getPrompt(),
+                job.getCapability(), requestParams, def);
+        PluginRuntime.Context context = pluginRuntime.context(def, channel.getBaseUrl(), apiKey, "", request);
+        PluginRuntime.Outcome outcome = pluginRuntime.generate(context,
+                percent -> updateProgress(job, percent),
+                () -> isCanceled(job.getId()),
+                jobProps.getVideoTimeoutSeconds(),
+                jobProps.getPollIntervalMillis());
+
+        if ("TEXT".equals(job.getCapability())) {
+            if (outcome.text() == null || outcome.text().isBlank()) {
+                throw BizException.badRequest("接口插件没有返回文本内容");
+            }
+            job.setResultText(outcome.text());
+            job.setProgress(90);
+            jobMapper.updateById(job);
+            return;
+        }
+        PluginRuntime.Media media = outcome.media().isEmpty() ? null : outcome.media().get(0);
+        if (media == null) {
+            throw BizException.badRequest("接口插件没有返回可用的生成结果");
+        }
+        String name = "生成的" + ("IMAGE".equals(job.getCapability()) ? "图片"
+                : "AUDIO".equals(job.getCapability()) ? "音频" : "视频") + " #" + job.getId();
+        FileStorageService.StoredFile stored;
+        if (media.inlineBytes() != null && media.inlineBytes().length > 0) {
+            stored = storageService.writeBytes(media.inlineBytes(), media.ext(), media.mime(), name);
+        } else if (media.url() != null && !media.url().isBlank()) {
+            stored = storageService.download(media.url(), name + "." + media.ext());
+        } else {
+            throw BizException.badRequest("接口插件没有返回可用的生成结果");
+        }
+        Asset asset = assetService.createGenerated(job.getUserId(), job.getProjectId(), job.getCapability(),
+                name, stored.url(), stored.mime() == null ? media.mime() : stored.mime(), stored.size());
+        job.setResultAssetId(asset.getId());
+        job.setProgress(95);
+        jobMapper.updateById(job);
+    }
+
+    private void runText(GenerationJob job, ModelChannel channel, String apiKey, Map<String, Object> params) {
+        String system = stringParam(params, "system");
+        List<Map<String, String>> messages = new java.util.ArrayList<>();
+        if (system != null && !system.isBlank()) {
+            messages.add(Map.of("role", "system", "content", system));
+        }
+        messages.add(Map.of("role", "user", "content", job.getPrompt() == null ? "" : job.getPrompt()));
+
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("model", job.getModelKey());
+        body.put("messages", messages);
+        body.put("temperature", params.getOrDefault("temperature", 0.7));
+        if (params.get("maxTokens") instanceof Number n) {
+            body.put("max_tokens", n.intValue());
+        }
+
+        JsonNode resp = providerHttp.post(channel, apiKey, "/chat/completions", body);
+        String content = resp.path("choices").path(0).path("message").path("content").asText(null);
+        if (content == null || content.isBlank()) {
+            throw BizException.badRequest("模型没有返回文本内容");
+        }
+        job.setResultText(content);
+        job.setProgress(90);
+        jobMapper.updateById(job);
+    }
+
+    private void runImage(GenerationJob job, ModelChannel channel, String apiKey, Map<String, Object> params) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("model", job.getModelKey());
+        body.put("prompt", job.getPrompt() == null ? "" : job.getPrompt());
+        body.put("n", 1);
+        body.put("size", params.getOrDefault("size", "1024x1024"));
+        body.put("response_format", "url");
+
+        JsonNode resp = providerHttp.post(channel, apiKey, "/images/generations", body);
+        JsonNode first = resp.path("data").path(0);
+        String url = first.path("url").asText(null);
+        String b64 = first.path("b64_json").asText(null);
+
+        FileStorageService.StoredFile stored;
+        if (url != null && !url.isBlank()) {
+            stored = storageService.download(url, "generated.png");
+        } else if (b64 != null && !b64.isBlank()) {
+            stored = storageService.writeBytes(Base64.getDecoder().decode(b64), "png", "image/png", "generated.png");
+        } else {
+            throw BizException.badRequest("模型没有返回图片结果");
+        }
+
+        Asset asset = assetService.createGenerated(job.getUserId(), job.getProjectId(), "IMAGE",
+                "生成的图片 #" + job.getId(), stored.url(), stored.mime(), stored.size());
+        job.setResultAssetId(asset.getId());
+        job.setProgress(90);
+        jobMapper.updateById(job);
+    }
+
+    private void runVideo(GenerationJob job, ModelChannel channel, String apiKey, Map<String, Object> params) {
+        VideoProvider provider = resolveVideoProvider(channel.getProtocol());
+        ProviderRequest request = buildRequest(job, channel, apiKey, params);
+        MediaResult result = provider.generate(request);
+        storeMedia(job, result, "VIDEO", "生成的视频 #" + job.getId(), "video/mp4");
+    }
+
+    private void runAudio(GenerationJob job, ModelChannel channel, String apiKey, Map<String, Object> params) {
+        AudioProvider provider = resolveAudioProvider(channel.getProtocol());
+        ProviderRequest request = buildRequest(job, channel, apiKey, params);
+        MediaResult result = provider.synthesize(request);
+        storeMedia(job, result, "AUDIO", "生成的音频 #" + job.getId(), "audio/mpeg");
+    }
+
+    private ProviderRequest buildRequest(GenerationJob job, ModelChannel channel, String apiKey,
+                                         Map<String, Object> params) {
+        return new ProviderRequest(channel, apiKey, job.getModelKey(), job.getPrompt(), params,
+                percent -> updateProgress(job, percent),
+                () -> isCanceled(job.getId()),
+                jobProps.getVideoTimeoutSeconds(),
+                jobProps.getPollIntervalMillis());
+    }
+
+    private VideoProvider resolveVideoProvider(String protocol) {
+        VideoProvider provider = videoProviders.get(normalize(protocol));
+        if (provider == null) {
+            throw new BizException(ErrorCode.BAD_REQUEST,
+                    "该渠道协议（" + protocol + "）暂不支持视频生成，可选：" + String.join(" / ", videoProtocols()));
+        }
+        return provider;
+    }
+
+    private AudioProvider resolveAudioProvider(String protocol) {
+        AudioProvider provider = audioProviders.get(normalize(protocol));
+        if (provider == null) {
+            throw new BizException(ErrorCode.BAD_REQUEST,
+                    "该渠道协议（" + protocol + "）暂不支持音频生成，可选：" + String.join(" / ", audioProviders.keySet()));
+        }
+        return provider;
+    }
+
+    private Set<String> videoProtocols() {
+        return new LinkedHashSet<>(videoProviders.keySet());
+    }
+
+    /** CUSTOM 视为 OpenAI 兼容网关，复用同一套路径。 */
+    private String normalize(String protocol) {
+        return protocol == null || "CUSTOM".equalsIgnoreCase(protocol) ? "OPENAI" : protocol.toUpperCase();
+    }
+
+    private void storeMedia(GenerationJob job, MediaResult result, String type, String name, String fallbackMime) {
+        FileStorageService.StoredFile stored;
+        if (result.hasInlineBytes()) {
+            stored = storageService.writeBytes(result.inlineBytes(), result.ext(), result.mime(), name);
+        } else if (result.url() != null && !result.url().isBlank()) {
+            stored = storageService.download(result.url(), result.headers(), name + "." + result.ext());
+        } else {
+            throw BizException.badRequest("渠道没有返回可用的生成结果");
+        }
+        Asset asset = assetService.createGenerated(job.getUserId(), job.getProjectId(), type, name,
+                stored.url(), stored.mime() == null ? fallbackMime : stored.mime(), stored.size());
+        job.setResultAssetId(asset.getId());
+        job.setProgress(95);
+        jobMapper.updateById(job);
+    }
+
+    private void updateProgress(GenerationJob job, int percent) {
+        job.setProgress(Math.max(5, Math.min(95, percent)));
+        jobMapper.updateById(job);
+        // 顺带把进度推给同一张画布的其他人（服务端内部按 2.5s 节流）
+        nodeStateService.updateProgress(job.getCanvasId(), job.getNodeKey(), job.getProgress());
+    }
+
+    private boolean isCanceled(Long jobId) {
+        GenerationJob current = jobMapper.selectById(jobId);
+        return current != null && "CANCELED".equals(current.getStatus());
+    }
+
+    /** 成功后把结果地址写回画布节点，刷新页面也能看到产物。 */
+    private void syncNode(GenerationJob job) {
+        if (job.getCanvasId() == null || job.getNodeKey() == null) {
+            return;
+        }
+        Map<String, Object> extra = new LinkedHashMap<>();
+        extra.put("jobId", job.getId());
+        if (job.getResultText() != null) {
+            extra.put("text", job.getResultText());
+        }
+        if (job.getResultAssetId() != null) {
+            extra.put("assetId", job.getResultAssetId());
+            assetService.listByIds(job.getUserId(), List.of(job.getResultAssetId()))
+                    .stream().findFirst()
+                    .ifPresent(a -> extra.put("url", a.url()));
+        }
+        nodeStateService.update(job.getCanvasId(), job.getNodeKey(), "DONE", extra, job.getUserId());
+    }
+
+    private void fail(GenerationJob job, String message) {
+        GenerationJob current = jobMapper.selectById(job.getId());
+        if (current != null && "CANCELED".equals(current.getStatus())) {
+            return;
+        }
+        job.setStatus("FAILED");
+        job.setErrorMessage(message == null ? "生成失败" : (message.length() > 900 ? message.substring(0, 900) : message));
+        job.setFinishedAt(LocalDateTime.now());
+        jobMapper.updateById(job);
+        if (job.getCanvasId() != null && job.getNodeKey() != null) {
+            Map<String, Object> extra = new LinkedHashMap<>();
+            extra.put("error", job.getErrorMessage());
+            nodeStateService.update(job.getCanvasId(), job.getNodeKey(), "ERROR", extra, job.getUserId());
+        }
+    }
+
+    private Map<String, Object> readParams(String json) {
+        if (json == null || json.isBlank()) {
+            return new LinkedHashMap<>();
+        }
+        try {
+            return objectMapper.readValue(json, new com.fasterxml.jackson.core.type.TypeReference<>() {
+            });
+        } catch (Exception e) {
+            return new LinkedHashMap<>();
+        }
+    }
+
+    private String stringParam(Map<String, Object> params, String key) {
+        Object value = params.get(key);
+        return value == null ? null : String.valueOf(value);
+    }
+
+    private String rootMessage(Throwable e) {
+        Throwable cursor = e;
+        while (cursor.getCause() != null && cursor.getCause() != cursor) {
+            cursor = cursor.getCause();
+        }
+        if (cursor instanceof java.net.ConnectException) {
+            return "无法连接模型渠道，请检查 Base URL 是否正确、服务是否已启动";
+        }
+        if (cursor instanceof java.net.SocketTimeoutException) {
+            return "模型渠道响应超时，请稍后重试或更换渠道";
+        }
+        return cursor.getMessage() == null ? cursor.getClass().getSimpleName() : cursor.getMessage();
+    }
+}

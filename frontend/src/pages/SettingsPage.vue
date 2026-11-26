@@ -1,0 +1,1102 @@
+<template>
+  <div class="page">
+    <header class="page-head">
+      <div>
+        <h1>设置</h1>
+        <p class="muted">模型渠道、默认模型与运行诊断都在这里，配一次就能在整个工作台复用。</p>
+      </div>
+    </header>
+
+    <el-tabs v-model="tab" class="tabs">
+      <el-tab-pane label="模型渠道" name="channels">
+        <ModelsPage embedded />
+      </el-tab-pane>
+
+      <el-tab-pane label="默认模型" name="defaults">
+        <p class="hint">
+          为每种能力指定一个默认模型。画布上不显式选模型时，任务会自动走这里的默认项；
+          未指定时回退到默认渠道下的第一个可用模型。
+        </p>
+
+        <div class="default-grid">
+          <article v-for="slot in slots" :key="slot.capability" class="default-card surface">
+            <header>
+              <span class="cap" :class="slot.capability.toLowerCase()">{{ slot.label }}</span>
+              <span v-if="slot.current" class="current">{{ slot.current }}</span>
+            </header>
+            <el-select
+              :model-value="defaults[slot.capability] ?? null"
+              :placeholder="slot.options.length ? `选择默认模型（${slot.options.length} 个可选）` : '未指定默认模型'"
+              clearable
+              style="width: 100%"
+              :disabled="loadingDefaults"
+              @change="(value: any) => changeDefault(slot.capability, value)"
+            >
+              <el-option-group v-for="group in slot.groups" :key="group.id" :label="group.label">
+                <el-option
+                  v-for="model in group.options"
+                  :key="model.id"
+                  :label="model.displayName"
+                  :value="model.id"
+                />
+              </el-option-group>
+            </el-select>
+            <p v-if="slot.options.length === 0" class="empty">
+              还没有 {{ slot.label }} 模型，<router-link :to="{ path: '/settings', query: { tab: 'channels' } }">去「模型渠道」添加</router-link>。
+            </p>
+          </article>
+        </div>
+
+        <section class="surface common-form">
+          <header class="common-head">
+            <div>
+              <h3>通用提示词</h3>
+              <p class="hint sm">
+                按能力自由添加，画布节点上「通用提示词」下拉会读取这里的内容；切换另一条时会替换掉正文里上一条通用提示词。
+              </p>
+            </div>
+          </header>
+
+          <div class="common-tabs">
+            <button
+              v-for="cap in COMMON_PROMPT_CAPABILITIES"
+              :key="cap"
+              type="button"
+              :class="{ on: commonCapability === cap }"
+              @click="commonCapability = cap"
+            >
+              {{ capabilityLabel(cap) }}
+            </button>
+          </div>
+
+          <div class="common-list">
+            <article v-for="(item, index) in commonPrompts[commonCapability]" :key="index" class="common-item">
+              <input v-model="item.label" class="common-name" placeholder="显示名称，例如 三视图" />
+              <textarea v-model="item.text" class="common-text" rows="3" placeholder="填写完整提示词，点击节点上的通用提示词时会插入到正文最上方" />
+              <button type="button" class="common-del" title="删除这条" @click="removeCommonPrompt(index)">删除</button>
+            </article>
+            <p v-if="!commonPrompts[commonCapability]?.length" class="empty">
+              还没有{{ capabilityLabel(commonCapability) }}通用提示词，点下面「添加一条」开始写。
+            </p>
+          </div>
+
+          <footer class="common-foot">
+            <button type="button" class="btn-ghost" @click="addCommonPrompt">＋ 添加一条</button>
+            <button type="button" class="btn-primary" :disabled="savingCommon" @click="saveCommonPrompts">
+              {{ savingCommon ? '保存中…' : '保存通用提示词' }}
+            </button>
+          </footer>
+        </section>
+      </el-tab-pane>
+
+      <el-tab-pane label="参考素材" name="reference">
+        <p class="hint">
+          参考图 / 视频 / 音频怎么送到模型。默认按接口格式处理；第三方接口要求不同，可以分别调整。
+        </p>
+        <div class="ref-list">
+          <label v-for="kind in mediaKinds" :key="kind.key" class="ref-row surface">
+            <span class="ref-name">{{ kind.label }}</span>
+            <el-select v-model="transport[kind.key]" style="width: 268px" @change="saveTransport">
+              <el-option value="auto" label="自动，按协议处理" />
+              <el-option value="inline" label="直接传素材（文件 / Base64）" />
+              <el-option value="url" label="上传到我的对象存储" />
+              <el-option value="link" label="手动填写 HTTPS 链接" />
+            </el-select>
+          </label>
+        </div>
+        <p class="hint sm">
+          「直接传素材」用当前协议支持的文件或 Base64，需要服务商支持；选「上传到我的对象存储」时会走「存储」里启用的云存储。
+        </p>
+      </el-tab-pane>
+
+      <el-tab-pane label="存储" name="storage">
+        <div class="store-cards">
+          <div class="diag-card surface">
+            <span class="diag-label">本地素材</span>
+            <strong>{{ diagnostics ? formatBytes(diagnostics.storageBytes) : '—' }}</strong>
+            <small>
+              {{ diagnostics?.storageFiles ?? 0 }} 个文件 · 单文件上限 {{ diagnostics?.maxFileMb ?? '-' }} MB
+            </small>
+          </div>
+          <div class="diag-card surface">
+            <span class="diag-label">本地目录</span>
+            <strong class="store-path">{{ diagnostics?.storagePath || '—' }}</strong>
+            <small>Web 版固定在后端 uploads/，可在 application.yml 调整</small>
+          </div>
+        </div>
+
+        <section class="surface store-form">
+          <header class="store-head">
+            <div>
+              <h3>云存储</h3>
+              <p class="hint sm">
+                配置后素材默认仍只存本机；只有三种情况会上传云存储：云端协同桥接在线时的新素材（协作者直接从云存储拉取）、你在共享面板手动点「素材上云」、以及模型要求公网地址时自动转传。本地副本始终保留，上传失败会当场报错，不会静默丢图。
+              </p>
+            </div>
+            <el-switch v-model="cloud.enabled" />
+          </header>
+
+          <div class="store-grid">
+            <label>
+              <span>服务商</span>
+              <el-select v-model="cloud.provider" style="width: 100%" @change="applyCloudProvider">
+                <el-option v-for="item in CLOUD_PROVIDERS" :key="item.value" :value="item.value" :label="item.label" />
+              </el-select>
+            </label>
+            <label>
+              <span>{{ cloudPreset.endpointLabel }}</span>
+              <el-input v-model="cloud.endpoint" :placeholder="cloudPreset.endpointPlaceholder" />
+            </label>
+            <label>
+              <span>{{ cloudPreset.regionLabel }}</span>
+              <el-select
+                v-if="cloud.provider === 'qiniu'"
+                v-model="cloud.region"
+                filterable
+                allow-create
+                style="width: 100%"
+                placeholder="z0"
+              >
+                <el-option value="z0" label="z0 · 华东" />
+                <el-option value="z1" label="z1 · 华北" />
+                <el-option value="z2" label="z2 · 华南" />
+                <el-option value="na0" label="na0 · 北美" />
+                <el-option value="as0" label="as0 · 东南亚" />
+              </el-select>
+              <el-input v-else v-model="cloud.region" :placeholder="cloudPreset.regionPlaceholder" />
+            </label>
+            <label>
+              <span>Bucket</span>
+              <el-input v-model="cloud.bucket" placeholder="soartv-media" />
+            </label>
+            <label>
+              <span>Access Key</span>
+              <el-input v-model="cloud.accessKey" :placeholder="cloud.provider === 'qiniu' ? 'Qiniu AccessKey' : 'AKIA…'" />
+            </label>
+            <label>
+              <span>Secret Key</span>
+              <el-input v-model="cloud.secretKey" type="password" show-password placeholder="••••••••" />
+            </label>
+            <label class="wide">
+              <span>公开访问域名（可选）</span>
+              <el-input v-model="cloud.publicBaseUrl" placeholder="https://cdn.example.com" />
+            </label>
+            <label>
+              <span>路径前缀</span>
+              <el-input v-model="cloud.prefix" placeholder="soartv/" />
+            </label>
+          </div>
+          <p v-if="cloud.provider === 'qiniu'" class="store-note">
+            七牛云 Kodo：Access Key / Secret Key 在密钥管理里获取。存储区域与上传域名都可以留空——服务端会按 Bucket 所在区域自动探测；只有想手动指定时才需要填（z0 华东、z1 华北、z2 华南、na0 北美、as0 东南亚）。
+          </p>
+
+          <footer class="store-foot">
+            <span v-if="storageState" class="store-state">{{ storageState }}</span>
+            <button class="btn-ghost" @click="checkStorage">检查配置</button>
+            <button class="btn-primary" :disabled="savingStorage" @click="saveStorage">
+              {{ savingStorage ? '保存中…' : '保存' }}
+            </button>
+          </footer>
+        </section>
+      </el-tab-pane>
+
+      <el-tab-pane v-if="desktop" label="共享" name="share">
+        <DesktopSharePanel />
+      </el-tab-pane>
+
+      <el-tab-pane label="诊断" name="diagnostics">
+        <div v-if="!diagnostics" class="loading-line">加载中…</div>
+        <template v-else>
+          <div class="diag-grid">
+            <div class="diag-card surface">
+              <span class="diag-label">服务</span>
+              <strong>{{ diagnostics.appName }}</strong>
+              <small>Java {{ diagnostics.javaVersion }}</small>
+            </div>
+            <div class="diag-card surface">
+              <span class="diag-label">数据库</span>
+              <strong>{{ diagnostics.database }}</strong>
+              <small>MySQL {{ diagnostics.databaseVersion }}</small>
+            </div>
+            <div class="diag-card surface">
+              <span class="diag-label">存储占用</span>
+              <strong>{{ formatBytes(diagnostics.storageBytes) }}</strong>
+              <small>{{ diagnostics.storageFiles }} 个文件 · 单文件上限 {{ diagnostics.maxFileMb }} MB</small>
+            </div>
+            <div class="diag-card surface">
+              <span class="diag-label">任务</span>
+              <strong>{{ diagnostics.jobsRunning }} 进行中</strong>
+              <small>成功 {{ diagnostics.jobsSucceeded }} · 失败 {{ diagnostics.jobsFailed }}</small>
+            </div>
+            <div class="diag-card surface">
+              <span class="diag-label">渠道</span>
+              <strong>{{ diagnostics.channelsEnabled }} / {{ diagnostics.channels }}</strong>
+              <small>已启用 / 全部</small>
+            </div>
+            <div class="diag-card surface">
+              <span class="diag-label">已启用技能</span>
+              <strong>{{ diagnostics.skills }}</strong>
+              <small><router-link to="/skills" class="link">去技能市场</router-link></small>
+            </div>
+          </div>
+
+          <section class="diag-detail surface">
+            <h3>连接与路径</h3>
+            <dl>
+              <dt>JDBC</dt>
+              <dd>{{ diagnostics.jdbcUrl }}</dd>
+              <dt>存储目录</dt>
+              <dd>{{ diagnostics.storagePath }}</dd>
+            </dl>
+          </section>
+
+          <section class="diag-detail surface">
+            <h3>渠道连通性</h3>
+            <p class="hint sm">逐个拉一次 <code>/models</code> 并计时，能快速定位 Base URL 或 Key 填错。</p>
+            <div class="probe-list">
+              <div v-for="channel in channels" :key="channel.id" class="probe-row">
+                <span class="dot" :class="channel.enabled ? 'on' : 'off'" />
+                <span class="probe-name">{{ channel.name }}</span>
+                <span class="probe-proto">{{ channel.protocol }}</span>
+                <span
+                  v-if="probes[channel.id]"
+                  class="probe-result"
+                  :class="probes[channel.id].ok ? 'ok' : 'fail'"
+                >
+                  {{ probes[channel.id].text }}
+                </span>
+                <button class="btn-ghost sm" :disabled="probing === channel.id" @click="runProbe(channel)">
+                  {{ probing === channel.id ? '测试中…' : '测试' }}
+                </button>
+              </div>
+              <p v-if="channels.length === 0" class="empty">还没有渠道。</p>
+            </div>
+          </section>
+
+          <div class="diag-foot">
+            <button class="btn-ghost" @click="loadDiagnostics">刷新诊断</button>
+          </div>
+        </template>
+      </el-tab-pane>
+    </el-tabs>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { desktopApi, diagnosticsApi, modelApi, settingApi } from '@/api'
+import { apiErrorMessage } from '@/api/http'
+import ModelsPage from '@/pages/ModelsPage.vue'
+import DesktopSharePanel from '@/components/settings/DesktopSharePanel.vue'
+import {
+  COMMON_PROMPT_CAPABILITIES,
+  DEFAULT_COMMON_PROMPTS,
+  type CommonPromptMap
+} from '@/components/canvas/commonPrompts'
+import type { ChannelView, Diagnostics, ModelView } from '@/api/types'
+
+const route = useRoute()
+const TAB_KEYS = ['channels', 'defaults', 'reference', 'storage', 'share', 'diagnostics'] as const
+type TabKey = (typeof TAB_KEYS)[number]
+
+function readTab(): TabKey {
+  const raw = typeof route.query.tab === 'string' ? route.query.tab : ''
+  return (TAB_KEYS as readonly string[]).includes(raw) ? (raw as TabKey) : 'channels'
+}
+
+const tab = ref<TabKey>(readTab())
+watch(
+  () => route.query.tab,
+  () => {
+    tab.value = readTab()
+  }
+)
+
+/** 桌面端（本地库 + 随包后端）才有局域网共享与中继；浏览器里的普通服务端不显示这个页签。 */
+const desktop = ref(false)
+
+const channels = ref<ChannelView[]>([])
+const models = ref<ModelView[]>([])
+const defaults = reactive<Record<string, number | null>>({})
+const loadingDefaults = ref(true)
+
+const commonPrompts = reactive<CommonPromptMap>({})
+const commonCapability = ref<string>('IMAGE')
+const savingCommon = ref(false)
+
+const diagnostics = ref<Diagnostics | null>(null)
+const probes = reactive<Record<number, { ok: boolean; text: string }>>({})
+const probing = ref<number | null>(null)
+
+const slotDefs = [
+  { capability: 'TEXT', label: '文本' },
+  { capability: 'IMAGE', label: '图片' },
+  { capability: 'VIDEO', label: '视频' },
+  { capability: 'AUDIO', label: '音频' }
+]
+
+const channelName = (id: number) => channels.value.find((c) => c.id === id)?.name || `#${id}`
+const capabilityLabel = (cap: string) => slotDefs.find((item) => item.capability === cap)?.label ?? cap
+
+const slots = computed(() =>
+  slotDefs.map((slot) => {
+    const options = models.value.filter((m) => m.capability === slot.capability)
+    const def = options.find((m) => m.isDefault)
+    // 按渠道分组：下拉里直接以渠道名做分组标题，一眼看出模型来自哪个渠道。
+    const byChannel = new Map<number, ModelView[]>()
+    for (const model of options) {
+      const list = byChannel.get(model.channelId) ?? []
+      list.push(model)
+      byChannel.set(model.channelId, list)
+    }
+    const groups = [...byChannel.entries()].map(([id, list]) => ({
+      id,
+      label: channelName(id),
+      options: list
+    }))
+    return {
+      ...slot,
+      options,
+      groups,
+      current: def ? def.displayName : ''
+    }
+  })
+)
+
+/* ---------- 参考素材传输 ---------- */
+const mediaKinds = [
+  { key: 'image', label: '图片' },
+  { key: 'video', label: '视频' },
+  { key: 'audio', label: '音频' }
+] as const
+const transport = reactive<Record<string, string>>({ image: 'auto', video: 'auto', audio: 'auto' })
+
+/* ---------- 云存储 ---------- */
+interface CloudProviderPreset {
+  value: string
+  label: string
+  endpointLabel: string
+  endpointPlaceholder: string
+  regionLabel: string
+  regionPlaceholder: string
+  defaultEndpoint: string
+  defaultRegion: string
+  endpointRequired: boolean
+}
+
+const CLOUD_PROVIDERS: CloudProviderPreset[] = [
+  {
+    value: 's3', label: 'Amazon S3 / S3 兼容',
+    endpointLabel: 'Endpoint', endpointPlaceholder: 'https://s3.amazonaws.com',
+    regionLabel: 'Region', regionPlaceholder: 'us-east-1',
+    defaultEndpoint: 'https://s3.amazonaws.com', defaultRegion: 'us-east-1', endpointRequired: true
+  },
+  {
+    value: 'oss', label: '阿里云 OSS',
+    endpointLabel: 'Endpoint', endpointPlaceholder: 'https://oss-cn-hangzhou.aliyuncs.com',
+    regionLabel: 'Region', regionPlaceholder: 'oss-cn-hangzhou',
+    defaultEndpoint: 'https://oss-cn-hangzhou.aliyuncs.com', defaultRegion: 'oss-cn-hangzhou', endpointRequired: true
+  },
+  {
+    value: 'cos', label: '腾讯云 COS',
+    endpointLabel: 'Endpoint', endpointPlaceholder: 'https://cos.ap-guangzhou.myqcloud.com',
+    regionLabel: 'Region', regionPlaceholder: 'ap-guangzhou',
+    defaultEndpoint: 'https://cos.ap-guangzhou.myqcloud.com', defaultRegion: 'ap-guangzhou', endpointRequired: true
+  },
+  {
+    value: 'qiniu', label: '七牛云 Kodo',
+    endpointLabel: '上传域名（可选）', endpointPlaceholder: '留空自动按空间所在区域探测',
+    regionLabel: '存储区域', regionPlaceholder: 'z0（留空也自动探测）',
+    defaultEndpoint: '', defaultRegion: '', endpointRequired: false
+  }
+]
+
+const cloud = reactive({
+  enabled: false,
+  provider: 's3',
+  endpoint: '',
+  region: '',
+  bucket: '',
+  accessKey: '',
+  secretKey: '',
+  publicBaseUrl: '',
+  prefix: 'soartv/'
+})
+const cloudPreset = computed(() =>
+  CLOUD_PROVIDERS.find((item) => item.value === cloud.provider) ?? CLOUD_PROVIDERS[0]
+)
+const savingStorage = ref(false)
+const storageState = ref('')
+
+/** 切换服务商时带入该服务商的默认地址与区域，避免留着上一家的参数。 */
+function applyCloudProvider() {
+  const preset = cloudPreset.value
+  cloud.endpoint = preset.defaultEndpoint
+  cloud.region = preset.defaultRegion
+  storageState.value = ''
+}
+
+onMounted(async () => {
+  void detectDesktop()
+  await Promise.all([loadChannels(), loadDefaults(), loadTransport(), loadStorage(), loadCommonPrompts()])
+  await loadDiagnostics()
+})
+
+async function detectDesktop() {
+  try {
+    const info = await desktopApi.info()
+    desktop.value = Boolean(info.desktop)
+    if (!desktop.value && tab.value === 'share') {
+      tab.value = 'channels'
+    }
+  } catch {
+    desktop.value = false
+  }
+}
+
+async function loadTransport() {
+  try {
+    const saved = await settingApi.read<Record<string, string>>('reference-transport')
+    for (const kind of mediaKinds) {
+      const value = saved?.[kind.key]
+      if (value) {
+        transport[kind.key] = value
+      }
+    }
+  } catch {
+    // 没存过就是默认值，不用打扰用户
+  }
+}
+
+async function saveTransport() {
+  try {
+    await settingApi.save('reference-transport', { ...transport })
+    ElMessage.success('参考素材传输方式已保存')
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  }
+}
+
+async function loadStorage() {
+  try {
+    const saved = await settingApi.read<Record<string, unknown>>('storage')
+    if (saved && typeof saved === 'object') {
+      Object.assign(cloud, saved)
+    }
+  } catch {
+    // 忽略首次读取失败
+  }
+}
+
+/** 只做本地校验：真正的连通性要等第一次上传才知道，这里不谎报成功。 */
+function checkStorage() {
+  if (!cloud.enabled) {
+    storageState.value = '云存储未启用，素材仍落在本地。'
+    return
+  }
+  const missing: string[] = []
+  const preset = cloudPreset.value
+  if (preset.endpointRequired && !cloud.endpoint.trim()) missing.push(preset.endpointLabel)
+  if (!cloud.region.trim()) missing.push(preset.regionLabel)
+  if (!cloud.bucket.trim()) missing.push('Bucket')
+  if (!cloud.accessKey.trim()) missing.push('Access Key')
+  if (!cloud.secretKey.trim()) missing.push('Secret Key')
+  if (missing.length > 0) {
+    storageState.value = `还缺 ${missing.join(' / ')}`
+    return
+  }
+  storageState.value = cloud.provider === 'qiniu'
+    ? '字段齐全，保存后由第一次上传验证连通性（上传域名留空则按区域自动选择）。'
+    : '字段齐全，保存后由第一次上传验证连通性。'
+}
+
+async function saveStorage() {
+  savingStorage.value = true
+  try {
+    await settingApi.save('storage', { ...cloud })
+    ElMessage.success('存储设置已保存')
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  } finally {
+    savingStorage.value = false
+  }
+}
+
+async function loadChannels() {
+  try {
+    channels.value = await modelApi.channels()
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  }
+}
+
+async function loadDefaults() {
+  loadingDefaults.value = true
+  try {
+    models.value = await modelApi.models()
+    for (const slot of slotDefs) {
+      const def = models.value.find((m) => m.capability === slot.capability && m.isDefault)
+      defaults[slot.capability] = def ? def.id : null
+    }
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  } finally {
+    loadingDefaults.value = false
+  }
+}
+
+async function changeDefault(capability: string, value: number | null) {
+  const previous = defaults[capability] ?? null
+  try {
+    if (value) {
+      await modelApi.setModelDefault(value, true)
+      ElMessage.success('已设为默认模型')
+    } else if (previous) {
+      await modelApi.setModelDefault(previous, false)
+      ElMessage.success('已取消默认模型')
+    }
+    await loadDefaults()
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  }
+}
+
+async function loadCommonPrompts() {
+  let saved: CommonPromptMap | null = null
+  try {
+    saved = await settingApi.read<CommonPromptMap>('common-prompts')
+  } catch {
+    // 没存过就用内置默认
+  }
+  for (const cap of COMMON_PROMPT_CAPABILITIES) {
+    const list = saved?.[cap]
+    commonPrompts[cap] = Array.isArray(list) && list.length
+      ? list.map((item) => ({ label: item.label ?? '', text: item.text ?? '' }))
+      : (DEFAULT_COMMON_PROMPTS[cap] ?? []).map((item) => ({ ...item }))
+  }
+}
+
+function addCommonPrompt() {
+  const list = commonPrompts[commonCapability.value] ?? []
+  list.push({ label: '', text: '' })
+  commonPrompts[commonCapability.value] = list
+}
+
+function removeCommonPrompt(index: number) {
+  commonPrompts[commonCapability.value].splice(index, 1)
+}
+
+async function saveCommonPrompts() {
+  for (const cap of COMMON_PROMPT_CAPABILITIES) {
+    const invalid = (commonPrompts[cap] ?? []).some((item) => !item.label.trim() || !item.text.trim())
+    if (invalid) {
+      commonCapability.value = cap
+      ElMessage.warning('通用提示词的名称和内容都要填写，或删掉空行')
+      return
+    }
+  }
+  const payload: CommonPromptMap = {}
+  for (const cap of COMMON_PROMPT_CAPABILITIES) {
+    payload[cap] = (commonPrompts[cap] ?? []).map((item) => ({ label: item.label.trim(), text: item.text.trim() }))
+  }
+  savingCommon.value = true
+  try {
+    await settingApi.save('common-prompts', payload)
+    ElMessage.success('通用提示词已保存，画布节点下次打开即可使用')
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  } finally {
+    savingCommon.value = false
+  }
+}
+
+async function loadDiagnostics() {
+  try {
+    diagnostics.value = await diagnosticsApi.get()
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  }
+}
+
+async function runProbe(channel: ChannelView) {
+  probing.value = channel.id
+  try {
+    const result = await modelApi.testChannel(channel.id)
+    probes[channel.id] = {
+      ok: result.reachable,
+      text: result.reachable
+        ? `${result.latencyMs} ms · ${result.modelCount} 个模型`
+        : result.message
+    }
+  } catch (e) {
+    probes[channel.id] = { ok: false, text: apiErrorMessage(e) }
+  } finally {
+    probing.value = null
+  }
+}
+
+function formatBytes(bytes: number) {
+  if (!bytes) {
+    return '0 B'
+  }
+  const units = ['B', 'KB', 'MB', 'GB']
+  let value = bytes
+  let unit = 0
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024
+    unit++
+  }
+  return `${value.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`
+}
+</script>
+
+<style scoped>
+.page {
+  padding: 30px 34px 44px;
+}
+
+.page-head {
+  margin-bottom: 10px;
+}
+
+.page-head h1 {
+  font-size: 24px;
+  letter-spacing: -0.01em;
+}
+
+.page-head p {
+  margin-top: 6px;
+  font-size: 13px;
+}
+
+.tabs :deep(.el-tabs__header) {
+  margin-bottom: 20px;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+.hint.sm {
+  margin-top: 4px;
+  font-size: 11.5px;
+}
+
+.hint code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  font-size: 11.5px;
+}
+
+.default-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.common-form {
+  margin-top: 18px;
+  padding: 16px;
+  border-radius: 13px;
+}
+
+.common-head h3 {
+  margin: 0 0 5px;
+  font-size: 14px;
+}
+
+.common-tabs {
+  display: flex;
+  gap: 6px;
+  margin: 14px 0 12px;
+}
+
+.common-tabs button {
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.common-tabs button.on {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.common-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.common-item {
+  display: grid;
+  grid-template-columns: minmax(140px, 180px) minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: start;
+}
+
+.common-name,
+.common-text {
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 11.5px;
+  outline: none;
+}
+
+.common-name:focus,
+.common-text:focus {
+  border-color: var(--accent);
+}
+
+.common-text {
+  min-height: 66px;
+  resize: vertical;
+  line-height: 1.6;
+}
+
+.common-del {
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.common-del:hover {
+  border-color: #d9534f;
+  color: #ff8f8f;
+}
+
+.common-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.default-card {
+  padding: 15px 16px 16px;
+  border-radius: 13px;
+}
+
+.default-card header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 11px;
+}
+
+.cap {
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 10.5px;
+}
+
+.cap.text {
+  background: rgba(139, 92, 246, 0.16);
+  color: #cbb9ff;
+}
+
+.cap.image {
+  background: rgba(61, 220, 151, 0.16);
+  color: var(--ok);
+}
+
+.cap.video {
+  background: rgba(245, 181, 68, 0.16);
+  color: var(--warn);
+}
+
+.cap.audio {
+  background: rgba(90, 170, 255, 0.16);
+  color: #8ac0ff;
+}
+
+.current {
+  overflow: hidden;
+  max-width: 150px;
+  color: #6d7380;
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.empty {
+  margin-top: 9px;
+  color: #6d7380;
+  font-size: 11px;
+}
+
+.empty a {
+  color: var(--accent);
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.empty a:hover {
+  text-decoration: underline;
+}
+
+.loading-line {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.diag-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.diag-card {
+  display: flex;
+  flex-direction: column;
+  padding: 14px 15px;
+  border-radius: 13px;
+}
+
+.diag-label {
+  color: #6d7380;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+}
+
+.diag-card strong {
+  margin-top: 6px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.diag-card small {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.link {
+  color: #cbb9ff;
+}
+
+/* ---------- 参考素材传输 ---------- */
+.ref-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 14px 0 12px;
+}
+
+.ref-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 16px;
+  border-radius: 12px;
+}
+
+.ref-name {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+/* ---------- 云存储 ---------- */
+.store-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+}
+
+.store-path {
+  overflow: hidden;
+  font-size: 11.5px !important;
+  word-break: break-all;
+}
+
+.store-form {
+  margin-top: 14px;
+  padding: 16px 17px 14px;
+  border-radius: 13px;
+}
+
+.store-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.store-head h3 {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.store-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px 14px;
+  padding: 14px 0 4px;
+}
+
+.store-grid label {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.store-grid label.wide {
+  grid-column: span 2;
+}
+
+.store-note {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+.store-note code {
+  color: var(--text);
+  font-size: 10.5px;
+}
+
+.store-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 12px;
+}
+
+.store-state {
+  margin-right: auto;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.diag-detail {
+  margin-top: 14px;
+  padding: 16px 17px;
+  border-radius: 13px;
+}
+
+.diag-detail h3 {
+  margin-bottom: 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.diag-detail dl {
+  display: grid;
+  grid-template-columns: 74px 1fr;
+  gap: 7px 12px;
+  margin: 0;
+  font-size: 11.5px;
+}
+
+.diag-detail dt {
+  color: #6d7380;
+}
+
+.diag-detail dd {
+  margin: 0;
+  overflow: hidden;
+  color: #9aa1ae;
+  font-family: 'SFMono-Regular', Consolas, monospace;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.probe-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.probe-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-2);
+  font-size: 12px;
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+}
+
+.dot.on {
+  background: var(--ok);
+}
+
+.dot.off {
+  background: #4b505c;
+}
+
+.probe-name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.probe-proto {
+  color: #6d7380;
+  font-size: 10.5px;
+}
+
+.probe-result {
+  font-size: 11px;
+}
+
+.probe-result.ok {
+  color: var(--ok);
+}
+
+.probe-result.fail {
+  color: var(--danger);
+}
+
+.btn-ghost.sm {
+  height: 24px;
+  padding: 0 9px;
+  font-size: 11px;
+}
+
+.diag-foot {
+  margin-top: 14px;
+}
+</style>

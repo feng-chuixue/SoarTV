@@ -1,0 +1,220 @@
+package com.soartv.job;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.soartv.asset.AssetService;
+import com.soartv.common.BizException;
+import com.soartv.common.ErrorCode;
+import com.soartv.common.PageResult;
+import com.soartv.job.entity.GenerationJob;
+import com.soartv.job.mapper.GenerationJobMapper;
+import com.soartv.model.entity.ModelChannel;
+import com.soartv.model.entity.ModelEntry;
+import com.soartv.model.mapper.ModelChannelMapper;
+import com.soartv.model.mapper.ModelEntryMapper;
+import com.soartv.project.NodeStateService;
+import com.soartv.project.ProjectService;
+import com.soartv.skill.SkillService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+
+@Service
+public class JobService {
+
+    private static final Logger log = LoggerFactory.getLogger(JobService.class);
+
+    private final GenerationJobMapper jobMapper;
+    private final ModelChannelMapper channelMapper;
+    private final ModelEntryMapper entryMapper;
+    private final NodeStateService nodeStateService;
+    private final AssetService assetService;
+    private final JobExecutor jobExecutor;
+    private final SkillService skillService;
+    private final ObjectMapper objectMapper;
+    private final ProjectService projectService;
+
+    public JobService(GenerationJobMapper jobMapper, ModelChannelMapper channelMapper, ModelEntryMapper entryMapper,
+                      NodeStateService nodeStateService, AssetService assetService, JobExecutor jobExecutor,
+                      SkillService skillService, ObjectMapper objectMapper, ProjectService projectService) {
+        this.jobMapper = jobMapper;
+        this.channelMapper = channelMapper;
+        this.entryMapper = entryMapper;
+        this.nodeStateService = nodeStateService;
+        this.assetService = assetService;
+        this.jobExecutor = jobExecutor;
+        this.skillService = skillService;
+        this.objectMapper = objectMapper;
+        this.projectService = projectService;
+    }
+
+    public JobDtos.JobView create(Long userId, JobDtos.CreateJobRequest req) {
+        // 生成会写画布节点状态：挂在协作项目/画布上时必须是 EDITOR 及以上
+        if (req.canvasId() != null) {
+            projectService.requireCanvas(userId, req.canvasId(), ProjectService.ROLE_EDITOR);
+        } else if (req.projectId() != null) {
+            projectService.requireProject(userId, req.projectId(), ProjectService.ROLE_EDITOR);
+        }
+        String capability = req.capability().toUpperCase();
+        if (!List.of("TEXT", "IMAGE", "VIDEO", "AUDIO").contains(capability)) {
+            throw BizException.badRequest("不支持的能力类型: " + req.capability());
+        }
+        ModelEntry model = resolveModel(userId, capability, req.channelId(), req.modelKey());
+        ModelChannel channel = channelMapper.selectById(model.getChannelId());
+        if (channel == null || channel.getEnabled() != 1) {
+            throw BizException.badRequest("模型渠道已停用，请到模型配置中检查");
+        }
+
+        GenerationJob job = new GenerationJob();
+        job.setUserId(userId);
+        job.setProjectId(req.projectId());
+        job.setCanvasId(req.canvasId());
+        job.setNodeKey(req.nodeKey());
+        job.setCapability(capability);
+        job.setChannelId(channel.getId());
+        job.setModelKey(model.getModelKey());
+        job.setPrompt(promptWithSkill(userId, req));
+        job.setParams(writeParams(req));
+        job.setStatus("QUEUED");
+        job.setProgress(0);
+        job.setRetryCount(0);
+        jobMapper.insert(job);
+
+        if (req.canvasId() != null && req.nodeKey() != null) {
+            nodeStateService.update(req.canvasId(), req.nodeKey(), "RUNNING", null, userId);
+        }
+
+        jobExecutor.runAsync(job.getId());
+        return toView(job);
+    }
+
+    private ModelEntry resolveModel(Long userId, String capability, Long channelId, String modelKey) {
+        LambdaQueryWrapper<ModelEntry> query = new LambdaQueryWrapper<ModelEntry>()
+                .eq(ModelEntry::getCapability, capability).eq(ModelEntry::getEnabled, 1);
+        if (channelId != null) {
+            query.eq(ModelEntry::getChannelId, channelId);
+        }
+        if (modelKey != null && !modelKey.isBlank()) {
+            query.eq(ModelEntry::getModelKey, modelKey);
+        }
+        List<ModelEntry> candidates = entryMapper.selectList(query);
+        List<ModelChannel> owned = channelMapper.selectList(new LambdaQueryWrapper<ModelChannel>()
+                .eq(ModelChannel::getUserId, userId).eq(ModelChannel::getEnabled, 1));
+        List<Long> ownedIds = owned.stream().map(ModelChannel::getId).toList();
+        List<ModelEntry> usable = candidates.stream().filter(c -> ownedIds.contains(c.getChannelId())).toList();
+        if (usable.isEmpty()) {
+            throw new BizException(ErrorCode.BAD_REQUEST,
+                    "没有可用的 " + capability + " 模型，请先在「设置 · 模型渠道」中添加渠道与模型");
+        }
+        ModelEntry picked = usable.get(0);
+        if (channelId == null) {
+            // 优先级：能力默认模型 > 默认渠道下的模型 > 第一个可用模型
+            ModelEntry preferredModel = usable.stream()
+                    .filter(c -> c.getIsDefault() != null && c.getIsDefault() == 1).findFirst().orElse(null);
+            if (preferredModel != null) {
+                return preferredModel;
+            }
+            Long defaultChannel = owned.stream().filter(c -> c.getIsDefault() == 1).map(ModelChannel::getId)
+                    .findFirst().orElse(null);
+            if (defaultChannel != null) {
+                picked = usable.stream().filter(c -> c.getChannelId().equals(defaultChannel)).findFirst()
+                        .orElse(picked);
+            }
+        }
+        return picked;
+    }
+
+    public JobDtos.JobView get(Long userId, Long jobId) {
+        GenerationJob job = jobMapper.selectById(jobId);
+        if (job == null) {
+            throw BizException.notFound("任务");
+        }
+        if (!job.getUserId().equals(userId)) {
+            // 协作者要能看到同一张画布上的任务：刷新后对账、看对方在跑什么
+            if (job.getCanvasId() == null) {
+                throw new BizException(ErrorCode.FORBIDDEN, "无权查看该任务");
+            }
+            projectService.requireCanvas(userId, job.getCanvasId(), ProjectService.ROLE_VIEWER);
+        }
+        return toView(job);
+    }
+
+    public PageResult<JobDtos.JobView> list(Long userId, String status, Long canvasId, long page, long size) {
+        LambdaQueryWrapper<GenerationJob> query = new LambdaQueryWrapper<GenerationJob>()
+                .orderByDesc(GenerationJob::getId);
+        if (canvasId != null) {
+            // 生成历史按画布看：共享画布上所有人的产物都在，不按发起人过滤
+            projectService.requireCanvas(userId, canvasId, ProjectService.ROLE_VIEWER);
+            query.eq(GenerationJob::getCanvasId, canvasId);
+        } else {
+            query.eq(GenerationJob::getUserId, userId);
+        }
+        if (status != null && !status.isBlank()) {
+            query.eq(GenerationJob::getStatus, status.toUpperCase());
+        }
+        Page<GenerationJob> result = jobMapper.selectPage(new Page<>(page, Math.min(size, 100)), query);
+        return PageResult.of(result, this::toView);
+    }
+
+    public void cancel(Long userId, Long jobId) {
+        GenerationJob job = jobMapper.selectById(jobId);
+        if (job == null || !job.getUserId().equals(userId)) {
+            throw BizException.notFound("任务");
+        }
+        if (!List.of("QUEUED", "RUNNING").contains(job.getStatus())) {
+            throw BizException.badRequest("任务已结束，无法取消");
+        }
+        job.setStatus("CANCELED");
+        job.setFinishedAt(LocalDateTime.now());
+        jobMapper.updateById(job);
+        if (job.getCanvasId() != null && job.getNodeKey() != null) {
+            nodeStateService.update(job.getCanvasId(), job.getNodeKey(), "IDLE", null, userId);
+        }
+    }
+
+    JobDtos.JobView toView(GenerationJob job) {
+        String assetUrl = null;
+        if (job.getResultAssetId() != null) {
+            assetUrl = assetService.listByIds(job.getUserId(), List.of(job.getResultAssetId()))
+                    .stream().findFirst().map(a -> a.url()).orElse(null);
+        }
+        return new JobDtos.JobView(job.getId(), job.getCapability(), job.getStatus(),
+                job.getProgress() == null ? 0 : job.getProgress(), job.getPrompt(), job.getModelKey(),
+                job.getChannelId(), job.getResultAssetId(), assetUrl, job.getResultText(),
+                job.getErrorMessage(), job.getNodeKey(), job.getProjectId(), job.getCanvasId(),
+                job.getCreatedAt(), job.getFinishedAt());
+    }
+
+    /** 套用技能时把技能指令放在任务描述之前，让模型先读方法再执行。 */
+    private String promptWithSkill(Long userId, JobDtos.CreateJobRequest req) {
+        String base = req.prompt() == null ? "" : req.prompt();
+        if (req.skillId() == null) {
+            return base;
+        }
+        String instruction = skillService.instruction(userId, req.skillId());
+        return "【技能指令】\n" + instruction + "\n\n【本次任务】\n" + base;
+    }
+
+    private String writeParams(JobDtos.CreateJobRequest req) {
+        Map<String, Object> params = new java.util.LinkedHashMap<>();
+        if (req.params() != null) {
+            params.putAll(req.params());
+        }
+        if (req.referenceAssetIds() != null && !req.referenceAssetIds().isEmpty()) {
+            params.put("referenceAssetIds", req.referenceAssetIds());
+        }
+        if (req.skillId() != null) {
+            params.put("skillId", req.skillId());
+        }
+        try {
+            return objectMapper.writeValueAsString(params);
+        } catch (Exception e) {
+            throw BizException.badRequest("参数格式不合法");
+        }
+    }
+}

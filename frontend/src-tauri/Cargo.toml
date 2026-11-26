@@ -1,0 +1,18 @@
+[package]
+name = "soartv-desktop"
+version = "1.0.0"
+description = "SoarTV 桌面端（本地数据 + 局域网协同）"
+authors = ["SoarTV"]
+edition = "2021"
+rust-version = "1.77"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+[profile.release]
+# 桌面壳本身很小，大头是随包的 JRE 与 jar；不做 LTO 换取更快的打包时间
+opt-level = "s"
+strip = true

@@ -1,0 +1,185 @@
+package com.soartv.cloud.client;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.soartv.config.AppProperties;
+import com.soartv.project.ProjectDtos;
+import com.soartv.project.ProjectService;
+import com.soartv.project.entity.Canvas;
+import com.soartv.project.entity.Project;
+import com.soartv.project.mapper.CanvasMapper;
+import com.soartv.project.mapper.ProjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
+
+import jakarta.annotation.PreDestroy;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * 本地 → 云端的快照同步器。
+ *
+ * <p>纪律只有一条：**本地库先落盘，云端只是迟到几秒的备份**。所以这里是「尽力推送」——
+ * 推送失败不报错给用户（编辑不受影响），进退避重试；退避上限 30 秒，避免一次网络抖动被放大。
+ *
+ * <p>推送时机：
+ * <ul>
+ *   <li>保存事件（{@link CanvasSavedEvent}）后去抖 8 秒，连续编辑合并成一次快照；</li>
+ *   <li>每 5 分钟兜底扫一次 pending 队列（事件丢了也不会永久漏推）。</li>
+ * </ul>
+ */
+@Service
+@ConditionalOnProperty(name = "app.cloud-sync.enabled", havingValue = "true")
+public class CloudSyncService {
+
+    private static final Logger log = LoggerFactory.getLogger(CloudSyncService.class);
+    private static final long RETRY_BASE_MILLIS = 2000;
+    private static final long RETRY_MAX_MILLIS = 30000;
+    private static final int MAX_ATTEMPTS = 8;
+
+    private final AppProperties properties;
+    private final CloudSyncClient client;
+    private final CanvasMapper canvasMapper;
+    private final ProjectMapper projectMapper;
+    private final ProjectService projectService;
+    private final ObjectMapper objectMapper;
+    private final ScheduledExecutorService executor;
+
+    /** canvasId → 连续失败次数；成功后清零移除。 */
+    private final Map<Long, Integer> failures = new ConcurrentHashMap<>();
+    /** canvasId → 去抖任务句柄，重复保存时取消旧任务换新的。 */
+    private final Map<Long, ScheduledFuture<?>> pending = new ConcurrentHashMap<>();
+
+    public CloudSyncService(AppProperties properties, CloudSyncClient client, CanvasMapper canvasMapper,
+                            ProjectMapper projectMapper, ProjectService projectService,
+                            ObjectMapper objectMapper) {
+        this.properties = properties;
+        this.client = client;
+        this.canvasMapper = canvasMapper;
+        this.projectMapper = projectMapper;
+        this.projectService = projectService;
+        this.objectMapper = objectMapper;
+        this.executor = new ScheduledThreadPoolExecutor(1, r -> {
+            Thread thread = new Thread(r, "cloud-sync");
+            thread.setDaemon(true);
+            return thread;
+        });
+    }
+
+    /** 事务提交后才排队：保证推送读到的版本一定已落盘。 */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onCanvasSaved(CanvasSavedEvent event) {
+        schedule(event.canvasId(), debounceMillis());
+    }
+
+    /** 绑定云端后立即推一版初始快照，不等去抖 / 兜底扫描。 */
+    public void pushImmediately(long canvasId) {
+        executor.execute(() -> pushNow(canvasId));
+    }
+
+    /** 去抖：同一张画布连续保存只推最后一版。 */
+    private void schedule(long canvasId, long delayMillis) {
+        ScheduledFuture<?> previous = pending.remove(canvasId);
+        if (previous != null) {
+            previous.cancel(false);
+        }
+        pending.put(canvasId, executor.schedule(() -> {
+            pending.remove(canvasId);
+            pushNow(canvasId);
+        }, delayMillis, TimeUnit.MILLISECONDS));
+    }
+
+    private void pushNow(long canvasId) {
+        Canvas canvas = canvasMapper.selectById(canvasId);
+        // 已删除 / 没绑云端 / 关闭了同步：都不推
+        if (canvas == null || canvas.getDeleted() != null && canvas.getDeleted() == 1) {
+            return;
+        }
+        if (canvas.getCloudCanvasId() == null) {
+            return;
+        }
+        int attempts = failures.getOrDefault(canvasId, 0);
+        try {
+            long cloudCanvasId = canvas.getCloudCanvasId();
+            int version = canvas.getVersion() == null ? 1 : canvas.getVersion();
+            String payload = buildPayload(canvasId);
+            int nodeCount = countNodes(payload);
+            client.pushSnapshot(cloudCanvasId, version, payload, nodeCount);
+            failures.remove(canvasId);
+            log.debug("快照已推送 canvas={} cloudCanvas={} version={}", canvasId, cloudCanvasId, version);
+        } catch (Exception ex) {
+            int next = attempts + 1;
+            failures.put(canvasId, next);
+            if (next > MAX_ATTEMPTS) {
+                // 8 连败后放弃本次版本，等下一次保存重新开始。本地数据没有丢，只是云端旧了。
+                failures.remove(canvasId);
+                log.warn("快照推送放弃 canvas={} 等待下次保存: {}", canvasId, ex.getMessage());
+                return;
+            }
+            long delay = Math.min(RETRY_MAX_MILLIS, RETRY_BASE_MILLIS * (1L << Math.min(next, 5)));
+            log.info("快照推送失败 canvas={} 第{}次，{}ms 后重试: {}", canvasId, next, delay, ex.getMessage());
+            schedule(canvasId, delay);
+        }
+    }
+
+    /** 5 分钟兜底：把所有失败过的画布再排一次队，防事件丢失导致永久漏推。 */
+    @Scheduled(fixedDelay = 300000L)
+    public void sweepFailures() {
+        for (Long canvasId : failures.keySet()) {
+            executor.execute(() -> pushNow(canvasId));
+        }
+    }
+
+    /** 从本地库读整图，形状与 /api/projects/canvas/{id}/graph 的保存入参一致。 */
+    private String buildPayload(long canvasId) throws Exception {
+        Canvas canvas = canvasMapper.selectById(canvasId);
+        ProjectDtos.CanvasDetail detail = projectService.getCanvas(ownerId(canvas), canvasId);
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.set("nodes", objectMapper.valueToTree(detail.nodes()));
+        payload.set("edges", objectMapper.valueToTree(detail.edges()));
+        if (canvas.getViewport() != null && !canvas.getViewport().isBlank()) {
+            payload.set("viewport", objectMapper.readTree(canvas.getViewport()));
+        }
+        return objectMapper.writeValueAsString(payload);
+    }
+
+    /**
+     * getCanvasDetail 需要一个 userId 做权限校验。同步器跑在本地后端进程里，
+     * 没有登录上下文，直接用项目 owner 的身份读——绑定云端的项目一定是本机用户自己的。
+     */
+    private Long ownerId(Canvas canvas) {
+        if (canvas == null || canvas.getProjectId() == null) {
+            return null;
+        }
+        Project project = projectMapper.selectById(canvas.getProjectId());
+        return project == null ? null : project.getUserId();
+    }
+
+    private int countNodes(String payload) {
+        try {
+            JsonNode nodes = objectMapper.readTree(payload).path("nodes");
+            return nodes.isArray() ? nodes.size() : 0;
+        } catch (Exception ex) {
+            return 0;
+        }
+    }
+
+    private long debounceMillis() {
+        return Math.max(1000, properties.getCloudSync().getPushDebounceMillis());
+    }
+
+    @PreDestroy
+    public void shutdown() {
+        executor.shutdownNow();
+    }
+}

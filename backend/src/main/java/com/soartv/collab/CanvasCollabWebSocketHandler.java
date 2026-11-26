@@ -1,0 +1,123 @@
+package com.soartv.collab;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.WebSocketSession;
+import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator;
+import org.springframework.web.socket.handler.TextWebSocketHandler;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * 协同 WebSocket 入口。协议是逐行 JSON：
+ * <pre>
+ * c→s {"t":"op","op":{...}}                       一次画布编辑
+ * c→s {"t":"presence","cursor":{"x":1,"y":2}|null,"selection":["id"]}
+ * c→s {"t":"ping"}
+ * s→c welcome / join / leave / op / presence / saved / error / evicted
+ * </pre>
+ */
+@Component
+public class CanvasCollabWebSocketHandler extends TextWebSocketHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(CanvasCollabWebSocketHandler.class);
+
+    private final CanvasCollabHub hub;
+    private final ObjectMapper objectMapper;
+
+    public CanvasCollabWebSocketHandler(CanvasCollabHub hub, ObjectMapper objectMapper) {
+        this.hub = hub;
+        this.objectMapper = objectMapper;
+    }
+
+    @Override
+    public void afterConnectionEstablished(WebSocketSession session) {
+        Map<String, Object> attrs = session.getAttributes();
+        Long canvasId = (Long) attrs.get("canvasId");
+        if (canvasId == null) {
+            closeQuietly(session);
+            return;
+        }
+        // 同一 session 可能被广播线程和心跳同时写，装饰器负责串行化
+        WebSocketSession safe = new ConcurrentWebSocketSessionDecorator(session, 8000, 512 * 1024);
+        CanvasCollabHub.Member member = new CanvasCollabHub.Member(
+                String.valueOf(attrs.get("clientId")),
+                (Long) attrs.get("userId"),
+                String.valueOf(attrs.get("username")),
+                String.valueOf(attrs.get("nickname")),
+                String.valueOf(attrs.get("color")),
+                String.valueOf(attrs.get("role")),
+                safe);
+        Long since = (Long) attrs.get("sinceSeq");
+        // 留在 session 里：关闭时用它判断“关的是不是当前这条连接”
+        attrs.put("member", member);
+        hub.join(canvasId, member, since);
+        log.debug("协同加入 canvas={} client={} role={}", canvasId, member.clientId(), member.role());
+    }
+
+    @Override
+    protected void handleTextMessage(WebSocketSession session, TextMessage message) {
+        Map<String, Object> attrs = session.getAttributes();
+        Long canvasId = (Long) attrs.get("canvasId");
+        String clientId = String.valueOf(attrs.get("clientId"));
+        if (canvasId == null) {
+            return;
+        }
+        hub.touch(canvasId, clientId);
+        JsonNode payload;
+        try {
+            payload = objectMapper.readTree(message.getPayload());
+        } catch (Exception ex) {
+            return;
+        }
+        String type = payload.path("t").asText("");
+        switch (type) {
+            case "op" -> hub.publishOp(canvasId, clientId, payload.get("op"));
+            case "presence" -> hub.publishPresence(canvasId, clientId, payload.get("cursor"), payload.get("selection"));
+            case "ping" -> sendPong(session);
+            default -> {
+                // 未知消息直接忽略，避免旧客户端把连接搞挂
+            }
+        }
+    }
+
+    @Override
+    public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
+        Long canvasId = (Long) session.getAttributes().get("canvasId");
+        Object member = session.getAttributes().get("member");
+        if (canvasId == null || !(member instanceof CanvasCollabHub.Member peer)) {
+            return;
+        }
+        hub.leaveMember(canvasId, peer);
+    }
+
+    @Override
+    public void handleTransportError(WebSocketSession session, Throwable exception) {
+        log.debug("协同连接异常 session={}: {}", session.getId(), exception.getMessage());
+        closeQuietly(session);
+    }
+
+    private void sendPong(WebSocketSession session) {
+        Map<String, Object> pong = new LinkedHashMap<>();
+        pong.put("t", "pong");
+        try {
+            session.sendMessage(new TextMessage(objectMapper.writeValueAsString(pong)));
+        } catch (Exception ignored) {
+            // 连接已经断了，交给 afterConnectionClosed 收尾
+        }
+    }
+
+    private void closeQuietly(WebSocketSession session) {
+        try {
+            session.close(CloseStatus.NORMAL);
+        } catch (Exception ignored) {
+            // 已经关闭
+        }
+    }
+}

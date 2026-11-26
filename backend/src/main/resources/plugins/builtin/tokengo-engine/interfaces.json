@@ -1,0 +1,191 @@
+[
+  {
+    "id": "chat",
+    "providerId": "tokengo-chat",
+    "name": "Chat models (Chat Completions)",
+    "format": "openai",
+    "method": "POST",
+    "endpoint": "https://nexhub.token6688.com/v1/chat/completions",
+    "docsEndpoint": "https://nexhub.token6688.com/v1/chat/completions",
+    "path": "/v1/chat/completions",
+    "appliesTo": "All chat models (GT/CL/GM/qwen/doubao/deepseek, etc.), unified GT-compatible format",
+    "description": "GT-compatible chat completions. Switch model/vendor by changing the model field; the rest of the body stays the same.",
+    "requestExample": {
+      "messages": [
+        {
+          "content": "Hello",
+          "role": "user"
+        }
+      ],
+      "model": "gt-5.4",
+      "stream": true
+    },
+    "poll": null
+  },
+  {
+    "id": "responses",
+    "providerId": "tokengo-responses",
+    "name": "Chat models (native GT Responses)",
+    "format": "responses",
+    "method": "POST",
+    "endpoint": "https://nexhub.token6688.com/v1/responses",
+    "docsEndpoint": "https://nexhub.token6688.com/v1/responses",
+    "path": "/v1/responses",
+    "appliesTo": "The same chat models as /v1/chat/completions",
+    "description": "For Codex CLI / newer official SDKs / agent toolchains: input + instructions + tools, with streaming and tool calls. Passed through as-is when the model has a native Responses channel; otherwise translated to chat completions.",
+    "requestExample": {
+      "input": "Hello",
+      "model": "gt-5.4",
+      "stream": true
+    },
+    "poll": null
+  },
+  {
+    "id": "messages",
+    "providerId": "tokengo-messages",
+    "name": "Chat models (native CL Messages)",
+    "format": "messages",
+    "method": "POST",
+    "endpoint": "https://nexhub.token6688.com/v1/messages",
+    "docsEndpoint": "https://nexhub.token6688.com/v1/messages",
+    "path": "/v1/messages",
+    "appliesTo": "CL models (other chat models work too — the gateway translates)",
+    "description": "For the official CL SDK / CL Code: point base_url at this site and use a key from here; the body stays pure CL (system / messages / max_tokens / tools / stream). Both x-api-key and Authorization: Bearer are accepted.",
+    "requestExample": {
+      "max_tokens": 1024,
+      "messages": [
+        {
+          "content": "Hello",
+          "role": "user"
+        }
+      ],
+      "model": "cl-fable-5",
+      "stream": true
+    },
+    "poll": null
+  },
+  {
+    "id": "media",
+    "providerId": "tokengo-media-generate",
+    "name": "Media generation (image/video/audio, async)",
+    "format": "async-task",
+    "method": "POST",
+    "endpoint": "https://nexhub.token6688.com/v1/media/generate",
+    "docsEndpoint": "https://nexhub.token6688.com/v1/media/generate",
+    "path": "/v1/media/generate",
+    "appliesTo": "Image / video models, plus audio speech-synthesis and music cards. Voice cloning (voice-clone) and transcription (whisper-1) do not go here: clone through the voice library POST /v1/audio/voices, transcribe through POST /api/v1/model-runtime/invoke with operation=transcribe",
+    "description": "Unified async entry for video/audio: returns a task_id immediately; poll GET /v1/tasks/{task_id} for the result URL. ⚠ For image this path is **synchronous** (internally forwards to /v1/images/generations and blocks until the image is ready — measured 40-50s to first byte); it does NOT return a task_id. For truly async image generation use POST /api/v1/model-runtime/invoke (returns a task_id immediately, see the next entry).",
+    "requestExample": {
+      "model": "vo-3.1",
+      "params": {
+        "aspect_ratio": "16:9",
+        "duration": 8
+      },
+      "prompt": "A cat running on a grass field"
+    },
+    "poll": {
+      "method": "GET",
+      "endpoint": "https://nexhub.token6688.com/v1/tasks/{task_id}",
+      "docsEndpoint": "https://nexhub.token6688.com/v1/tasks/{task_id}",
+      "path": "/v1/tasks/{{taskId}}",
+      "terminalFlag": "is_final",
+      "terminalStates": [
+        "completed",
+        "failed"
+      ],
+      "resultField": "When is_final=true and state=success, result_url holds the output URL; images may also be at result.images[].url, videos result.videos[].url.",
+      "intervalSec": 3,
+      "maxWaitMin": 60
+    }
+  },
+  {
+    "id": "video_flat",
+    "providerId": "tokengo-video-flat",
+    "name": "Video generation (flat entry, async)",
+    "format": "async-task",
+    "method": "POST",
+    "endpoint": "https://nexhub.token6688.com/v1/videos/generations",
+    "docsEndpoint": "https://nexhub.token6688.com/v1/videos/generations",
+    "path": "/v1/videos/generations",
+    "appliesTo": "All video models",
+    "description": "The flat entry for video. Capability-equivalent to /v1/media/generate but the **body shape differs**: this endpoint's canonical shape puts every parameter at the **top level**; if you send a params envelope the gateway flattens it (top-level fields of the same name win), but please follow this endpoint's example; the model name is read only from top-level model. Do not copy one endpoint's example into the other. Polling after you get a task_id is identical.",
+    "requestExample": {
+      "aspect_ratio": "16:9",
+      "duration": 15,
+      "mode": "text-to-video",
+      "model": "seedance-2-5",
+      "prompt": "A cat running across a sunlit meadow, cinematic slow motion",
+      "resolution": "720p"
+    },
+    "poll": {
+      "method": "GET",
+      "endpoint": "https://nexhub.token6688.com/v1/tasks/{task_id}",
+      "docsEndpoint": "https://nexhub.token6688.com/v1/tasks/{task_id}",
+      "path": "/v1/tasks/{{taskId}}",
+      "terminalFlag": null,
+      "terminalStates": [],
+      "resultField": null,
+      "intervalSec": null,
+      "maxWaitMin": null
+    }
+  },
+  {
+    "id": "image_sync",
+    "providerId": "tokengo-image-sync",
+    "name": "Image generation (GT-compatible sync path)",
+    "format": "openai",
+    "method": "POST",
+    "endpoint": "https://nexhub.token6688.com/v1/images/generations",
+    "docsEndpoint": "https://nexhub.token6688.com/v1/images/generations",
+    "path": "/v1/images/generations",
+    "appliesTo": "image models",
+    "description": "GT Images compatible, returns base64/url synchronously. ⚠ Image generation takes 40-50s and the connection stays open the whole time — clients behind a CDN/proxy/gateway are often disconnected before that (seen as ECONNRESET / Connection reset; real customer report 2026-08-11). Only use this when you control every timeout in the chain (> 60s). For reliable delivery use POST /api/v1/model-runtime/invoke (immediate task_id + polling, see the next entry). Note /v1/media/generate is ALSO synchronous for image — switching to it does not fix the timeout.",
+    "requestExample": {
+      "model": "gt-image-2",
+      "n": 1,
+      "prompt": "A shiba inu wearing a hat",
+      "size": "1024x1024"
+    },
+    "poll": null
+  },
+  {
+    "id": "image_async",
+    "providerId": "tokengo-image-async",
+    "name": "Image generation (true async, recommended)",
+    "format": "openai",
+    "method": "POST",
+    "endpoint": "https://nexhub.token6688.com/api/v1/model-runtime/invoke",
+    "docsEndpoint": "https://nexhub.token6688.com/api/v1/model-runtime/invoke",
+    "path": "/api/v1/model-runtime/invoke",
+    "appliesTo": "image models; the same envelope also serves video / audio, but `operation` depends on the modality and model — see request_example.operation_by_model",
+    "description": "Returns a task_id **immediately** (~13ms to first byte); poll GET /api/v1/model-runtime/tasks/{task_id}: `is_final=true` means terminal, `status` is **completed / failed** (an English enum you can branch on directly), and the artifact URL is in `result_url`; the same task_id can also be polled on the general GET /v1/tasks/{task_id} (artifact in `output_url`). Because it never holds the connection open for 40-50s, it is unaffected by intermediate timeouts — use this whenever your traffic passes through a CDN, reverse proxy or cloud gateway. See the `param_schema` object from GET /v1/logical-models for each param's enum/default (skills/models/{model} returns a `params` array instead — different shape, do not mix them).",
+    "requestExample": {
+      "modality": "image",
+      "model_id": "gt-image-2",
+      "operation": "generate",
+      "params": {
+        "aspect_ratio": "1:1",
+        "count": 1,
+        "mode": "text-to-image",
+        "output_format": "jpeg",
+        "prompt": "A shiba inu wearing a hat",
+        "quality": "low",
+        "resolution": "1K"
+      }
+    },
+    "poll": {
+      "method": "GET",
+      "endpoint": "https://nexhub.token6688.com/api/v1/model-runtime/tasks/{task_id}",
+      "docsEndpoint": "https://nexhub.token6688.com/api/v1/model-runtime/tasks/{task_id}",
+      "path": "/api/v1/model-runtime/tasks/{{taskId}}",
+      "terminalFlag": null,
+      "terminalStates": [
+        "completed",
+        "failed"
+      ],
+      "resultField": "is_final=true 时产物 URL 在 result_url；status 为 completed / failed。",
+      "intervalSec": null,
+      "maxWaitMin": null
+    }
+  }
+]

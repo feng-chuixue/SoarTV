@@ -1,0 +1,205 @@
+package com.soartv.model;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.soartv.plugin.ChannelUrl;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * 按模型从服务商官方公开目录返回界面可选项（画幅 / 清晰度 / 时长）。
+ * 数据源是聚创引擎公开的 GET /v1/logical-models（无需密钥），其 param_schema 带 enum/options/default。
+ * 全量目录做内存缓存，避免每个画布节点每次都打官方接口；拉取失败时返回空选项，由前端回退内置档位。
+ */
+@Service
+public class ModelOptionsService {
+
+    private static final Logger log = LoggerFactory.getLogger(ModelOptionsService.class);
+    private static final String GATEWAY = "https://nexhub.token6688.com";
+    private static final String CATALOG_PATH = "/v1/logical-models";
+    private static final long CACHE_TTL_MS = 30 * 60 * 1000L;
+
+    private final RestClient restClient;
+    private volatile JsonNode cachedCatalog;
+    private volatile long cachedAt;
+
+    public ModelOptionsService(RestClient restClient) {
+        this.restClient = restClient;
+    }
+
+    public ModelDtos.ModelOptions options(String modelKey, String capability) {
+        String key = modelKey == null ? "" : modelKey.trim();
+        String cap = capability == null ? "" : capability.toUpperCase(Locale.ROOT);
+        ModelDtos.ModelOptions empty = new ModelDtos.ModelOptions(
+                key, "unavailable", List.of(), List.of(), List.of());
+        if (key.isEmpty()) {
+            return empty;
+        }
+        JsonNode catalog = catalog();
+        if (catalog == null) {
+            return empty;
+        }
+        JsonNode model = findModel(catalog, key);
+        if (model == null || !model.has("param_schema")) {
+            return empty;
+        }
+        JsonNode schema = model.path("param_schema");
+        List<ModelDtos.OptionItem> ratios = optionsOf(schema, "aspect_ratio", "size", "resolution");
+        // 视频的清晰度看 resolution；图片看 size（如 1792x1024）或 quality。
+        List<ModelDtos.OptionItem> qualities = "IMAGE".equals(cap)
+                ? optionsOf(schema, "size", "image_size", "quality")
+                : optionsOf(schema, "resolution", "quality");
+        List<ModelDtos.OptionItem> durations = optionsOf(schema, "duration");
+        return new ModelDtos.ModelOptions(key, "provider", ratios, qualities, durations);
+    }
+
+    /**
+     * 单个模型的参数 schema（参数名 → 类型 / 可选值 / 默认值）。
+     * 插件执行时用它决定请求体里该放哪些字段、用哪种写法，避免把像素尺寸塞给 enum 字段。
+     */
+    public Map<String, Object> paramSchema(String modelKey) {
+        String key = modelKey == null ? "" : modelKey.trim();
+        if (key.isEmpty()) {
+            return Map.of();
+        }
+        JsonNode catalog = catalog();
+        JsonNode model = catalog == null ? null : findModel(catalog, key);
+        JsonNode schema = model == null ? null : model.path("param_schema");
+        if (schema == null || !schema.isObject()) {
+            return Map.of();
+        }
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        schema.fields().forEachRemaining(entry -> {
+            JsonNode param = entry.getValue();
+            Map<String, Object> spec = new java.util.LinkedHashMap<>();
+            spec.put("type", param.path("type").asText(""));
+            List<String> enums = new ArrayList<>();
+            JsonNode values = param.path("enum");
+            if (values.isArray()) {
+                values.forEach(item -> {
+                    String text = item.asText("");
+                    if (!text.isEmpty()) {
+                        enums.add(text);
+                    }
+                });
+            }
+            spec.put("enum", enums);
+            JsonNode def = param.path("default");
+            spec.put("default", def.isMissingNode() || def.isNull() ? null : def.asText(""));
+            out.put(entry.getKey(), spec);
+        });
+        return out;
+    }
+
+    /** 按优先级取第一个存在的参数选项；label 用中文，缺省用 value 本身。 */
+    private List<ModelDtos.OptionItem> optionsOf(JsonNode schema, String... names) {
+        for (String name : names) {
+            JsonNode param = schema.path(name);
+            if (param.isMissingNode() || param.isNull()) {
+                continue;
+            }
+            String fallbackDefault = param.path("default").asText("");
+            List<ModelDtos.OptionItem> out = new ArrayList<>();
+            JsonNode options = param.path("options");
+            if (options.isArray()) {
+                for (JsonNode opt : options) {
+                    String value = opt.path("value").asText("");
+                    if (value.isEmpty()) {
+                        continue;
+                    }
+                    String label = firstText(opt.path("label"), opt.path("label_zh"), opt.path("label_en"));
+                    if (label.isEmpty()) {
+                        label = value;
+                    }
+                    boolean isDefault = opt.path("is_default").asBoolean(false)
+                            || (!fallbackDefault.isEmpty() && fallbackDefault.equals(value));
+                    out.add(new ModelDtos.OptionItem(value, label, isDefault,
+                            firstText(opt.path("description"), opt.path("description_zh"))));
+                }
+            }
+            if (out.isEmpty()) {
+                JsonNode enums = param.path("enum");
+                if (enums.isArray()) {
+                    for (JsonNode e : enums) {
+                        String value = e.asText("");
+                        if (!value.isEmpty()) {
+                            out.add(new ModelDtos.OptionItem(value, value, value.equals(fallbackDefault), ""));
+                        }
+                    }
+                }
+            }
+            if (!out.isEmpty()) {
+                return out;
+            }
+        }
+        return List.of();
+    }
+
+    private String firstText(JsonNode... nodes) {
+        for (JsonNode n : nodes) {
+            if (n == null || n.isMissingNode() || n.isNull()) {
+                continue;
+            }
+            if (n.isTextual()) {
+                return n.asText();
+            }
+            if (n.isObject()) {
+                for (String k : new String[]{"zh", "zh-CN", "en", "value"}) {
+                    JsonNode v = n.path(k);
+                    if (v.isTextual() && !v.asText().isEmpty()) {
+                        return v.asText();
+                    }
+                }
+            }
+        }
+        return "";
+    }
+
+    private JsonNode findModel(JsonNode catalog, String key) {
+        JsonNode models = catalog.path("models");
+        if (!models.isArray()) {
+            return null;
+        }
+        for (JsonNode model : models) {
+            if (key.equalsIgnoreCase(model.path("id").asText(""))) {
+                return model;
+            }
+        }
+        return null;
+    }
+
+    private JsonNode catalog() {
+        long now = System.currentTimeMillis();
+        JsonNode hit = cachedCatalog;
+        if (hit != null && now - cachedAt < CACHE_TTL_MS) {
+            return hit;
+        }
+        synchronized (this) {
+            if (cachedCatalog != null && System.currentTimeMillis() - cachedAt < CACHE_TTL_MS) {
+                return cachedCatalog;
+            }
+            try {
+                JsonNode fresh = restClient.get()
+                        .uri(ChannelUrl.join(GATEWAY, CATALOG_PATH))
+                        .retrieve()
+                        .body(JsonNode.class);
+                if (fresh != null && fresh.path("models").isArray()) {
+                    cachedCatalog = fresh;
+                    cachedAt = System.currentTimeMillis();
+                    return fresh;
+                }
+            } catch (Exception e) {
+                log.warn("拉取官方模型目录失败，界面可选项暂不可用 err={}", e.getMessage());
+            }
+            // 拉取失败但手里有旧缓存时继续用旧数据，不因网络抖动清空。
+            return cachedCatalog;
+        }
+    }
+}

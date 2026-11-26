@@ -1,0 +1,435 @@
+package com.soartv.project;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.soartv.common.BizException;
+import com.soartv.common.ErrorCode;
+import com.soartv.common.PageResult;
+import com.soartv.project.entity.Canvas;
+import com.soartv.project.entity.CanvasEdge;
+import com.soartv.project.entity.CanvasNode;
+import com.soartv.project.entity.Project;
+import com.soartv.project.entity.ProjectMember;
+import com.soartv.project.mapper.CanvasEdgeMapper;
+import com.soartv.project.mapper.CanvasMapper;
+import com.soartv.project.mapper.CanvasNodeMapper;
+import com.soartv.project.mapper.ProjectMapper;
+import com.soartv.project.mapper.ProjectMemberMapper;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+@Service
+public class ProjectService {
+
+    /** 角色从高到低，数值越大权限越大。 */
+    public static final String ROLE_OWNER = "OWNER";
+    public static final String ROLE_EDITOR = "EDITOR";
+    public static final String ROLE_VIEWER = "VIEWER";
+
+    private final ProjectMapper projectMapper;
+    private final ProjectMemberMapper memberMapper;
+    private final CanvasMapper canvasMapper;
+    private final CanvasNodeMapper nodeMapper;
+    private final CanvasEdgeMapper edgeMapper;
+    private final ObjectMapper objectMapper;
+    private final ApplicationEventPublisher eventPublisher;
+
+    public ProjectService(ProjectMapper projectMapper, ProjectMemberMapper memberMapper, CanvasMapper canvasMapper,
+                          CanvasNodeMapper nodeMapper, CanvasEdgeMapper edgeMapper, ObjectMapper objectMapper,
+                          ApplicationEventPublisher eventPublisher) {
+        this.projectMapper = projectMapper;
+        this.memberMapper = memberMapper;
+        this.canvasMapper = canvasMapper;
+        this.nodeMapper = nodeMapper;
+        this.edgeMapper = edgeMapper;
+        this.objectMapper = objectMapper;
+        this.eventPublisher = eventPublisher;
+    }
+
+    public static int roleRank(String role) {
+        if (ROLE_OWNER.equals(role)) {
+            return 3;
+        }
+        if (ROLE_EDITOR.equals(role)) {
+            return 2;
+        }
+        if (ROLE_VIEWER.equals(role)) {
+            return 1;
+        }
+        return 0;
+    }
+
+    public static boolean isValidRole(String role) {
+        return roleRank(role) > 0;
+    }
+
+    // ---------- 项目 ----------
+
+    /** 自己的项目 + 别人共享给我的项目，按更新时间倒序。 */
+    public PageResult<ProjectDtos.ProjectView> list(Long userId, String keyword, String folder, long page, long size) {
+        List<Long> joined = memberMapper.selectList(new LambdaQueryWrapper<ProjectMember>()
+                        .eq(ProjectMember::getUserId, userId))
+                .stream().map(ProjectMember::getProjectId).toList();
+
+        LambdaQueryWrapper<Project> query = new LambdaQueryWrapper<>();
+        query.and(w -> {
+            w.eq(Project::getUserId, userId);
+            if (!joined.isEmpty()) {
+                w.or().in(Project::getId, joined);
+            }
+        });
+        if (keyword != null && !keyword.isBlank()) {
+            query.like(Project::getName, keyword.trim());
+        }
+        if (folder != null && !folder.isBlank()) {
+            query.eq(Project::getFolder, folder.trim());
+        }
+        query.orderByDesc(Project::getUpdatedAt);
+        Page<Project> result = projectMapper.selectPage(new Page<>(page, Math.min(size, 100)), query);
+
+        List<Long> ids = result.getRecords().stream().map(Project::getId).toList();
+        Map<Long, Long> counts = new HashMap<>();
+        Map<Long, String> roles = new HashMap<>();
+        if (!ids.isEmpty()) {
+            List<Canvas> canvases = canvasMapper.selectList(
+                    new LambdaQueryWrapper<Canvas>().in(Canvas::getProjectId, ids));
+            counts = canvases.stream().collect(Collectors.groupingBy(Canvas::getProjectId, Collectors.counting()));
+            memberMapper.selectList(new LambdaQueryWrapper<ProjectMember>()
+                            .in(ProjectMember::getProjectId, ids)
+                            .eq(ProjectMember::getUserId, userId))
+                    .forEach(m -> roles.put(m.getProjectId(), m.getRole()));
+        }
+        Map<Long, Long> finalCounts = counts;
+        Map<Long, String> finalRoles = roles;
+        return PageResult.of(result, p -> new ProjectDtos.ProjectView(p.getId(), p.getName(), p.getDescription(),
+                p.getCoverUrl(), p.getFolder(), p.getStatus(), finalCounts.getOrDefault(p.getId(), 0L),
+                roleOfMember(p, userId, finalRoles), p.getCreatedAt(), p.getUpdatedAt()));
+    }
+
+    public ProjectDtos.ProjectView create(Long userId, ProjectDtos.CreateProjectRequest req) {
+        Project project = new Project();
+        project.setUserId(userId);
+        project.setName(req.name().trim());
+        project.setDescription(req.description());
+        project.setFolder(req.folder() == null || req.folder().isBlank() ? "默认" : req.folder().trim());
+        project.setStatus("ACTIVE");
+        projectMapper.insert(project);
+
+        ProjectMember member = new ProjectMember();
+        member.setProjectId(project.getId());
+        member.setUserId(userId);
+        member.setRole(ROLE_OWNER);
+        memberMapper.insert(member);
+
+        Canvas canvas = new Canvas();
+        canvas.setProjectId(project.getId());
+        canvas.setName("画布 1");
+        canvas.setSort(0);
+        canvas.setViewport("{\"x\":0,\"y\":0,\"zoom\":1}");
+        canvas.setVersion(1);
+        canvasMapper.insert(canvas);
+
+        return new ProjectDtos.ProjectView(project.getId(), project.getName(), project.getDescription(),
+                project.getCoverUrl(), project.getFolder(), project.getStatus(), 1, ROLE_OWNER,
+                project.getCreatedAt(), project.getUpdatedAt());
+    }
+
+    public ProjectDtos.ProjectView update(Long userId, Long projectId, ProjectDtos.UpdateProjectRequest req) {
+        Project project = requireProject(userId, projectId, ROLE_EDITOR);
+        if (req.name() != null && !req.name().isBlank()) {
+            project.setName(req.name().trim());
+        }
+        if (req.description() != null) {
+            project.setDescription(req.description());
+        }
+        if (req.folder() != null && !req.folder().isBlank()) {
+            project.setFolder(req.folder().trim());
+        }
+        if (req.coverUrl() != null) {
+            project.setCoverUrl(req.coverUrl());
+        }
+        if (req.status() != null && Set.of("ACTIVE", "ARCHIVED").contains(req.status())) {
+            if (roleRank(roleOf(userId, project)) < roleRank(ROLE_OWNER)) {
+                throw new BizException(ErrorCode.FORBIDDEN, "只有项目所有者可以归档/恢复项目");
+            }
+            project.setStatus(req.status());
+        }
+        projectMapper.updateById(project);
+        long canvasCount = canvasMapper.selectCount(new LambdaQueryWrapper<Canvas>()
+                .eq(Canvas::getProjectId, projectId));
+        return new ProjectDtos.ProjectView(project.getId(), project.getName(), project.getDescription(),
+                project.getCoverUrl(), project.getFolder(), project.getStatus(), canvasCount,
+                roleOf(userId, project), project.getCreatedAt(), project.getUpdatedAt());
+    }
+
+    @Transactional
+    public void delete(Long userId, Long projectId) {
+        requireProject(userId, projectId, ROLE_OWNER);
+        List<Canvas> canvases = canvasMapper.selectList(new LambdaQueryWrapper<Canvas>()
+                .eq(Canvas::getProjectId, projectId));
+        for (Canvas canvas : canvases) {
+            nodeMapper.delete(new LambdaQueryWrapper<CanvasNode>().eq(CanvasNode::getCanvasId, canvas.getId()));
+            edgeMapper.delete(new LambdaQueryWrapper<CanvasEdge>().eq(CanvasEdge::getCanvasId, canvas.getId()));
+            canvasMapper.deleteById(canvas.getId());
+        }
+        memberMapper.delete(new LambdaQueryWrapper<ProjectMember>().eq(ProjectMember::getProjectId, projectId));
+        projectMapper.deleteById(projectId);
+    }
+
+    public Project requireProject(Long userId, Long projectId) {
+        return requireProject(userId, projectId, ROLE_VIEWER);
+    }
+
+    /** 至少要达到 minRole 才放行：viewer 只看、editor 改画布、owner 管成员与删除。 */
+    public Project requireProject(Long userId, Long projectId, String minRole) {
+        Project project = projectMapper.selectById(projectId);
+        if (project == null) {
+            throw BizException.notFound("项目");
+        }
+        String role = roleOf(userId, project);
+        if (roleRank(role) <= 0) {
+            throw new BizException(ErrorCode.FORBIDDEN, "无权访问该项目");
+        }
+        if (roleRank(role) < roleRank(minRole)) {
+            throw new BizException(ErrorCode.FORBIDDEN, "当前角色无权执行该操作");
+        }
+        return project;
+    }
+
+    public String roleOf(Long userId, Project project) {
+        if (project.getUserId() != null && project.getUserId().equals(userId)) {
+            return ROLE_OWNER;
+        }
+        ProjectMember member = memberMapper.selectOne(new LambdaQueryWrapper<ProjectMember>()
+                .eq(ProjectMember::getProjectId, project.getId())
+                .eq(ProjectMember::getUserId, userId)
+                .last("limit 1"));
+        return member == null ? null : member.getRole();
+    }
+
+    private String roleOfMember(Project project, Long userId, Map<Long, String> roles) {
+        if (project.getUserId() != null && project.getUserId().equals(userId)) {
+            return ROLE_OWNER;
+        }
+        return roles.getOrDefault(project.getId(), ROLE_VIEWER);
+    }
+
+    // ---------- 画板 ----------
+
+    public List<ProjectDtos.CanvasView> listCanvases(Long userId, Long projectId) {
+        requireProject(userId, projectId, ROLE_VIEWER);
+        return canvasMapper.selectList(new LambdaQueryWrapper<Canvas>()
+                        .eq(Canvas::getProjectId, projectId).orderByAsc(Canvas::getSort))
+                .stream().map(this::toCanvasView).toList();
+    }
+
+    public ProjectDtos.CanvasView createCanvas(Long userId, Long projectId, String name) {
+        requireProject(userId, projectId, ROLE_EDITOR);
+        long count = canvasMapper.selectCount(new LambdaQueryWrapper<Canvas>().eq(Canvas::getProjectId, projectId));
+        Canvas canvas = new Canvas();
+        canvas.setProjectId(projectId);
+        canvas.setName(name == null || name.isBlank() ? "画布 " + (count + 1) : name.trim());
+        canvas.setSort((int) count);
+        canvas.setViewport("{\"x\":0,\"y\":0,\"zoom\":1}");
+        canvas.setVersion(1);
+        canvasMapper.insert(canvas);
+        return toCanvasView(canvas);
+    }
+
+    /** 画布重命名（顶栏画布名与画布列表共用）。 */
+    public ProjectDtos.CanvasView renameCanvas(Long userId, Long canvasId, String name) {
+        Canvas canvas = requireCanvas(userId, canvasId, ROLE_EDITOR);
+        if (name == null || name.isBlank()) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "画布名称不能为空");
+        }
+        canvas.setName(name.trim());
+        canvasMapper.updateById(canvas);
+        return toCanvasView(canvas);
+    }
+
+    public ProjectDtos.CanvasDetail getCanvas(Long userId, Long canvasId) {
+        Canvas canvas = canvasMapper.selectById(canvasId);
+        if (canvas == null) {
+            throw BizException.notFound("画布");
+        }
+        Project project = requireProject(userId, canvas.getProjectId(), ROLE_VIEWER);
+        String role = roleOf(userId, project);
+        List<ProjectDtos.NodeView> nodes = nodeMapper.selectList(new LambdaQueryWrapper<CanvasNode>()
+                        .eq(CanvasNode::getCanvasId, canvasId).orderByAsc(CanvasNode::getZIndex))
+                .stream().map(n -> new ProjectDtos.NodeView(n.getNodeKey(), n.getType(), n.getTitle(),
+                        n.getX() == null ? 0 : n.getX(), n.getY() == null ? 0 : n.getY(), n.getWidth(), n.getHeight(),
+                        n.getZIndex() == null ? 0 : n.getZIndex(), n.getStatus(), readJson(n.getData())))
+                .toList();
+        List<ProjectDtos.EdgeView> edges = edgeMapper.selectList(new LambdaQueryWrapper<CanvasEdge>()
+                        .eq(CanvasEdge::getCanvasId, canvasId))
+                .stream().map(e -> new ProjectDtos.EdgeView(e.getEdgeKey(), e.getSourceKey(), e.getTargetKey(),
+                        e.getSourceHandle(), e.getTargetHandle(), e.getLabel(), readJson(e.getData())))
+                .toList();
+        return new ProjectDtos.CanvasDetail(toCanvasView(canvas), nodes, edges, role);
+    }
+
+    /**
+     * 保存整图。返回保存后的版本号。
+     * baseVersion 非空时走乐观锁：版本对不上直接 409，绝不覆盖别人的改动。
+     */
+    @Transactional
+    public int saveGraph(Long userId, Long canvasId, ProjectDtos.SaveGraphRequest req) {
+        Canvas canvas = requireCanvas(userId, canvasId, ROLE_EDITOR);
+        String viewport = req.viewport() == null || req.viewport().isBlank() ? null : req.viewport();
+
+        int nextVersion;
+        if (req.baseVersion() == null) {
+            if (viewport != null) {
+                canvasMapper.bumpVersionUncheckedWithViewport(canvasId, viewport);
+            } else {
+                canvasMapper.bumpVersionUnchecked(canvasId);
+            }
+            Integer current = canvasMapper.selectVersion(canvasId);
+            nextVersion = current == null ? 1 : current;
+        } else {
+            int rows = viewport != null
+                    ? canvasMapper.bumpVersionWithViewport(canvasId, req.baseVersion(), viewport)
+                    : canvasMapper.bumpVersion(canvasId, req.baseVersion());
+            if (rows == 0) {
+                throw new BizException(ErrorCode.CANVAS_VERSION_CONFLICT);
+            }
+            nextVersion = req.baseVersion() + 1;
+        }
+        canvas.setVersion(nextVersion);
+
+        List<ProjectDtos.NodeView> nodes = req.nodes() == null ? List.of() : req.nodes();
+        List<ProjectDtos.EdgeView> edges = req.edges() == null ? List.of() : req.edges();
+
+        Map<String, CanvasNode> existing = nodeMapper.selectList(new LambdaQueryWrapper<CanvasNode>()
+                        .eq(CanvasNode::getCanvasId, canvasId))
+                .stream().collect(Collectors.toMap(CanvasNode::getNodeKey, Function.identity(), (a, b) -> a));
+        Set<String> incoming = new HashSet<>();
+        List<CanvasNode> touches = new ArrayList<>();
+
+        for (ProjectDtos.NodeView node : nodes) {
+            incoming.add(node.key());
+            CanvasNode entity = existing.get(node.key());
+            boolean insert = entity == null;
+            if (insert) {
+                entity = new CanvasNode();
+                entity.setCanvasId(canvasId);
+                entity.setNodeKey(node.key());
+                entity.setStatus("IDLE");
+            }
+            entity.setType(node.type());
+            entity.setTitle(node.title());
+            entity.setX(node.x());
+            entity.setY(node.y());
+            entity.setWidth(node.width());
+            entity.setHeight(node.height());
+            entity.setZIndex(node.zIndex());
+            if (node.status() != null) {
+                entity.setStatus(node.status());
+            }
+            entity.setData(writeJson(node.data()));
+            if (insert) {
+                nodeMapper.insert(entity);
+            } else {
+                nodeMapper.updateById(entity);
+            }
+            touches.add(entity);
+        }
+        existing.values().stream().filter(n -> !incoming.contains(n.getNodeKey()))
+                .forEach(n -> nodeMapper.hardDelete(n.getId()));
+
+        Map<String, CanvasEdge> existingEdges = edgeMapper.selectList(new LambdaQueryWrapper<CanvasEdge>()
+                        .eq(CanvasEdge::getCanvasId, canvasId))
+                .stream().collect(Collectors.toMap(CanvasEdge::getEdgeKey, Function.identity(), (a, b) -> a));
+        Set<String> incomingEdges = new HashSet<>();
+        for (ProjectDtos.EdgeView edge : edges) {
+            incomingEdges.add(edge.key());
+            CanvasEdge entity = existingEdges.get(edge.key());
+            boolean insert = entity == null;
+            if (insert) {
+                entity = new CanvasEdge();
+                entity.setCanvasId(canvasId);
+                entity.setEdgeKey(edge.key());
+            }
+            entity.setSourceKey(edge.source());
+            entity.setTargetKey(edge.target());
+            entity.setSourceHandle(edge.sourceHandle());
+            entity.setTargetHandle(edge.targetHandle());
+            entity.setLabel(edge.label());
+            entity.setData(writeJson(edge.data()));
+            if (insert) {
+                edgeMapper.insert(entity);
+            } else {
+                edgeMapper.updateById(entity);
+            }
+        }
+        existingEdges.values().stream().filter(e -> !incomingEdges.contains(e.getEdgeKey()))
+                .forEach(e -> edgeMapper.hardDelete(e.getId()));
+
+        // 本地库已落盘：通知云端同步器去抖推送快照。事件放在事务内发布，监听器在提交后生效，
+        // 保证推送读到的一定是已提交的新版本。
+        eventPublisher.publishEvent(new com.soartv.cloud.client.CanvasSavedEvent(canvasId, userId, nextVersion));
+        return nextVersion;
+    }
+
+    public Canvas requireCanvas(Long userId, Long canvasId) {
+        return requireCanvas(userId, canvasId, ROLE_VIEWER);
+    }
+
+    public Canvas requireCanvas(Long userId, Long canvasId, String minRole) {
+        Canvas canvas = canvasMapper.selectById(canvasId);
+        if (canvas == null) {
+            throw BizException.notFound("画布");
+        }
+        requireProject(userId, canvas.getProjectId(), minRole);
+        return canvas;
+    }
+
+    /** 画布 → 项目 → 当前用户角色，一次问清楚，协同握手时用。 */
+    public String roleForCanvas(Long userId, Long canvasId) {
+        Canvas canvas = requireCanvas(userId, canvasId, ROLE_VIEWER);
+        Project project = projectMapper.selectById(canvas.getProjectId());
+        if (project == null) {
+            throw BizException.notFound("项目");
+        }
+        return roleOf(userId, project);
+    }
+
+    private ProjectDtos.CanvasView toCanvasView(Canvas canvas) {
+        return new ProjectDtos.CanvasView(canvas.getId(), canvas.getProjectId(), canvas.getName(),
+                canvas.getViewport(), canvas.getSort(), canvas.getVersion() == null ? 1 : canvas.getVersion());
+    }
+
+    private Object readJson(String json) {
+        if (json == null || json.isBlank()) {
+            return null;
+        }
+        try {
+            return objectMapper.readValue(json, Object.class);
+        } catch (JsonProcessingException e) {
+            return null;
+        }
+    }
+
+    private String writeJson(Object value) {
+        if (value == null) {
+            return null;
+        }
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (JsonProcessingException e) {
+            throw BizException.badRequest("节点数据格式不合法");
+        }
+    }
+}

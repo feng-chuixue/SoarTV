@@ -1,0 +1,1606 @@
+<template>
+  <div
+    ref="rootEl"
+    class="cv-node"
+    :class="[
+      `k-${typeKey}`,
+      `st-${statusKey}`,
+      { selected, dragging, flat: hasMedia, 'head-out': headOutside, 'is-readonly': !actions.canEdit }
+    ]"
+    :style="{ '--node-accent': spec.color }"
+    @mouseenter="hovered = true"
+    @mouseleave="hovered = false"
+  >
+    <div
+      v-if="selected && actions.canEdit"
+      class="resize-handle nodrag"
+      title="拖动调整节点大小"
+      @mousedown.stop.prevent="startResize"
+    />
+
+    <!-- 打组背板：极简样式，标题可编辑，成员随背板整体拖动 -->
+    <div v-if="type === 'FRAME'" class="group-plate">
+      <input
+        v-model="data.title"
+        class="group-title nodrag"
+        placeholder="Group"
+        maxlength="60"
+        @change="actions.commit()"
+        @keydown.stop
+      />
+    </div>
+
+    <div v-if="showTools && type !== 'FRAME'" class="node-tools-anchor" :style="toolsAnchorStyle">
+      <div
+        ref="toolsEl"
+        class="node-tools nodrag"
+        :class="{ 'in-card': toolsPlacement === 'inside' }"
+        :style="toolsStyle"
+      >
+        <template v-for="tool in tools" :key="tool.id">
+          <span v-if="tool.divider" class="node-tool-divider" />
+          <el-dropdown
+            v-else-if="tool.dropdown"
+            trigger="click"
+            :teleported="false"
+            @command="(command: string | number | object) => onMenuCommand(tool.dropdown!, command)"
+          >
+            <button type="button" class="node-tool" :title="tool.label" @click.stop>
+              <el-icon :size="14"><component :is="tool.icon" /></el-icon>
+              <span>{{ tool.label }}</span>
+              <el-icon class="tool-arrow" :size="10"><ArrowDown /></el-icon>
+            </button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item
+                  v-for="item in menuItems(tool.dropdown!)"
+                  :key="item.command"
+                  :command="item.command"
+                >
+                  {{ item.label }}
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+          <button
+            v-else
+            type="button"
+            class="node-tool"
+            :class="{ danger: tool.danger }"
+            :title="tool.label"
+            @click.stop="tool.run()"
+          >
+            <el-icon :size="14"><component :is="tool.icon" /></el-icon>
+            <span>{{ tool.label }}</span>
+          </button>
+        </template>
+      </div>
+    </div>
+
+    <header v-if="type !== 'FRAME'" class="node-head" :class="{ outside: headOutside }">
+      <span class="kind">
+        <el-icon :size="12"><component :is="spec.icon" /></el-icon>
+        <em>{{ spec.label }}</em>
+      </span>
+      <input
+        v-model="data.title"
+        class="node-title nodrag"
+        placeholder="未命名"
+        maxlength="60"
+        @change="actions.commit()"
+        @keydown.stop
+      />
+      <div
+        v-if="showVersionBadge"
+        class="version-badge nodrag"
+        :title="`共 ${versions.length} 个版本，当前第 ${versionIndex + 1} 个 · 点箭头切换`"
+        @mousedown.stop
+        @dblclick.stop
+      >
+        <button type="button" class="vb-arrow" title="上一版" @click.stop="cycleVersion(-1)">
+          <el-icon :size="11"><ArrowLeft /></el-icon>
+        </button>
+        <span class="vb-count">
+          <el-icon :size="12"><Files /></el-icon>
+          <em>{{ versionText }}</em>
+        </span>
+        <button type="button" class="vb-arrow" title="下一版" @click.stop="cycleVersion(1)">
+          <el-icon :size="11"><ArrowRight /></el-icon>
+        </button>
+      </div>
+      <span class="status-dot" :class="statusKey" :title="statusText" />
+    </header>
+
+    <div v-if="type !== 'FRAME'" class="node-body" :class="{ 'no-pad': type === 'SCRIPT' || type === 'IMAGE' }">
+      <!-- 文本 -->
+      <textarea
+        v-if="type === 'TEXT'"
+        v-model="data.text"
+        class="text-area nodrag nowheel"
+        :placeholder="spec.placeholder"
+        @change="actions.commit()"
+      />
+
+      <!-- 图片：素材本体就是卡片，空态按 libTV 给「尝试」入口 -->
+      <div v-else-if="type === 'IMAGE'" class="media">
+        <!-- 双击图片不下载、也不放大画布；下载请走悬浮工具条或右键菜单 -->
+        <img v-if="data.url" :src="data.url" alt="" draggable="false" @dblclick="swallowImageDblClick" />
+        <div v-else-if="(data.prompt || '').trim()" class="media-ghost">
+          <span>{{ data.prompt }}</span>
+        </div>
+        <div v-else class="media-try">
+          <el-icon class="try-ph" :size="42"><Picture /></el-icon>
+          <div class="try-list">
+            <p>尝试：</p>
+            <button type="button" class="try-item nodrag" @click.stop="actions.upload(id)">
+              <el-icon :size="13"><Upload /></el-icon>
+              <span>图生图</span>
+            </button>
+            <button type="button" class="try-item nodrag" @click.stop="upscaleHint">
+              <el-icon :size="13"><PictureFilled /></el-icon>
+              <span>图片高清</span>
+            </button>
+          </div>
+        </div>
+        <div v-if="running" class="media-mask">
+          <span class="spinner" />
+          <b>{{ Math.max(data.progress || 8, 5) }}%</b>
+        </div>
+      </div>
+
+      <!-- 视频 -->
+      <div v-else-if="type === 'VIDEO'" class="media">
+        <video v-if="data.url" :src="data.url" controls preload="metadata" />
+        <div v-else class="media-empty">
+          <el-icon :size="24"><VideoCamera /></el-icon>
+          <p>待生成视频</p>
+          <span>{{ promptShort || '填写提示词后生成' }}</span>
+        </div>
+        <div v-if="running" class="media-mask">
+          <span class="spinner" />
+          <b>{{ Math.max(data.progress || 8, 5) }}%</b>
+        </div>
+      </div>
+
+      <!-- 音频 -->
+      <div v-else-if="type === 'AUDIO'" class="audio-body">
+        <div class="wave" :class="{ active: running }">
+          <i v-for="n in 28" :key="n" :style="{ height: `${12 + ((n * 37) % 26)}%` }" />
+        </div>
+        <audio v-if="data.url" :src="data.url" controls preload="metadata" />
+        <p v-else class="audio-hint">{{ promptShort || '填写台词后生成配音' }}</p>
+        <div v-if="running" class="audio-progress">
+          <i :style="{ width: `${Math.max(data.progress || 8, 5)}%` }" />
+        </div>
+      </div>
+
+      <!-- 分镜脚本 -->
+      <div v-else-if="type === 'SCRIPT'" class="script">
+        <div class="script-head">
+          <span>#</span>
+          <span>时长</span>
+          <span>景别</span>
+          <span>画面</span>
+          <span>台词 / 音效</span>
+          <span>运镜</span>
+          <span />
+        </div>
+        <div class="script-body nowheel">
+          <div v-for="(shot, index) in shots" :key="shot.id" class="script-row">
+            <span class="no">{{ String(shot.no).padStart(2, '0') }}</span>
+            <input v-model.number="shot.duration" class="cell nodrag" type="number" min="1" max="60" @change="actions.commit()" />
+            <input v-model="shot.shotSize" class="cell nodrag" placeholder="中景" @change="actions.commit()" />
+            <textarea v-model="shot.description" class="cell wide nodrag nowheel" rows="2" placeholder="画面描述" @change="actions.commit()" />
+            <textarea v-model="shot.dialogue" class="cell wide nodrag nowheel" rows="2" placeholder="台词 / 环境声" @change="actions.commit()" />
+            <input v-model="shot.camera" class="cell nodrag" placeholder="缓推" @change="actions.commit()" />
+            <div class="row-actions nodrag">
+              <button type="button" title="派生分镜图" @click.stop="actions.spawnFromShot(id, index, 'IMAGE')">
+                <el-icon :size="12"><Picture /></el-icon>
+              </button>
+              <button type="button" title="派生镜头视频" @click.stop="actions.spawnFromShot(id, index, 'VIDEO')">
+                <el-icon :size="12"><VideoCamera /></el-icon>
+              </button>
+              <button type="button" class="danger" title="删除这一镜" @click.stop="actions.removeShot(id, index)">
+                <el-icon :size="12"><Close /></el-icon>
+              </button>
+            </div>
+          </div>
+          <p v-if="shots.length === 0" class="script-empty">还没有镜头。点下方「新增镜头」开始拆解。</p>
+        </div>
+        <button type="button" class="script-add nodrag" @click.stop="actions.addShot(id)">
+          <el-icon :size="12"><Plus /></el-icon> 新增镜头
+        </button>
+      </div>
+
+      <!-- 技能 -->
+      <div v-else-if="type === 'SKILL'" class="skill-node">
+        <el-select
+          v-model="data.skillId"
+          class="nodrag"
+          size="small"
+          placeholder="选择技能"
+          clearable
+          style="width: 100%"
+          @change="actions.commit()"
+        >
+          <el-option
+            v-for="item in actions.skills"
+            :key="item.skillId"
+            :label="`${item.name} · v${item.version}`"
+            :value="item.skillId"
+          />
+        </el-select>
+        <textarea
+          v-model="data.text"
+          class="text-area small nodrag nowheel"
+          placeholder="补充本次任务要求，技能指令会排在提示词之前"
+          @change="actions.commit()"
+        />
+        <p class="skill-hint">
+          {{ data.skillId ? '已接入下游生成节点，生成时按技能方法执行' : '未选择技能，可先到技能市场安装' }}
+        </p>
+      </div>
+
+      <!-- 生成配置 -->
+      <div v-else-if="type === 'CONFIG'" class="config-node">
+        <label>
+          <span>画幅</span>
+          <select v-model="config.size" class="nodrag" @change="actions.commit()">
+            <option value="1024x1024">1:1 方形 1024</option>
+            <option value="1024x1792">9:16 竖版 1024×1792</option>
+            <option value="1792x1024">16:9 横版 1792×1024</option>
+            <option value="1280x720">16:9 视频 1280×720</option>
+            <option value="720x1280">9:16 视频 720×1280</option>
+          </select>
+        </label>
+        <label>
+          <span>时长（视频）</span>
+          <select v-model="config.duration" class="nodrag" @change="actions.commit()">
+            <option value="4">4 秒</option>
+            <option value="5">5 秒</option>
+            <option value="8">8 秒</option>
+            <option value="10">10 秒</option>
+          </select>
+        </label>
+        <label class="col">
+          <span>负面提示词</span>
+          <textarea v-model="config.negativePrompt" class="nodrag nowheel" rows="2" placeholder="例如：低清晰度、畸形手指" @change="actions.commit()" />
+        </label>
+        <label class="col">
+          <span>统一后缀</span>
+          <textarea v-model="config.suffix" class="nodrag nowheel" rows="2" placeholder="会追加到下游每个提示词末尾" @change="actions.commit()" />
+        </label>
+      </div>
+    </div>
+
+    <p v-if="data.error && statusKey === 'error'" class="node-error" :title="data.error">
+      {{ data.error }}
+    </p>
+
+    <div v-if="running" class="run-progress"><i :style="{ width: `${Math.max(data.progress || 6, 4)}%` }" /></div>
+
+    <Handle
+      v-if="actions.canEdit"
+      type="target"
+      :position="Position.Left"
+      class="cv-port left"
+      :class="{ on: hovered || selected }"
+      title="拖出连线，或接收上游"
+    >
+      <svg viewBox="0 0 20 20" aria-hidden="true">
+        <circle class="port-face" cx="10" cy="10" r="9" />
+        <path class="port-plus" d="M10 6.4v7.2M6.4 10h7.2" />
+      </svg>
+    </Handle>
+    <Handle
+      v-if="actions.canEdit"
+      type="source"
+      :position="Position.Right"
+      class="cv-port right"
+      :class="{ on: hovered || selected }"
+      title="拖出连线到图片、视频或生成节点"
+    >
+      <svg viewBox="0 0 20 20" aria-hidden="true">
+        <circle class="port-face" cx="10" cy="10" r="9" />
+        <path class="port-plus" d="M10 6.4v7.2M6.4 10h7.2" />
+      </svg>
+    </Handle>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, inject, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import type { Component } from 'vue'
+import { Handle, Position, useVueFlow } from '@vue-flow/core'
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  Camera,
+  Close,
+  CopyDocument,
+  Crop,
+  Delete,
+  Download,
+  Files,
+  FolderAdd,
+  FolderChecked,
+  InfoFilled,
+  Picture,
+  PictureFilled,
+  Plus,
+  Scissor,
+  Upload,
+  VideoCamera,
+  ZoomIn
+} from '@element-plus/icons-vue'
+import { specOf } from './nodeRegistry'
+import { CANVAS_ACTIONS, stepVersion, VERSIONED_TYPES, type CanvasNodeData } from './actions'
+
+const props = defineProps<{
+  id: string
+  data: CanvasNodeData
+  selected?: boolean
+  dragging?: boolean
+  /** Vue Flow 透传：节点在画布里的位置（拖动时是响应式的） */
+  position?: { x: number; y: number }
+  /** Vue Flow 透传：节点尺寸（缩放/拖拽调整时是响应式的） */
+  dimensions?: { width: number; height: number }
+}>()
+
+const actions = inject(CANVAS_ACTIONS)!
+const hovered = ref(false)
+
+/** 双击图片只吞掉事件：不再触发下载，也不让 Vue Flow 顺势放大画布。 */
+function swallowImageDblClick(event: MouseEvent) {
+  event.stopPropagation()
+  event.preventDefault()
+}
+
+const type = computed(() => props.data.type)
+const spec = computed(() => specOf(props.data.type))
+const typeKey = computed(() => props.data.type.toLowerCase())
+const statusKey = computed(() => (props.data.status || 'IDLE').toLowerCase())
+const running = computed(() => props.data.status === 'RUNNING')
+/** 有画面的图片 / 视频节点按 libTV 的形态渲染：标题浮在上方，素材本体当卡片。 */
+const hasMedia = computed(() => !!props.data.url && (props.data.type === 'IMAGE' || props.data.type === 'VIDEO'))
+/**
+ * 标题栏浮到卡片外侧，不占节点高度：
+ * - 有产物的图片/视频：图片区域 = 整个节点，比例严格等于生成画幅，contain 才不会留黑边；
+ * - 全新空图片节点：跟 libTV 一样标题也在外侧；一旦写了提示词还没产物，回到卡内显示提示词。
+ */
+const headOutside = computed(
+  () =>
+    ((type.value === 'IMAGE' || type.value === 'VIDEO') && !!props.data.url) ||
+    (type.value === 'IMAGE' && !(props.data.prompt || '').trim())
+)
+
+/**
+ * 胶囊工具条：只在选中（点节点）后才出现，不再跟着 hover 走。
+ * - 按 1/zoom 反向缩放：画布滚轮缩放时，屏幕上尺寸与间距恒定；
+ * - 上方空间不够（节点顶到画布上沿 / 被顶部浮条压住）时，压到卡片上沿内侧，
+ *   保证整条胶囊永远落在可视区内，不被 .vue-flow__viewport 的 overflow 裁掉。
+ */
+const GAP = 6 // 胶囊与节点 / 标题之间的间距（屏幕 px）
+const EDGE = 8 // 距画布可视区的最小留白（屏幕 px）
+const TITLE_OUTSIDE_H = 30 // 标题浮到卡片外时的占位：24px 高 + 6px 间距（局部 px）
+const CAPSULE_FALLBACK_H = 36
+
+const { viewport: canvasViewport } = useVueFlow()
+/** 不同版本里 viewport 可能是 ref，也可能是被 reactive 解包后的对象，两种都兜一下。 */
+const viewportState = computed(() => {
+  const raw = canvasViewport as unknown as {
+    value?: { x?: number; y?: number; zoom?: number }
+    x?: number
+    y?: number
+    zoom?: number
+  }
+  const value = raw.value ?? raw
+  const zoom = Number(value?.zoom)
+  return {
+    x: Number(value?.x) || 0,
+    y: Number(value?.y) || 0,
+    zoom: zoom > 0 ? zoom : 1
+  }
+})
+const zoomLevel = computed(() => viewportState.value.zoom)
+const toolsScale = computed(() => 1 / zoomLevel.value)
+
+const rootEl = ref<HTMLElement | null>(null)
+const toolsEl = ref<HTMLElement | null>(null)
+const toolsSize = reactive({ width: 0, height: CAPSULE_FALLBACK_H })
+/** 画布可视区（屏幕坐标）：胶囊只能活在这块区域里，越界就会被 overflow 裁掉。 */
+const frame = reactive({ top: 0, left: 0, right: 0, bottom: 0, topInset: EDGE })
+
+function measureFrame() {
+  const el = rootEl.value
+  const pane = el?.closest('.vue-flow__pane') as HTMLElement | null
+  if (!pane) return
+  const rect = pane.getBoundingClientRect()
+  frame.top = rect.top
+  frame.left = rect.left
+  frame.right = rect.right
+  frame.bottom = rect.bottom
+  // 顶部浮条（面包屑 / Agent / 导出…）压在画布上，胶囊别钻到它底下
+  const bar = (el?.closest('.canvas-root') as HTMLElement | null)?.querySelector('.topbar')
+  const barBottom = bar ? bar.getBoundingClientRect().bottom : 0
+  frame.topInset = Math.max(EDGE, barBottom - rect.top + GAP)
+}
+
+/** 节点卡片在屏幕上的位置与尺寸（跟着拖动、缩放一起走）。 */
+const cardRect = computed(() => {
+  const { x, y, zoom } = viewportState.value
+  const position = props.position ?? { x: 0, y: 0 }
+  const size = props.dimensions ?? { width: 0, height: 0 }
+  return {
+    top: frame.top + y + (Number(position.y) || 0) * zoom,
+    left: frame.left + x + (Number(position.x) || 0) * zoom,
+    width: (Number(size.width) || 0) * zoom,
+    height: (Number(size.height) || 0) * zoom
+  }
+})
+
+/** 上方（含标题）放得下就浮在节点上方，放不下就压到卡片上沿内侧。 */
+const toolsPlacement = computed<'above' | 'inside'>(() => {
+  const { zoom } = viewportState.value
+  const above = headOutside.value ? TITLE_OUTSIDE_H * zoom + GAP : GAP
+  return cardRect.value.top - above - toolsSize.height >= frame.top + frame.topInset ? 'above' : 'inside'
+})
+
+const toolsAnchorStyle = computed(() => {
+  const { zoom } = viewportState.value
+  const rect = cardRect.value
+  if (toolsPlacement.value === 'above') {
+    const above = headOutside.value ? TITLE_OUTSIDE_H * zoom + GAP : GAP
+    return { top: 'auto', bottom: `calc(100% + ${(above / zoom).toFixed(2)}px)` }
+  }
+  // 贴住卡片上沿内侧；卡片本身已经顶出画布时，至少落在浮条下方，不跟着跑出屏幕
+  const safeTop = frame.top + frame.topInset
+  const top = Math.max(rect.top, safeTop) + EDGE
+  return { top: `${((top - rect.top) / zoom).toFixed(2)}px`, bottom: 'auto' }
+})
+
+const toolsStyle = computed(() => {
+  const { zoom } = viewportState.value
+  const rect = cardRect.value
+  const width = toolsSize.width
+  const centerX = rect.left + rect.width / 2
+  // 胶囊比节点宽时，靠边的节点会把两端顶出画布：整体挪回来
+  let shift = 0
+  if (width > 0) {
+    const min = frame.left + EDGE + width / 2
+    const max = frame.right - EDGE - width / 2
+    if (max >= min) {
+      shift = (Math.min(Math.max(centerX, min), max) - centerX) / zoom
+    }
+  }
+  return {
+    transform: `translateX(calc(-50% + ${shift.toFixed(2)}px)) scale(${toolsScale.value.toFixed(4)})`,
+    transformOrigin: toolsPlacement.value === 'above' ? 'bottom center' : 'top center'
+  }
+})
+
+/** 单选才浮出胶囊：框选一堆节点时不该满屏工具条；节点整块滑出画布时也收起来。 */
+const showTools = computed(() => {
+  // 只读成员不显示胶囊：上面的按钮点了也不会保存，反而误导
+  if (!actions.canEdit) return false
+  // 按下/拖动过程中不显示胶囊，松手后才出现（拖动结束由 dragStop 重新选中）
+  if (props.dragging) return false
+  if (!props.selected || actions.selectionCount !== 1) return false
+  const rect = cardRect.value
+  return (
+    rect.top + rect.height > frame.top &&
+    rect.top < frame.bottom &&
+    rect.left + rect.width > frame.left &&
+    rect.left < frame.right
+  )
+})
+
+function upscaleHint() {
+  actions.notify('AI 超分通道尚未接入，先用「图生图」重新生成更高清的版本', 'info')
+}
+const promptShort = computed(() => (props.data.prompt || '').replace(/\s+/g, ' ').trim().slice(0, 54))
+const statusText = computed(
+  () => ({ idle: '就绪', running: '生成中', done: '已完成', error: '生成失败' })[statusKey.value] ?? ''
+)
+
+/** 同一节点保留多个产物版本时的翻页徽章（图片/视频/音频）。 */
+const versions = computed(() => props.data.versions ?? [])
+const versionIndex = computed(() => {
+  const index = props.data.versionIndex
+  return Number.isInteger(index) && (index as number) >= 0 && (index as number) < versions.value.length
+    ? (index as number)
+    : Math.max(versions.value.length - 1, 0)
+})
+const showVersionBadge = computed(() => VERSIONED_TYPES.has(props.data.type) && versions.value.length > 1)
+const versionText = computed(() => `${versionIndex.value + 1}/${versions.value.length}`)
+
+/** 循环切换产物版本：左箭头上一版、右箭头下一版，切换后跟随持久化。 */
+function cycleVersion(offset: -1 | 1) {
+  stepVersion(props.data, offset)
+  actions.fitMedia(props.id)
+  actions.commit()
+}
+
+const shots = computed(() => props.data.shots ?? [])
+const config = computed(() => {
+  if (!props.data.config) {
+    props.data.config = { size: '1024x1024', duration: '5', negativePrompt: '', suffix: '' }
+  }
+  return props.data.config
+})
+
+interface NodeTool {
+  id: string
+  label: string
+  icon: Component
+  danger?: boolean
+  divider?: boolean
+  dropdown?: 'frames' | 'processing'
+  run: () => void
+}
+
+type MenuKind = 'frames' | 'processing'
+type FrameMode = 'CURRENT' | 'FIRST' | 'LAST'
+
+const FRAME_MENU = [
+  { command: 'FRAME:CURRENT', label: '截取当前帧' },
+  { command: 'FRAME:FIRST', label: '截取首帧' },
+  { command: 'FRAME:LAST', label: '截取尾帧' }
+]
+
+const PROCESSING_MENU = [
+  { command: 'PROCESS:TRIM', label: '视频裁剪' },
+  { command: 'PROCESS:CROP', label: '画面裁切' },
+  { command: 'AUDIO:EXTRACT', label: '音视频分离' },
+  { command: 'PROCESS:SUBTITLE', label: '视频去字幕' },
+  { command: 'PROCESS:WATERMARK', label: '视频去水印' },
+  { command: 'PROCESS:PRIVACY', label: '隐私打码' },
+  { command: 'PROCESS:DEPTH', label: '深度动作捕捉' }
+]
+
+function menuItems(kind: MenuKind) {
+  return kind === 'frames' ? FRAME_MENU : PROCESSING_MENU
+}
+
+/** 菜单项：关键帧三项走 ffmpeg 截取；视频处理里「视频裁剪」打开截取浮条，「音视频分离」抽音轨。 */
+function onMenuCommand(kind: MenuKind, command: string | number | object) {
+  const value = String(command)
+  if (kind === 'frames') {
+    const mode = value.replace('FRAME:', '') as FrameMode
+    actions.extractFrame(props.id, mode)
+    return
+  }
+  if (value === 'PROCESS:TRIM') {
+    actions.openTrim(props.id)
+    return
+  }
+  if (value === 'AUDIO:EXTRACT') {
+    actions.extractAudio(props.id)
+    return
+  }
+  const item = PROCESSING_MENU.find((entry) => entry.command === value)
+  actions.notify(`${item?.label ?? '这个功能'}尚未接入，当前只开放音视频分离与视频裁剪`, 'info')
+}
+
+const tools = computed<NodeTool[]>(() => {
+  const list: NodeTool[] = []
+  const hasMedia = !!props.data.url
+  const isClip = props.data.type === 'VIDEO' || props.data.type === 'AUDIO'
+  // 左侧是查看与加工：信息 / 下载 / 音视频截取；「预览」按参考图放到右侧。
+  if (hasMedia) {
+    list.push({ id: 'info', label: '信息', icon: InfoFilled, run: () => actions.info(props.id) })
+    if (props.data.type === 'VIDEO') {
+      // 对齐参考产品：关键帧截取 / 视频处理都做成下拉胶囊。
+      list.push({ id: 'frames', label: '关键帧截取', icon: Camera, dropdown: 'frames', run: () => {} })
+      list.push({ id: 'processing', label: '视频处理', icon: Scissor, dropdown: 'processing', run: () => {} })
+    }
+    list.push({ id: 'download', label: '下载', icon: Download, run: () => actions.download(props.id) })
+    if (isClip) {
+      // 音视频节点：按时间区间截取，替代「存素材」。
+      list.push({ id: 'trim', label: '截取', icon: Crop, run: () => actions.openTrim(props.id) })
+    } else {
+      list.push({
+        id: 'save',
+        label: props.data.assetId ? '已入库' : '存素材',
+        icon: props.data.assetId ? FolderChecked : FolderAdd,
+        run: () => actions.saveToAssets(props.id)
+      })
+    }
+    list.push({ id: 'divider', label: '', icon: Delete, divider: true, run: () => {} })
+  }
+  if (spec.value.capability) {
+    list.push({ id: 'upload', label: '上传', icon: Upload, run: () => actions.upload(props.id) })
+  }
+  list.push({ id: 'duplicate', label: '复制', icon: CopyDocument, run: () => actions.duplicate(props.id) })
+  list.push({ id: 'delete', label: '删除', icon: Delete, danger: true, run: () => actions.remove(props.id) })
+  // 预览按参考图放到最右侧。
+  if (hasMedia) {
+    list.push({ id: 'preview', label: '预览', icon: ZoomIn, run: () => actions.preview(props.id) })
+  }
+  return list
+})
+
+/** 右下角手柄：按画布缩放换算位移，直接改节点容器尺寸，松手时记一步历史。 */
+function startResize(event: MouseEvent) {
+  const element = (event.currentTarget as HTMLElement).closest('.cv-node') as HTMLElement | null
+  if (!element) {
+    return
+  }
+  const zoom = actions.zoom() || 1
+  const startX = event.clientX
+  const startY = event.clientY
+  const startWidth = element.getBoundingClientRect().width / zoom
+  const startHeight = element.getBoundingClientRect().height / zoom
+
+  const onMove = (moveEvent: MouseEvent) => {
+    const width = startWidth + (moveEvent.clientX - startX) / zoom
+    const height = startHeight + (moveEvent.clientY - startY) / zoom
+    actions.resize(props.id, width, height)
+  }
+  const onUp = () => {
+    window.removeEventListener('mousemove', onMove)
+    window.removeEventListener('mouseup', onUp)
+    actions.commit()
+  }
+  window.addEventListener('mousemove', onMove)
+  window.addEventListener('mouseup', onUp)
+}
+
+/** 画布可视区会随窗口 / 侧栏变化，量一次不够；胶囊尺寸也要跟内容变化。 */
+let frameObserver: ResizeObserver | null = null
+let toolsObserver: ResizeObserver | null = null
+
+onMounted(() => {
+  if (spec.value.capability) {
+    actions.ensureModels(type.value)
+  }
+  measureFrame()
+  const pane = rootEl.value?.closest('.vue-flow__pane')
+  if (pane && typeof ResizeObserver !== 'undefined') {
+    frameObserver = new ResizeObserver(measureFrame)
+    frameObserver.observe(pane)
+  }
+})
+
+onBeforeUnmount(() => {
+  frameObserver?.disconnect()
+  toolsObserver?.disconnect()
+})
+
+/** 胶囊的宽高（布局尺寸 = 屏幕尺寸，因为 1/zoom 与画布缩放正好抵消）。 */
+watch(toolsEl, (el) => {
+  toolsObserver?.disconnect()
+  if (!el) {
+    toolsSize.width = 0
+    toolsSize.height = CAPSULE_FALLBACK_H
+    return
+  }
+  const sync = () => {
+    toolsSize.width = el.offsetWidth
+    toolsSize.height = el.offsetHeight || CAPSULE_FALLBACK_H
+  }
+  sync()
+  if (typeof ResizeObserver !== 'undefined') {
+    toolsObserver = new ResizeObserver(sync)
+    toolsObserver.observe(el)
+  }
+})
+</script>
+
+<style scoped>
+.cv-node {
+  --head-h: 30px;
+  position: relative;
+  display: flex;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  flex-direction: column;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 12px;
+  background: var(--cv-node);
+  box-shadow: var(--cv-node-shadow);
+  color: var(--cv-text);
+  font-size: 12px;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+/** 打组背板（Group）：整块浅色圆角板 + 左上角组名，成员卡片浮在其上。 */
+.cv-node.k-frame {
+  border: 1px solid var(--cv-node-border);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.045);
+  box-shadow: none;
+  padding: 34px 14px 14px;
+}
+
+.cv-node.k-frame.selected {
+  border-color: var(--cv-accent-line);
+  box-shadow: 0 0 0 1px var(--cv-accent-line);
+}
+
+.group-plate {
+  position: absolute;
+  top: 9px;
+  left: 14px;
+  right: 14px;
+  pointer-events: none;
+}
+
+.group-title {
+  width: 160px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--cv-muted);
+  font-size: 13px;
+  font-weight: 500;
+  pointer-events: auto;
+}
+
+.group-title:hover,
+.group-title:focus {
+  background: rgba(255, 255, 255, 0.06);
+  outline: none;
+}
+
+.cv-node:hover {
+  border-color: var(--cv-node-border-hover);
+  box-shadow: var(--cv-node-shadow-hover);
+}
+
+.cv-node.selected {
+  border-color: var(--cv-accent-line);
+  box-shadow: 0 0 0 1px var(--cv-accent-line), var(--cv-node-shadow-hover);
+}
+
+.cv-node.st-error {
+  border-color: rgba(248, 113, 113, 0.6);
+}
+
+.node-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: var(--head-h);
+  padding: 0 8px;
+  border-bottom: 1px solid var(--cv-divider);
+}
+
+.kind {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  color: var(--node-accent, var(--cv-muted));
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.node-title {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--cv-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.node-title::placeholder {
+  color: var(--cv-faint);
+  font-weight: 500;
+}
+
+.node-title:hover,
+.node-title:focus {
+  border-color: var(--cv-node-border);
+  background: var(--cv-surface);
+  outline: none;
+}
+
+/* 多版本产物翻页徽章：‹ [图层] n/m ›，浅色胶囊对齐参考控件。 */
+.version-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 1px;
+  height: 22px;
+  padding: 0 2px;
+  border: 1px solid var(--cv-divider);
+  border-radius: 999px;
+  background: var(--cv-tools);
+  color: var(--cv-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.vb-arrow,
+.vb-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 18px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.vb-arrow {
+  width: 18px;
+  padding: 0;
+}
+
+.vb-arrow:hover {
+  background: var(--cv-hover, rgba(127, 127, 127, 0.14));
+}
+
+.vb-count {
+  gap: 3px;
+  padding: 0 3px;
+  font-size: 11px;
+  line-height: 1;
+  cursor: default;
+}
+
+.vb-count em {
+  font-style: normal;
+  font-weight: 600;
+}
+
+.status-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--cv-faint);
+}
+
+.status-dot.running {
+  background: #a78bfa;
+  box-shadow: 0 0 7px rgba(167, 139, 250, 0.8);
+  animation: cv-pulse 1.1s ease-in-out infinite;
+}
+
+.status-dot.done {
+  background: #3ddc97;
+}
+
+.status-dot.error {
+  background: #f87171;
+}
+
+@keyframes cv-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.node-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  padding: 8px;
+}
+
+.node-body.no-pad {
+  padding: 0;
+}
+
+.text-area {
+  width: 100%;
+  height: 100%;
+  min-height: 60px;
+  resize: none;
+  border: 0;
+  background: transparent;
+  color: var(--cv-text);
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.7;
+  outline: none;
+}
+
+.text-area::placeholder {
+  color: var(--cv-faint);
+}
+
+.text-area.small {
+  min-height: 52px;
+  height: 52px;
+  margin-top: 8px;
+  padding: 6px 7px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 7px;
+  background: var(--cv-surface);
+  font-size: 11.5px;
+}
+
+.media {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.media img,
+.media video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 8px;
+  background: var(--cv-canvas-deep);
+}
+
+.media-empty {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px dashed var(--cv-dashed);
+  border-radius: 8px;
+  color: var(--cv-faint);
+  text-align: center;
+}
+
+/* 图片已有提示词但还没生成：虚线框里居中显示提示词（对齐 libTV） */
+.media-ghost {
+  position: absolute;
+  inset: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 16px;
+  border: 1px dashed var(--cv-dashed);
+  border-radius: 8px;
+  color: var(--cv-muted);
+  text-align: center;
+}
+
+.media-ghost span {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.7;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+}
+
+/* 图片空态（对齐 libTV）：中间大占位图，左下「尝试」两种起步方式 */
+.media-try {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.try-ph {
+  position: absolute;
+  top: 34%;
+  left: 50%;
+  color: var(--cv-muted);
+  opacity: 0.4;
+  transform: translate(-50%, -50%);
+}
+
+.try-list {
+  position: absolute;
+  bottom: 20%;
+  left: 13px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.try-list p {
+  margin: 0 0 4px;
+  color: var(--cv-faint);
+  font-size: 10.5px;
+}
+
+.try-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--cv-text);
+  font-family: inherit;
+  font-size: 11.5px;
+  opacity: 0.82;
+  cursor: pointer;
+}
+
+.try-item:hover {
+  opacity: 1;
+}
+
+.try-item .el-icon {
+  color: var(--cv-faint);
+}
+
+.try-item:hover .el-icon {
+  color: var(--cv-text);
+}
+
+.media-empty p {
+  color: var(--cv-muted);
+  font-size: 11.5px;
+}
+
+.media-empty span {
+  max-width: 90%;
+  line-height: 1.5;
+  font-size: 10.5px;
+}
+
+.media-mask {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 8px;
+  background: rgba(10, 11, 14, 0.62);
+  color: #ded7ff;
+  font-size: 11.5px;
+  backdrop-filter: blur(2px);
+}
+
+.spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(167, 139, 250, 0.28);
+  border-top-color: #a78bfa;
+  border-radius: 50%;
+  animation: cv-spin 0.75s linear infinite;
+}
+
+@keyframes cv-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.audio-body {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+}
+
+.wave {
+  display: flex;
+  height: 40px;
+  align-items: center;
+  gap: 3px;
+  padding: 0 2px;
+}
+
+.wave i {
+  flex: 1;
+  border-radius: 2px;
+  background: var(--cv-dashed);
+}
+
+.wave.active i {
+  background: linear-gradient(180deg, #7f9dff, #3f5bd0);
+  animation: cv-wave 1.1s ease-in-out infinite alternate;
+}
+
+.wave.active i:nth-child(3n) {
+  animation-delay: 0.2s;
+}
+
+.wave.active i:nth-child(4n) {
+  animation-delay: 0.4s;
+}
+
+@keyframes cv-wave {
+  to {
+    opacity: 0.45;
+    transform: scaleY(0.7);
+  }
+}
+
+.audio-body audio {
+  width: 100%;
+  height: 30px;
+}
+
+.audio-hint {
+  color: var(--cv-faint);
+  font-size: 11px;
+  text-align: center;
+}
+
+.audio-progress {
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--cv-divider);
+}
+
+.audio-progress i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #7f9dff, #d6ff3f);
+  transition: width 0.4s ease;
+}
+
+.script {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+}
+
+.script-head,
+.script-row {
+  display: grid;
+  grid-template-columns: 30px 46px 62px minmax(90px, 1fr) minmax(90px, 1fr) 66px 62px;
+  gap: 4px;
+  align-items: center;
+  padding: 0 8px;
+}
+
+.script-row > * {
+  min-width: 0;
+}
+
+.script-head {
+  height: 26px;
+  border-bottom: 1px solid var(--cv-divider);
+  color: var(--cv-faint);
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+}
+
+.script-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 0;
+}
+
+.script-row {
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
+
+.script-row .no {
+  color: var(--cv-faint);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cell {
+  width: 100%;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--cv-text);
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 1.5;
+  outline: none;
+  padding: 3px 4px;
+  resize: none;
+}
+
+.cell:hover,
+.cell:focus {
+  border-color: var(--cv-node-border);
+  background: var(--cv-surface);
+}
+
+.cell::placeholder {
+  color: var(--cv-faint);
+}
+
+.row-actions {
+  display: flex;
+  gap: 2px;
+  justify-content: flex-end;
+}
+
+.row-actions button,
+.script-add,
+.node-tool {
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--cv-muted);
+  cursor: pointer;
+}
+
+.row-actions button {
+  width: 19px;
+  height: 19px;
+}
+
+.row-actions button:hover {
+  background: var(--cv-surface-2);
+  color: var(--cv-text);
+}
+
+.row-actions button.danger:hover {
+  color: #f87171;
+}
+
+.script-empty {
+  padding: 16px 12px;
+  color: var(--cv-faint);
+  font-size: 11px;
+  text-align: center;
+}
+
+.script-add {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  margin: 0 8px 8px;
+  padding: 0 8px;
+  border-color: var(--cv-node-border);
+  color: var(--cv-muted);
+  font-size: 11px;
+}
+
+.script-add:hover {
+  border-color: var(--cv-accent-line);
+  color: var(--cv-text);
+}
+
+.skill-node,
+.config-node {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+}
+
+.config-node label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--cv-muted);
+  font-size: 11px;
+}
+
+.config-node label.col {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.config-node select,
+.config-node textarea {
+  border: 1px solid var(--cv-node-border);
+  border-radius: 6px;
+  background: var(--cv-surface);
+  color: var(--cv-text);
+  font-family: inherit;
+  font-size: 11px;
+  padding: 4px 6px;
+  outline: none;
+}
+
+.config-node textarea {
+  resize: none;
+  line-height: 1.55;
+}
+
+.skill-hint {
+  color: var(--cv-faint);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.node-error {
+  flex: none;
+  overflow: hidden;
+  margin: 0 8px 6px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: rgba(248, 113, 113, 0.12);
+  color: #ff9b9b;
+  font-size: 10.5px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-progress {
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  left: 1px;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 0 0 11px 11px;
+  background: var(--cv-divider);
+}
+
+.run-progress i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #a78bfa, #d6ff3f);
+  transition: width 0.5s ease;
+}
+
+/* 节点悬浮工具条：参考产品的白色胶囊，图标 + 文字，分隔线分组。
+   锚点是节点顶部中点上的零尺寸盒子，胶囊反向缩放后贴在它上面。 */
+.node-tools-anchor {
+  position: absolute;
+  left: 50%;
+  width: 0;
+  height: 0;
+  z-index: 5;
+}
+
+.node-tools {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  transform: translateX(-50%);
+  transform-origin: bottom center;
+  gap: 2px;
+  padding: 4px 6px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 999px;
+  background: var(--cv-tools);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+  backdrop-filter: blur(12px);
+  white-space: nowrap;
+  z-index: 5;
+}
+
+/* 上方放不下时压在卡片上沿内侧：改成从锚点往下排，缩放原点也跟着换到上边 */
+.node-tools.in-card {
+  top: 0;
+  bottom: auto;
+}
+
+.node-tool {
+  display: inline-flex;
+  height: 26px;
+  align-items: center;
+  gap: 5px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--cv-text);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.node-tools :deep(.el-dropdown) {
+  display: inline-flex;
+}
+
+.node-tool .tool-arrow {
+  margin-left: -1px;
+  opacity: 0.65;
+}
+
+.node-tool:hover {
+  background: var(--cv-surface-3);
+}
+
+.node-tool.danger:hover {
+  background: rgba(248, 113, 113, 0.16);
+  color: #ff9b9b;
+}
+
+.node-tool-divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 3px;
+  background: var(--cv-divider);
+}
+
+/* 左右两端的加号端口：贴边居中，悬停 / 选中时浮出 */
+:deep(.cv-port) {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  opacity: 0;
+  cursor: crosshair;
+  transition: opacity 0.14s ease;
+  z-index: 8;
+}
+
+/* 端口中心必须正好落在节点边框上：Vue Flow 用它算连线端点，
+   偏出去 12px 就会在线和卡片之间留下一条肉眼可见的缝。 */
+:deep(.cv-port.left) {
+  left: 0;
+  transform: translate(-50%, -50%);
+}
+
+:deep(.cv-port.right) {
+  right: 0;
+  transform: translate(50%, -50%);
+}
+
+:deep(.cv-port.on),
+:deep(.cv-port:hover) {
+  opacity: 1;
+}
+
+:deep(.cv-port svg) {
+  width: 21px;
+  height: 21px;
+  overflow: visible;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.32));
+}
+
+:deep(.cv-port .port-face) {
+  fill: var(--cv-node);
+  stroke: var(--cv-handle);
+  stroke-width: 1.2;
+  transition: stroke 0.14s ease, fill 0.14s ease;
+}
+
+:deep(.cv-port .port-plus) {
+  stroke: var(--cv-muted);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  transition: stroke 0.14s ease;
+}
+
+:deep(.cv-port:hover .port-face) {
+  fill: var(--cv-surface-3);
+  stroke: var(--node-accent, #a78bfa);
+}
+
+:deep(.cv-port:hover .port-plus) {
+  stroke: var(--cv-text);
+}
+
+:deep(.cv-port.left:hover) {
+  transform: translate(-50%, -50%) scale(1.12);
+}
+
+:deep(.cv-port.right:hover) {
+  transform: translate(50%, -50%) scale(1.12);
+}
+
+/* 右下角缩放手柄 */
+.resize-handle {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  z-index: 9;
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid var(--cv-accent-line);
+  border-radius: 4px;
+  background: var(--cv-node);
+  cursor: nwse-resize;
+}
+
+.resize-handle:hover {
+  background: var(--cv-accent-soft);
+}
+
+/* 有画面的图片 / 视频：素材本体就是卡片，标题浮在它上方（对齐 libTV） */
+.cv-node.flat,
+.cv-node.flat:hover {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* 标题浮在卡片上方时，胶囊的抬高由锚点的内联 bottom 计算，这里不再固定 top。 */
+
+.cv-node.flat .node-head {
+  height: 24px;
+  padding: 0 2px;
+  border-bottom: 0;
+}
+
+.cv-node.flat .kind {
+  color: var(--cv-muted);
+}
+
+.cv-node.flat .kind em {
+  display: none;
+}
+
+.cv-node.flat .node-title {
+  font-weight: 500;
+}
+
+.cv-node.flat .node-body {
+  padding: 0;
+}
+
+.cv-node.flat .media img,
+.cv-node.flat .media video {
+  border: 1px solid var(--cv-node-border);
+  border-radius: 12px;
+  background: var(--cv-canvas-deep);
+  /* 完整显示素材：比例与 16:9 卡片不一致时不裁切，四周用深色底留白 */
+  object-fit: contain;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.34);
+}
+
+.cv-node.flat.selected .media img,
+.cv-node.flat.selected .media video {
+  border-color: var(--cv-accent-line);
+  box-shadow: 0 0 0 1.5px var(--cv-accent-line), 0 12px 34px rgba(0, 0, 0, 0.34);
+}
+
+/* 图片节点（对齐 libTV）：标题整行挪到卡片外侧上方，卡内只留画面 / 空态 */
+.cv-node .node-head.outside,
+.cv-node.flat .node-head.outside {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  left: 0;
+  height: 24px;
+  padding: 0 1px;
+  border-bottom: 0;
+  background: transparent;
+}
+
+.cv-node .node-head.outside .kind {
+  color: var(--cv-muted);
+}
+
+.cv-node .node-head.outside .kind em {
+  display: none;
+}
+
+.cv-node .node-head.outside .node-title {
+  height: 24px;
+  font-size: 13px;
+}
+
+.cv-node .node-head.outside .node-title:hover,
+.cv-node .node-head.outside .node-title:focus {
+  background: var(--cv-tools);
+}
+
+/* 只读成员：卡片里所有能改内容的控件都不给点，避免“改了却没保存”的错觉 */
+.cv-node.is-readonly .text-area,
+.cv-node.is-readonly .cell,
+.cv-node.is-readonly .script-add,
+.cv-node.is-readonly .row-actions,
+.cv-node.is-readonly select,
+.cv-node.is-readonly input {
+  pointer-events: none;
+}
+</style>

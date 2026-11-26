@@ -1,0 +1,2101 @@
+<template>
+  <div class="page" :class="{ embedded: props.embedded }">
+    <header v-if="!props.embedded" class="page-head">
+      <div>
+        <h1>模型配置</h1>
+        <p class="muted">按渠道配置 Base URL 与 API Key，密钥加密存库，不会回显明文。</p>
+      </div>
+      <button class="btn-primary" @click="openChannel()">
+        <el-icon><Plus /></el-icon> 添加渠道
+      </button>
+    </header>
+    <div v-else class="inline-head">
+      <p class="muted">按渠道配置 Base URL 与 API Key，密钥 AES 加密存库，接口只回掩码。</p>
+      <button class="btn-primary" @click="openChannel()">
+        <el-icon><Plus /></el-icon> 添加渠道
+      </button>
+    </div>
+
+    <div v-loading="loading" class="channels">
+      <article v-for="channel in channels" :key="channel.id" class="channel surface">
+        <header class="channel-head">
+          <div class="identity">
+            <strong>{{ channel.name }}</strong>
+            <span class="proto">{{ channel.protocol }}</span>
+            <span v-if="channel.isDefault" class="default">默认</span>
+            <span v-if="!channel.enabled" class="disabled">已停用</span>
+          </div>
+          <div class="ops">
+            <button class="btn-ghost" :disabled="testing === channel.id" @click="probe(channel)">
+              {{ testing === channel.id ? '测试中…' : '测试连接' }}
+            </button>
+            <button class="btn-ghost" @click="sync(channel)">同步模型</button>
+            <button class="btn-ghost" @click="openChannel(channel)">编辑</button>
+            <button class="icon-btn" @click="removeChannel(channel)">
+              <el-icon><Delete /></el-icon>
+            </button>
+          </div>
+        </header>
+
+        <p class="base-url">{{ channel.baseUrl }}</p>
+        <p v-if="probeResults[channel.id]" class="probe" :class="probeResults[channel.id].ok ? 'ok' : 'fail'">
+          <el-icon :size="13"><component :is="probeResults[channel.id].ok ? CircleCheck : WarningFilled" /></el-icon>
+          {{ probeResults[channel.id].text }}
+        </p>
+        <p class="key">
+          API Key：
+          <code v-if="channel.hasApiKey">{{ channel.keyPreview }}</code>
+          <em v-else>未配置（本地无鉴权服务可留空）</em>
+        </p>
+
+        <div class="models">
+          <div v-for="model in channel.models" :key="model.id" class="model">
+            <span class="cap" :class="model.capability.toLowerCase()">{{ model.capability }}</span>
+            <span class="model-key">{{ model.modelKey }}</span>
+            <span v-if="model.isDefault" class="model-default">默认</span>
+            <button class="model-del" @click="removeModel(model)">
+              <el-icon><Close /></el-icon>
+            </button>
+          </div>
+          <p v-if="channel.models.length === 0" class="no-model">
+            还没有模型。点「同步模型」拉取，或手动添加。
+          </p>
+        </div>
+
+        <div class="channel-foot">
+          <button class="btn-ghost" @click="openModel(channel)">
+            <el-icon><Plus /></el-icon> 手动添加模型
+          </button>
+        </div>
+      </article>
+
+      <div v-if="!loading && channels.length === 0" class="empty-state surface span-all">
+        <el-icon :size="32"><Cpu /></el-icon>
+        <p>还没有模型渠道。填入任意 OpenAI 兼容服务的 Base URL 即可开始。</p>
+        <p class="tip">例如：https://api.openai.com/v1 · https://api.deepseek.com/v1 · http://127.0.0.1:11434/v1</p>
+        <button class="btn-primary" @click="openChannel()">添加渠道</button>
+      </div>
+    </div>
+
+    <!-- BeefTV 式两步向导：连接服务 → 选择模型（含高级模型能力设置） -->
+    <el-dialog
+      v-model="channelVisible"
+      :title="editingChannel ? `管理 ${editingChannel.name}` : '连接你的模型服务'"
+      width="1010px"
+      class="wz-dialog"
+      :close-on-click-modal="false"
+    >
+      <ol class="wz-steps" aria-label="接入步骤">
+        <li :class="{ on: step === 0, done: step > 0 }"><span>{{ step > 0 ? '✓' : '1' }}</span>连接服务</li>
+        <li :class="{ on: step === 1 }"><span>2</span>选择模型</li>
+      </ol>
+
+      <div v-if="step === 0" class="wz-body service-step">
+        <div class="svc-layout">
+          <aside class="svc-vendors">
+            <div class="svc-vendor-scroll">
+              <div v-for="group in vendorGroups" :key="group.key" class="svc-group">
+                <p class="svc-group-title">{{ group.label }}</p>
+                <button
+                  v-for="item in group.items"
+                  :key="item.id"
+                  type="button"
+                  class="svc-vendor"
+                  :class="{ on: selectedVendor === item.id }"
+                  :title="item.baseUrl || item.description"
+                  @click="applyVendor(item)"
+                >
+                  <span class="svc-vendor-icon" :style="{ background: item.color }">{{ item.badge }}</span>
+                  <span class="svc-vendor-label">{{ item.label }}</span>
+                  <el-icon v-if="selectedVendor === item.id" class="svc-check" :size="13"><Select /></el-icon>
+                </button>
+              </div>
+            </div>
+          </aside>
+
+          <div class="svc-form-wrap">
+            <div class="svc-form">
+              <header class="svc-head">
+                <span class="svc-head-icon" :style="{ background: currentVendor.color }">{{ currentVendor.badge }}</span>
+                <div>
+                  <h3>{{ currentVendor.label }}</h3>
+                  <p class="muted">{{ currentVendor.description }}</p>
+                </div>
+              </header>
+
+              <el-form label-position="top" class="wz-form">
+                <el-form-item label="连接名称">
+                  <el-input
+                    v-model="channelForm.name"
+                    placeholder="例如：我的创作账号"
+                    maxlength="128"
+                    @input="nameTouched = true"
+                  />
+                  <p class="proto-hint">默认与所选服务商同名，可以直接改成你自己的叫法。</p>
+                </el-form-item>
+
+                <el-form-item label="API Key">
+                  <el-input
+                    v-model="channelForm.apiKey"
+                    type="password"
+                    show-password
+                    :placeholder="editingChannel ? '留空表示不修改，或粘贴新的 API Key' : '粘贴你的 API Key'"
+                  >
+                    <template #prefix><el-icon :size="14"><Key /></el-icon></template>
+                  </el-input>
+                </el-form-item>
+
+                <el-form-item label="服务地址">
+                  <el-input v-model="channelForm.baseUrl" :placeholder="baseUrlPlaceholder" />
+                  <p class="proto-hint">
+                    随左侧服务商自动带入，也可以手动修改。默认自动补齐 /v1；若服务不带版本前缀，可在地址末尾加 #（例如 http://127.0.0.1#）
+                  </p>
+                </el-form-item>
+
+                <button type="button" class="adv-toggle svc-adv-toggle" @click="advanced = !advanced">
+                  <el-icon :size="13"><Setting /></el-icon>
+                  <span>高级设置</span>
+                  <el-icon class="adv-chev" :class="{ open: advanced }" :size="11"><ArrowDown /></el-icon>
+                </button>
+                <div v-if="advanced" class="adv-body svc-adv-body">
+                  <div class="svc-adv-grid">
+                  <el-form-item label="协议">
+                    <el-select v-model="channelForm.protocol" style="width: 100%">
+                      <el-option label="OpenAI 兼容（文本 / 图片 / 视频 / 语音）" value="OPENAI" />
+                      <el-option label="火山方舟 · 豆包 Seedance（视频）" value="VOLC" />
+                      <el-option label="可灵 Kling（视频）" value="KLING" />
+                      <el-option label="Anthropic（文本）" value="ANTHROPIC" />
+                      <el-option label="Gemini（文本）" value="GEMINI" />
+                      <el-option label="自定义兼容网关" value="CUSTOM" />
+                    </el-select>
+                    <p class="proto-hint">{{ protocolHint }}</p>
+                  </el-form-item>
+                  <el-form-item label="接口格式">
+                    <el-select v-model="advForm.protocol" filterable clearable style="width: 100%" placeholder="按渠道协议自动（内置实现）">
+                      <el-option label="按渠道协议自动（内置实现）" value="" />
+                      <el-option
+                        v-for="item in orderedProtocolOptions"
+                        :key="item.value"
+                        :label="`${item.label} · ${item.request}`"
+                        :value="item.value"
+                      >
+                        <span>{{ item.label }} · {{ item.request }}</span>
+                        <span
+                          v-if="item.recommended"
+                          style="float: right; margin-left: 12px; color: var(--accent); font-size: 11px"
+                        >当前服务商推荐</span>
+                      </el-option>
+                    </el-select>
+                    <p class="proto-hint">{{ selectedProtocolHint }}</p>
+                  </el-form-item>
+                  </div>
+                  <el-form-item v-if="!advForm.protocol" label="自定义接口 ID（可选）">
+                    <el-input v-model="advForm.plugin" placeholder="插件中心里没列出的接口 ID，可在这里手填" maxlength="96" />
+                  </el-form-item>
+                  <div class="switch-row">
+                    <el-switch v-model="channelForm.enabled" /> <span>启用</span>
+                    <el-switch v-model="channelForm.isDefault" style="margin-left: 18px" /> <span>设为默认</span>
+                  </div>
+                  <p class="adv-note">
+                    接口格式来自<router-link to="/plugins" class="inline-link">插件中心</router-link>：内置接口与已启用的接口插件都可选。
+                    这里定一份渠道级默认，模型层面还能在第二步「配置使用」里单独调整。
+                  </p>
+                </div>
+
+                <p class="svc-key-note">
+                  <el-icon :size="13"><Lock /></el-icon>
+                  密钥保存在这台设备上。生成费用由服务商结算。
+                </p>
+              </el-form>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div v-else v-loading="catalogLoading" class="wz-body">
+        <header class="wz-catalog-head">
+          <div>
+            <h3>选择你要使用的模型</h3>
+            <p>{{ channelForm.name || '我的模型服务' }} · {{ catalogRead ? (isTokengoChannel ? '聚创插件模型目录已读取（含各模型接口类型）' : '目录已读取') : '支持手动添加模型' }}</p>
+          </div>
+          <button class="btn-ghost" :disabled="catalogLoading" @click="readCatalog">读取模型</button>
+        </header>
+
+        <div class="wz-filter">
+          <el-input v-model="query" placeholder="搜索模型名称" clearable style="width: 260px" />
+          <div class="wz-seg">
+            <button v-for="item in CAPS_FILTER" :key="item.value" type="button" :class="{ on: filter === item.value }" @click="filter = item.value">
+              {{ item.label }}
+            </button>
+          </div>
+          <span class="wz-count">已选 {{ selectedIds.length }} 个</span>
+        </div>
+
+        <div class="wz-catalog">
+          <label v-for="row in visibleRows" :key="row.id" class="wz-row">
+            <input type="checkbox" :checked="selectedIds.includes(row.id)" @change="toggleModel(row.id, ($event.target as HTMLInputElement).checked)" />
+            <span class="wz-name">
+              <strong>{{ row.displayName || row.id }}<em v-if="row.featured" class="wz-star" title="文档对接时点名的模型">★</em></strong>
+              <small v-if="row.displayName && row.displayName !== row.id">{{ row.id }}</small>
+              <small v-if="row.interfaceType" class="wz-iface" :title="row.interfaceType">
+                接口类型：{{ pluginInterfaceLabel(row.interfaceType) }}<span v-if="row.providerName"> · {{ row.providerName }}</span>
+              </small>
+            </span>
+            <select v-model="capabilities[row.id]" class="wz-cap" @click.stop>
+              <option v-for="cap in CAPS" :key="cap.value" :value="cap.value">{{ cap.label }}</option>
+            </select>
+            <small class="wz-test" :class="{ pass: profileOf(row.id)?.tested }">
+              {{ profileOf(row.id)?.tested ? '测试通过' : '未测试' }}
+            </small>
+            <button v-if="row.manual" type="button" class="wz-mini danger" title="删除手动添加的模型" @click.stop.prevent="removeManual(row.id)">×</button>
+          </label>
+          <div v-if="visibleRows.length === 0" class="wz-empty">
+            {{ query ? '没有找到匹配的模型，换个关键词或在下方手动添加。' : '点「读取模型」拉取目录，或在下方手动输入模型 ID。' }}
+          </div>
+        </div>
+
+        <div class="wz-manual">
+          <el-input v-model="manualName" placeholder="手动输入模型 ID" @keyup.enter="addManual" />
+          <el-select v-model="manualCapability" placeholder="选择类型" style="width: 130px">
+            <el-option v-for="cap in CAPS" :key="cap.value" :label="cap.label" :value="cap.value" />
+          </el-select>
+          <button class="btn-ghost" :disabled="!manualName.trim()" @click="addManual">添加</button>
+        </div>
+
+        <template v-if="selectedIds.length > 0">
+          <button type="button" class="adv-toggle" @click="advancedModels = !advancedModels">
+            <el-icon :size="13"><Setting /></el-icon>
+            <span>高级模型设置与测试</span>
+            <el-icon class="adv-chev" :class="{ open: advancedModels }" :size="11"><ArrowDown /></el-icon>
+          </button>
+          <div v-if="advancedModels" class="wz-capabilities">
+            <div class="wz-cap-head">
+              <div>
+                <strong>模型能力</strong>
+                <p>按服务商要求调整参数，也可以生成一次来验证连接。</p>
+              </div>
+              <span>{{ selectedIds.length }} 个模型</span>
+            </div>
+            <div v-for="id in selectedIds" :key="id" class="wz-cap-row">
+              <span class="wz-cap-icon"><el-icon :size="15"><Setting /></el-icon></span>
+              <div class="wz-cap-main">
+                <strong>{{ id }}</strong>
+                <div>
+                  <em class="cap" :class="String(capabilities[id] || 'TEXT').toLowerCase()">{{ capLabel(capabilities[id]) }}</em>
+                  <code>{{ interfacePath(profileOf(id)) }}</code>
+                </div>
+              </div>
+              <button type="button" class="btn-ghost" @click="openProfile(id)">配置使用 ›</button>
+            </div>
+          </div>
+        </template>
+      </div>
+
+      <template #footer>
+        <div class="wz-foot">
+          <span v-if="step === 1">保存后，可在创作页选择这些模型</span>
+          <div v-else class="foot-left">
+            <button type="button" class="foot-link" @click="channelVisible = false">取消</button>
+            <button v-if="editingChannel" type="button" class="foot-link" :disabled="saving" @click="saveChannel">只保存连接信息</button>
+          </div>
+          <div>
+            <button v-if="step === 1" class="btn-ghost" @click="step = 0">← 连接信息</button>
+            <button v-if="step === 1" class="btn-ghost" @click="channelVisible = false">取消</button>
+            <template v-if="step === 0">
+              <button class="btn-ghost" @click="manualAddModels">手动添加模型</button>
+              <button class="btn-primary" :disabled="catalogLoading" @click="readModelsAndNext">读取模型</button>
+            </template>
+            <button v-else class="btn-primary" :disabled="saving || selectedIds.length === 0" @click="saveWizard">
+              {{ saving ? '保存中…' : '✓ 保存并使用' }}
+            </button>
+          </div>
+        </div>
+      </template>
+    </el-dialog>
+
+    <!-- 单个模型的「配置使用」：能力、参考素材传输、接口格式、连接测试 -->
+    <el-dialog v-model="profileVisible" :title="`编辑模型使用配置 · ${profileModel}`" width="700px" append-to-body>
+      <div class="pf-tabs">
+        <button type="button" :class="{ on: profileTab === 'base' }" @click="profileTab = 'base'">基本信息</button>
+        <button type="button" :class="{ on: profileTab === 'params' }" @click="profileTab = 'params'">能力与参数</button>
+      </div>
+
+      <div v-if="currentProfile" class="pf-body">
+        <template v-if="profileTab === 'base'">
+          <section>
+            <h4>模型能力</h4>
+            <div class="pf-seg">
+              <button v-for="cap in CAPS" :key="cap.value" type="button" :class="{ on: currentProfile.capability === cap.value }" @click="setProfileCapability(cap.value)">
+                {{ cap.label }}
+              </button>
+            </div>
+          </section>
+          <section>
+            <h4>接口格式</h4>
+            <p class="pf-hint">服务商文档里写的请求方式。列表来自插件中心，留空则跟随渠道级默认；也可以直接输入自定义接口 ID。</p>
+            <el-select
+              v-model="currentProfile.plugin"
+              filterable
+              clearable
+              allow-create
+              default-first-option
+              style="width: 100%"
+              placeholder="跟随渠道级默认"
+              @change="(value: any) => setProfileProtocol(String(value || ''))"
+            >
+              <el-option label="跟随渠道级默认" value="" />
+              <el-option
+                v-for="item in profileProtocols"
+                :key="item.value"
+                :label="`${item.label} · ${item.request}`"
+                :value="item.value"
+              />
+            </el-select>
+            <p class="pf-hint mono">请求地址：{{ fullRequestUrl(currentProfile) }}</p>
+            <p class="pf-hint">{{ interfaceLabel(currentProfile) }}</p>
+          </section>
+        </template>
+
+        <template v-else>
+          <section>
+            <h4>模型能力</h4>
+            <div class="pf-seg">
+              <button v-for="cap in CAPS" :key="cap.value" type="button" :class="{ on: currentProfile.capability === cap.value }" @click="setProfileCapability(cap.value)">
+                {{ cap.label }}
+              </button>
+            </div>
+          </section>
+          <section>
+            <h4>参考素材传输</h4>
+            <p class="pf-hint">默认按接口格式处理。第三方接口要求不同，可分别调整图片、视频和音频的传输方式。</p>
+            <label v-for="kind in MEDIA_KINDS" :key="kind.key" class="pf-row">
+              <span>{{ kind.label }}</span>
+              <el-select v-model="currentProfile.transport[kind.key]" style="flex: 1">
+                <el-option v-for="opt in TRANSPORTS" :key="opt.value" :label="opt.label" :value="opt.value" />
+              </el-select>
+            </label>
+            <p class="pf-hint">直接传素材使用当前协议的文件或 Base64 格式，需服务商支持。需要链接时，自动使用已启用的对象存储；未配置时可手动填写。</p>
+          </section>
+          <section>
+            <h4>接口格式</h4>
+            <p class="pf-hint mono">{{ interfaceLabel(currentProfile) }}</p>
+          </section>
+        </template>
+      </div>
+
+      <template #footer>
+        <div class="wz-foot">
+          <span>{{ editingChannel ? '更改会保存到当前工作区' : '保存渠道后即可生成测试' }}</span>
+          <div>
+            <button class="btn-ghost" :disabled="testingModel" @click="testModel">{{ testingModel ? '测试中…' : '生成测试' }}</button>
+            <button class="btn-primary" @click="profileVisible = false">完成</button>
+          </div>
+        </div>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="modelVisible" title="添加模型" width="420px" append-to-body>
+      <el-form label-position="top">
+        <el-form-item label="能力">
+          <el-select v-model="modelForm.capability" style="width: 100%">
+            <el-option label="文本 TEXT" value="TEXT" />
+            <el-option label="图片 IMAGE" value="IMAGE" />
+            <el-option label="视频 VIDEO" value="VIDEO" />
+            <el-option label="音频 AUDIO" value="AUDIO" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="模型标识（请求时传给渠道的 model 字段）">
+          <el-input v-model="modelForm.modelKey" placeholder="gpt-4o-mini / dall-e-3" maxlength="160" />
+        </el-form-item>
+        <el-form-item label="展示名称（可选）">
+          <el-input v-model="modelForm.displayName" maxlength="160" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <button class="btn-ghost" @click="modelVisible = false">取消</button>
+        <button class="btn-primary" @click="saveModel">添加</button>
+      </template>
+    </el-dialog>
+
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { ArrowDown, CircleCheck, Close, Cpu, Delete, Key, Lock, Plus, Select, Setting, WarningFilled } from '@element-plus/icons-vue'
+import { modelApi, pluginApi, settingApi } from '@/api'
+import { apiErrorMessage } from '@/api/http'
+import type { ChannelView, ModelView, PluginInterfaceItem, PluginProtocolView, PluginPresetView } from '@/api/types'
+
+const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
+
+const channels = ref<ChannelView[]>([])
+const loading = ref(true)
+const testing = ref<number | null>(null)
+const probeResults = reactive<Record<number, { ok: boolean; text: string }>>({})
+
+const channelVisible = ref(false)
+const editingChannel = ref<ChannelView | null>(null)
+const saving = ref(false)
+const channelForm = reactive({
+  name: '',
+  protocol: 'OPENAI',
+  baseUrl: '',
+  apiKey: '',
+  enabled: true,
+  isDefault: false
+})
+
+const advanced = ref(false)
+const advForm = reactive({ apiFormat: 'openai', plugin: '', protocol: '' })
+const pluginConfig = ref<Record<string, { apiFormat?: string; plugin?: string }>>({})
+const protocolOptions = ref<PluginProtocolView[]>([])
+const vendorPresets = ref<PluginPresetView[]>([])
+/** 插件自带的接口类型目录，用于在模型行里显示可读的接口名称。 */
+const pluginInterfaces = ref<PluginInterfaceItem[]>([])
+function pluginInterfaceLabel(id?: string) {
+  if (!id) return ''
+  const hit = pluginInterfaces.value.find((item) => item.providerId === id)
+  return hit ? hit.name.replace(/^聚创 · /, '') : id
+}
+const selectedVendor = ref('third-party')
+/** 连接名称随服务商自动带入，但用户手动改过之后就不再被切换服务商覆盖。 */
+const nameTouched = ref(false)
+const autoName = ref('')
+
+interface VendorItem {
+  id: string
+  label: string
+  badge: string
+  color: string
+  description: string
+  name?: string
+  baseUrl?: string
+  protocol?: string
+  apiFormat?: string
+  external?: boolean
+}
+
+/** 左栏的合作伙伴与直连项，跟 BeefTV 的「连接你的模型服务」一致。 */
+/** 地址取自 BeefTV 内置渠道插件的 DEFAULT_BASE_URL；接口格式统一走 OpenAI 兼容清单。 */
+const PARTNER_VENDORS: VendorItem[] = [
+  { id: 'tokengo', label: '聚创引擎', name: '聚创引擎 (TokenGo)', badge: '聚', color: '#e0603a', external: true,
+    baseUrl: 'https://nexhub.token6688.com/v1', protocol: 'OPENAI', apiFormat: 'tokengo-media-generate',
+    description: '聚创引擎 Agent 合作伙伴，网关就是文档站域名（等价域名 api.tokengo.love/v1）。插件内置 7 种接口类型与 155 个模型目录（图片 31 / 视频 42，含字节跳动 Seedance 全系、MiniMax H3、MU Video），点「读取模型」即可列出全部模型与各自的接口类型。' },
+  { id: 'll2-dmc', label: 'LL2 (DMC)', name: 'LL2 (DMC)', badge: 'D', color: '#d9483b', external: true,
+    baseUrl: 'https://api.ll2.cn', protocol: 'OPENAI', apiFormat: 'chat-completion',
+    description: 'LL2 合作伙伴渠道，预置文本与视频模型。地址与接口格式已自动带入，可自行修改。' },
+  { id: 'yinsheng', label: '银盛云枢壹算', name: '银盛云枢壹算', badge: '云', color: '#2f7fe0', external: true,
+    baseUrl: 'https://tokenhub.ysdui.cn', protocol: 'OPENAI', apiFormat: 'chat-completion',
+    description: '银盛云枢壹算多模态渠道。地址与接口格式已自动带入，可自行修改。' },
+  { id: 'wuxian', label: '无限星河 AI', name: '无限星河 AI', badge: '∞', color: '#6d5efc', external: true,
+    baseUrl: 'https://www.infistar.cc/v1', protocol: 'OPENAI', apiFormat: 'chat-completion',
+    description: '无限星河 AI 多模态聚合渠道。默认地址可改成服务商给你的地址。' }
+]
+
+const DIRECT_VENDORS: VendorItem[] = [
+  { id: 'third-party', label: '第三方模型服务', badge: '◎', color: '#303540', protocol: 'OPENAI',
+    description: '用户可以自行添加第三方模型服务，但是 SoarTV 无法确保所有第三方模型服务的兼容性' },
+  { id: 'openai', label: 'OpenAI', badge: '◎', color: '#303540', name: 'OpenAI',
+    baseUrl: 'https://api.openai.com/v1', protocol: 'OPENAI', apiFormat: 'chat-completion',
+    description: 'OpenAI 官方接口，文本、图片、视频与语音都按内置接口清单执行。' },
+  { id: 'gemini', label: 'Google Gemini', badge: '✦', color: '#3f6ff5', name: 'Google Gemini',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta', protocol: 'GEMINI',
+    apiFormat: 'gemini-openai-compat',
+    description: 'Gemini 官方接口；走兼容格式时需要服务商或网关支持 /models 目录。' },
+  { id: 'volc', label: '火山方舟', badge: '▲', color: '#e05a3a', name: '火山方舟',
+    baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', protocol: 'VOLC',
+    apiFormat: 'volcengine-ark-video',
+    description: '方舟内容生成任务接口，视频模型例如 doubao-seedance-1-0-pro。' },
+  { id: 'kling', label: '可灵 Kling', badge: 'K', color: '#7a4de0', name: '可灵 Kling',
+    baseUrl: 'https://api-beijing.klingai.com/v1', protocol: 'KLING', apiFormat: 'kling-video',
+    description: '可灵文生视频接口，模型例如 kling-v2。' }
+]
+
+const PRESET_COLORS = ['#3f6ff5', '#2f9e7c', '#a35ad8', '#d98324', '#4f7ad8', '#c05a8a']
+/** 已在左栏单列的服务商，不再重复出现在「更多服务商」里。 */
+const SKIP_PRESETS = new Set(['gemini', 'tokengo'])
+const TOKENGO_PLUGIN = 'tokengo-engine'
+/** 选中聚创合作伙伴，或地址指向其网关时，「读取模型」走插件自带的公开模型目录。 */
+const isTokengoChannel = computed(() => selectedVendor.value === 'tokengo'
+  || /tokengo\.love|token6688\.com/i.test(channelForm.baseUrl))
+
+const vendorGroups = computed(() => {
+  const used = new Set(DIRECT_VENDORS.filter((v) => v.baseUrl).map((v) => v.baseUrl))
+  const more: VendorItem[] = vendorPresets.value
+    .filter((p) => !SKIP_PRESETS.has(p.id) && !used.has(p.baseUrl))
+    .map((p, index) => ({
+      id: `preset:${p.id}`,
+      label: p.label,
+      badge: p.label.slice(0, 1),
+      color: PRESET_COLORS[index % PRESET_COLORS.length],
+      name: p.label,
+      baseUrl: p.baseUrl,
+      protocol: p.protocol.includes('gemini') ? 'GEMINI'
+        : p.protocol.includes('volc') ? 'VOLC'
+          : p.protocol.includes('kling') ? 'KLING' : 'OPENAI',
+      apiFormat: p.protocol,
+      description: `服务商预设 · ${p.baseUrl}`
+    }))
+  return [
+    { key: 'partner', label: '合作伙伴', items: PARTNER_VENDORS },
+    { key: 'direct', label: '通用与直连', items: DIRECT_VENDORS },
+    ...(more.length ? [{ key: 'more', label: '更多服务商', items: more }] : [])
+  ]
+})
+const allVendors = computed(() => vendorGroups.value.flatMap((group) => group.items))
+const currentVendor = computed(() =>
+  allVendors.value.find((item) => item.id === selectedVendor.value) ?? DIRECT_VENDORS[0])
+
+function applyVendor(item: VendorItem) {
+  selectedVendor.value = item.id
+  // 连接名称与所选服务商保持一致，默认是自动带入值，输入框仍可自由修改。
+  const nextName = item.id === 'third-party' ? '' : (item.name ?? item.label)
+  if (!nameTouched.value || !channelForm.name.trim() || channelForm.name === autoName.value) {
+    channelForm.name = nextName
+    autoName.value = nextName
+    nameTouched.value = false
+  }
+  // 跟 BeefTV choosePreset 一样：换服务商就重建连接信息，地址/协议/接口格式一起切。
+  channelForm.baseUrl = item.baseUrl ?? ''
+  channelForm.protocol = item.protocol ?? 'OPENAI'
+  if (item.apiFormat) {
+    advForm.protocol = item.apiFormat
+    advForm.plugin = ''
+  } else {
+    advForm.protocol = ''
+  }
+  advanced.value = true
+}
+
+const selectedProtocol = computed(() => protocolOptions.value.find((item) => item.value === advForm.protocol))
+/** 当前服务商关联的协议置顶，并标成推荐，避免在 69 条里自己找。 */
+const orderedProtocolOptions = computed(() => {
+  const preferred = currentVendor.value.apiFormat
+  if (!preferred) return protocolOptions.value.map((item) => ({ ...item, recommended: false }))
+  const hit = protocolOptions.value.find((item) => item.value === preferred)
+  const rest = protocolOptions.value.filter((item) => item.value !== preferred)
+    .map((item) => ({ ...item, recommended: false }))
+  return hit ? [{ ...hit, recommended: true }, ...rest] : rest
+})
+const selectedProtocolHint = computed(() => {
+  const base = selectedProtocol.value
+    ? `${selectedProtocol.value.label} · ${selectedProtocol.value.request} · ${selectedProtocol.value.builtin ? '内置接口' : '插件中心安装'}；生成时按这份清单拼装请求。`
+    : '默认按渠道协议调用内置实现。选一个接口格式后，请求路径、请求体与响应解析都按插件清单执行。'
+  return currentVendor.value.apiFormat
+    ? `${base} 已按「${currentVendor.value.label}」自动切换到关联接口格式。`
+    : base
+})
+/** 渠道级最终写入的接口插件：下拉选择优先，其次手填的插件 ID。 */
+function channelPluginValue() {
+  const plugin = advForm.protocol.trim() || advForm.plugin.trim()
+  return { apiFormat: plugin ? 'plugin' : (advForm.apiFormat || 'openai'), plugin }
+}
+/** 插件目录里的模型优先用它声明的接口类型，其余沿用渠道级默认。 */
+function defaultPluginFor(id: string) {
+  // interfaceType 由插件目录给出，本身就是合法的 provider id；不等协议下拉加载完也能正确落值。
+  const wanted = allRows.value.find((item) => item.id === id)?.interfaceType
+  if (wanted) return { apiFormat: 'plugin', plugin: wanted }
+  return channelPluginValue()
+}
+async function loadProtocols() {
+  try {
+    const [catalog, presets] = await Promise.all([pluginApi.catalog(), pluginApi.presets()])
+    protocolOptions.value = catalog
+    vendorPresets.value = presets
+  } catch {
+    // 插件中心暂时不可用时，向导仍能按渠道协议自动执行
+  }
+  try {
+    pluginInterfaces.value = await pluginApi.interfaces(TOKENGO_PLUGIN)
+  } catch {
+    // 接口类型目录缺失时退回显示 provider id
+  }
+}
+const modelVisible = ref(false)
+const modelChannelId = ref<number | null>(null)
+const modelForm = reactive({ capability: 'TEXT', modelKey: '', displayName: '' })
+
+const BASE_URL_HINTS: Record<string, { placeholder: string; hint: string }> = {
+  OPENAI: {
+    placeholder: 'https://api.openai.com/v1',
+    hint: '文本走 /chat/completions，图片走 /images/generations，视频走 /videos，语音走 /audio/speech'
+  },
+  VOLC: {
+    placeholder: 'https://ark.cn-beijing.volces.com/api/v3',
+    hint: '火山方舟内容生成任务接口，视频模型例如 doubao-seedance-1-0-pro'
+  },
+  KLING: {
+    placeholder: 'https://api-beijing.klingai.com/v1',
+    hint: '可灵文生视频，API Key 直接填入下方；模型例如 kling-v2'
+  },
+  ANTHROPIC: {
+    placeholder: 'https://api.anthropic.com/v1',
+    hint: '当前仅文本生成走 OpenAI 兼容路径，接入前请确认网关已做协议转换'
+  },
+  GEMINI: {
+    placeholder: 'https://generativelanguage.googleapis.com/v1beta',
+    hint: '同上，需经由兼容网关转成 OpenAI 协议后使用'
+  },
+  CUSTOM: {
+    placeholder: 'http://127.0.0.1:11434/v1',
+    hint: '任何 OpenAI 兼容网关（one-api、Ollama、vLLM、LM Studio 等）'
+  }
+}
+
+const protocolHint = computed(() => BASE_URL_HINTS[channelForm.protocol]?.hint ?? '')
+/** 地址为空时给通用示例；有预设的服务商会直接把真实地址写进输入框。 */
+const baseUrlPlaceholder = computed(() => 'https://api.example.com/v1')
+
+/* ---------- BeefTV 式「连接服务 → 选择模型」向导 ---------- */
+
+const CAPS = [
+  { value: 'TEXT', label: '文本' },
+  { value: 'IMAGE', label: '图片' },
+  { value: 'VIDEO', label: '视频' },
+  { value: 'AUDIO', label: '音频' }
+]
+const CAPS_FILTER = [{ value: 'all', label: '全部' }, ...CAPS]
+const MEDIA_KINDS = [
+  { key: 'image', label: '图片' },
+  { key: 'video', label: '视频' },
+  { key: 'audio', label: '音频' }
+]
+const TRANSPORTS = [
+  { value: 'auto', label: '自动，按协议处理' },
+  { value: 'inline', label: '直接传素材' },
+  { value: 'url', label: '上传到我的对象存储' },
+  { value: 'link', label: '手动填写 HTTPS 链接' }
+]
+
+interface CatalogRow {
+  id: string
+  displayName?: string
+  capability: string
+  /** 插件模型目录带来的推荐接口类型（provider id）。 */
+  interfaceType?: string
+  providerName?: string
+  featured?: boolean
+  manual?: boolean
+}
+
+interface ModelProfile {
+  capability: string
+  apiFormat: string
+  plugin: string
+  transport: Record<string, string>
+  tested?: boolean
+}
+
+const step = ref<0 | 1>(0)
+const catalog = ref<CatalogRow[]>([])
+const manualItems = ref<CatalogRow[]>([])
+const catalogLoading = ref(false)
+const catalogRead = ref(false)
+const query = ref('')
+const filter = ref('all')
+const manualName = ref('')
+const manualCapability = ref('TEXT')
+const selectedIds = ref<string[]>([])
+const capabilities = reactive<Record<string, string>>({})
+const advancedModels = ref(false)
+const profiles = ref<Record<string, ModelProfile>>({})
+const globalTransport = ref<Record<string, string>>({ image: 'auto', video: 'auto', audio: 'auto' })
+const profileVisible = ref(false)
+const profileModel = ref('')
+const profileTab = ref<'base' | 'params'>('base')
+const testingModel = ref(false)
+
+function capLabel(value?: string) {
+  return CAPS.find((item) => item.value === value)?.label ?? '文本'
+}
+
+function profileKey(model: string) {
+  return `${channelForm.baseUrl.trim()}::${model}`
+}
+
+function profileOf(model: string): ModelProfile | undefined {
+  return profiles.value[profileKey(model)]
+}
+
+function interfacePath(profile?: ModelProfile) {
+  const chosen = profile?.plugin?.trim()
+  if (chosen) {
+    const row = protocolOptions.value.find((item) => item.value === chosen)
+    return row?.path || `/plugins/${chosen}/generate`
+  }
+  if (profile?.apiFormat === 'gemini') return '/models/generateContent'
+  return profile?.capability === 'IMAGE'
+    ? '/images/generations'
+    : profile?.capability === 'VIDEO'
+      ? '/videos'
+      : profile?.capability === 'AUDIO'
+        ? '/audio/speech'
+        : '/chat/completions'
+}
+
+/** 展示完整请求地址：跟后端一致的版本前缀去重，避免出现 /v1/v1/xxx。 */
+function fullRequestUrl(profile?: ModelProfile) {
+  const raw = (channelForm.baseUrl || 'https://api.example.com/v1').trim()
+  const base = raw.replace(/\/+$/, '').replace(/#$/, '')
+  const path = interfacePath(profile)
+  const prefixes = ['/api/v1', '/v1beta', '/v1', '/v2', '/v3', '/v4']
+  const basePrefix = prefixes.find((p) => base.toLowerCase().endsWith(p))
+  if (basePrefix) {
+    // /api/v1 与 /v1 是不同命名空间，回到域名根拼完整路径。
+    if (path.toLowerCase().startsWith('/api/')) {
+      try { return new URL(base).origin + path } catch { return base + path }
+    }
+    const hit = prefixes.find((p) => path.toLowerCase() === p || path.toLowerCase().startsWith(p + '/'))
+    if (hit) return base + path.slice(hit.length)
+  }
+  return base + path
+}
+
+function interfaceLabel(profile?: ModelProfile) {
+  const chosen = profile?.plugin?.trim()
+  if (chosen) {
+    const row = protocolOptions.value.find((item) => item.value === chosen)
+    return row ? `${row.label} · ${row.value}` : `自定义接口 · ${chosen}`
+  }
+  if (!profile) return '按渠道协议自动'
+  return profile.apiFormat === 'gemini' ? 'Gemini generateContent' : '按渠道协议自动（内置实现）'
+}
+
+const currentProfile = computed(() => profiles.value[profileKey(profileModel.value)])
+
+const profileProtocols = computed(() => {
+  const cap = currentProfile.value?.capability
+  return protocolOptions.value.filter((item) => !cap || item.capabilities.includes(cap))
+})
+function setProfileProtocol(value: string) {
+  const profile = currentProfile.value
+  if (!profile) return
+  profile.plugin = value || ''
+  profile.apiFormat = value ? 'plugin' : 'openai'
+}
+
+const allRows = computed<CatalogRow[]>(() => {
+  const map = new Map<string, CatalogRow>()
+  for (const model of editingChannel.value?.models ?? []) {
+    map.set(model.modelKey, { id: model.modelKey, displayName: model.displayName, capability: model.capability })
+  }
+  for (const item of catalog.value) {
+    if (!map.has(item.id)) map.set(item.id, { ...item })
+  }
+  for (const item of manualItems.value) {
+    if (!map.has(item.id)) map.set(item.id, item)
+  }
+  return [...map.values()]
+})
+
+const visibleRows = computed(() =>
+  allRows.value.filter((row) => {
+    if (filter.value !== 'all' && (capabilities[row.id] ?? row.capability) !== filter.value) return false
+    return !query.value.trim() || row.id.toLowerCase().includes(query.value.trim().toLowerCase())
+  })
+)
+
+function toggleModel(id: string, checked: boolean) {
+  if (checked && !selectedIds.value.includes(id)) selectedIds.value.push(id)
+  if (!checked) selectedIds.value = selectedIds.value.filter((item) => item !== id)
+}
+
+function addManual() {
+  const id = manualName.value.trim()
+  if (!id) return
+  if (!allRows.value.some((row) => row.id === id)) {
+    manualItems.value.push({ id, capability: manualCapability.value, manual: true })
+  }
+  capabilities[id] = manualCapability.value
+  if (!selectedIds.value.includes(id)) selectedIds.value.push(id)
+  manualName.value = ''
+}
+
+function removeManual(id: string) {
+  manualItems.value = manualItems.value.filter((item) => item.id !== id)
+  selectedIds.value = selectedIds.value.filter((item) => item !== id)
+}
+
+async function readCatalog() {
+  if (!channelForm.baseUrl.trim()) {
+    ElMessage.warning('先填服务地址，再读取模型目录')
+    return
+  }
+  catalogLoading.value = true
+  try {
+    // 聚创的 /v1/models 需要密钥，但 /v1/logical-models 是公开目录且带能力与接口类型，
+    // 快照随「聚创引擎」插件发布；走插件目录可以免密钥列出全部图片 / 视频模型。
+    const rows = isTokengoChannel.value
+      ? (await pluginApi.models(TOKENGO_PLUGIN)).map((item) => ({
+          id: item.id,
+          displayName: item.name,
+          capability: item.capability,
+          interfaceType: item.interfaceType,
+          providerName: item.providerName,
+          featured: item.featured
+        }))
+      : (await modelApi.catalog({
+          baseUrl: channelForm.baseUrl.trim(),
+          apiKey: channelForm.apiKey.trim() || undefined,
+          protocol: channelForm.protocol
+        })).models
+    catalog.value = rows
+    catalogRead.value = true
+    for (const item of rows) {
+      if (!capabilities[item.id]) capabilities[item.id] = item.capability
+    }
+    const images = rows.filter((item) => item.capability === 'IMAGE').length
+    const videos = rows.filter((item) => item.capability === 'VIDEO').length
+    ElMessage.success(isTokengoChannel.value
+      ? `聚创插件目录：${rows.length} 个模型（图片 ${images} / 视频 ${videos}）`
+      : `读取到 ${rows.length} 个模型`)
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  } finally {
+    catalogLoading.value = false
+  }
+}
+
+function validateConnection() {
+  if (!channelForm.name.trim() || !channelForm.baseUrl.trim()) {
+    ElMessage.warning('请填写连接名称与服务地址')
+    return false
+  }
+  return true
+}
+
+/** 底部「读取模型」：进入第二步并拉一次服务商 /models 目录。 */
+function readModelsAndNext() {
+  if (!validateConnection()) return
+  step.value = 1
+  if (!catalogRead.value && catalog.value.length === 0) {
+    void readCatalog()
+  }
+}
+
+/** 底部「手动添加模型」：直接进入第二步，不自动拉目录。 */
+function manualAddModels() {
+  if (!validateConnection()) return
+  step.value = 1
+}
+
+function nextStep() {
+  readModelsAndNext()
+}
+
+function openProfile(model: string) {
+  profileModel.value = model
+  for (const id of selectedIds.value) {
+    const key = profileKey(id)
+    if (!profiles.value[key]) {
+      const preset = defaultPluginFor(id)
+      profiles.value[key] = {
+        capability: capabilities[id] ?? 'TEXT',
+        apiFormat: preset.apiFormat,
+        plugin: preset.plugin,
+        transport: { ...globalTransport.value }
+      }
+    }
+  }
+  profileTab.value = 'base'
+  profileVisible.value = true
+}
+
+function setProfileCapability(value: string) {
+  const profile = currentProfile.value
+  if (!profile) return
+  profile.capability = value
+  capabilities[profileModel.value] = value
+}
+
+async function testModel() {
+  if (!editingChannel.value) {
+    ElMessage.info('先「保存并使用」，再对这个模型发起生成测试')
+    return
+  }
+  testingModel.value = true
+  try {
+    const result = await modelApi.testChannel(editingChannel.value.id)
+    const profile = currentProfile.value
+    if (profile) profile.tested = result.reachable
+    if (result.reachable) ElMessage.success(`连接成功（${result.latencyMs} ms）`)
+    else ElMessage.error(`连接失败：${result.message}`)
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  } finally {
+    testingModel.value = false
+  }
+}
+
+async function saveWizard() {
+  if (!channelForm.name.trim() || !channelForm.baseUrl.trim()) {
+    step.value = 0
+    ElMessage.warning('请填写渠道名称与 Base URL')
+    return
+  }
+  saving.value = true
+  try {
+    const payload = {
+      name: channelForm.name.trim(),
+      protocol: channelForm.protocol,
+      baseUrl: channelForm.baseUrl.trim(),
+      apiKey: channelForm.apiKey.trim() || undefined,
+      enabled: channelForm.enabled,
+      isDefault: channelForm.isDefault
+    }
+    const channel = editingChannel.value
+      ? await modelApi.updateChannel(editingChannel.value.id, payload)
+      : await modelApi.createChannel(payload)
+    const existing = new Set(editingChannel.value?.models.map((item) => item.modelKey) ?? [])
+    for (const id of selectedIds.value) {
+      if (existing.has(id)) continue
+      await modelApi.addModel({
+        channelId: channel.id,
+        modelKey: id,
+        capability: capabilities[id] || 'TEXT',
+        displayName: allRows.value.find((item) => item.id === id)?.displayName || id
+      })
+    }
+    // 没点开「配置使用」的模型也留一份默认能力档案，下次进来能直接改。
+    for (const id of selectedIds.value) {
+      const key = profileKey(id)
+      if (!profiles.value[key]) {
+        const preset = defaultPluginFor(id)
+        profiles.value[key] = {
+          capability: capabilities[id] || 'TEXT',
+          apiFormat: preset.apiFormat,
+          plugin: preset.plugin,
+          transport: { ...globalTransport.value }
+        }
+      }
+    }
+    pluginConfig.value[payload.name] = channelPluginValue()
+    await settingApi.save('channel-plugins', pluginConfig.value)
+    await settingApi.save('model-profiles', profiles.value)
+    channelVisible.value = false
+    ElMessage.success('已保存，可在创作页选择这些模型')
+    reload()
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  } finally {
+    saving.value = false
+  }
+}
+
+onMounted(async () => {
+  await reload()
+  await loadProtocols()
+  await loadPluginConfig()
+  try {
+    profiles.value = (await settingApi.read<Record<string, ModelProfile>>('model-profiles')) ?? {}
+    for (const profile of Object.values(profiles.value)) {
+      if (!profile.transport) profile.transport = {}
+    }
+    const saved = await settingApi.read<Record<string, string>>('reference-transport')
+    globalTransport.value = {
+      image: saved?.image || 'auto',
+      video: saved?.video || 'auto',
+      audio: saved?.audio || 'auto'
+    }
+  } catch {
+    // 没配过就用自动
+  }
+})
+
+async function loadPluginConfig() {
+  try {
+    pluginConfig.value = (await settingApi.read<Record<string, { apiFormat?: string; plugin?: string }>>(
+      'channel-plugins'
+    )) ?? {}
+  } catch {
+    // 没配过就用默认
+  }
+}
+
+async function probe(channel: ChannelView) {
+  testing.value = channel.id
+  try {
+    const result = await modelApi.testChannel(channel.id)
+    probeResults[channel.id] = {
+      ok: result.reachable,
+      text: result.reachable
+        ? `${result.message}（${result.latencyMs} ms，${result.modelCount} 个模型）`
+        : `连接失败：${result.message}`
+    }
+  } catch (e) {
+    probeResults[channel.id] = { ok: false, text: apiErrorMessage(e) }
+  } finally {
+    testing.value = null
+  }
+}
+
+async function reload() {
+  loading.value = true
+  try {
+    channels.value = await modelApi.channels()
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  } finally {
+    loading.value = false
+  }
+}
+
+function openChannel(channel?: ChannelView) {
+  step.value = 0
+  catalog.value = []
+  manualItems.value = []
+  catalogRead.value = false
+  catalogLoading.value = false
+  query.value = ''
+  filter.value = 'all'
+  advancedModels.value = false
+  selectedIds.value = channel?.models.map((item) => item.modelKey) ?? []
+  for (const [key] of Object.entries(capabilities)) delete capabilities[key]
+  for (const model of channel?.models ?? []) capabilities[model.modelKey] = model.capability
+  editingChannel.value = channel ?? null
+  channelForm.name = channel?.name ?? ''
+  channelForm.protocol = channel?.protocol ?? 'OPENAI'
+  channelForm.baseUrl = channel?.baseUrl ?? ''
+  channelForm.apiKey = ''
+  channelForm.enabled = channel?.enabled ?? true
+  channelForm.isDefault = channel?.isDefault ?? false
+  const saved = channel ? pluginConfig.value[channel.name] : undefined
+  const savedPlugin = saved?.plugin?.trim() ?? ''
+  const known = protocolOptions.value.some((item) => item.value === savedPlugin)
+  advForm.protocol = known ? savedPlugin : ''
+  advForm.plugin = known ? '' : savedPlugin
+  advForm.apiFormat = savedPlugin ? 'plugin' : (saved?.apiFormat ?? 'openai')
+  // 预设地址可能不带 /v1，而库里存的是带 /v1 的规范地址；按去掉版本前缀后的主机名+路径匹配。
+  const baseUrlKey = (url?: string) => (url ?? '').trim().replace(/\/+$/, '')
+    .replace(/\/v\d+(?:beta)?$/i, '').toLowerCase()
+  const matched = allVendors.value.find((item) => item.baseUrl
+    && baseUrlKey(item.baseUrl) === baseUrlKey(channelForm.baseUrl))
+  selectedVendor.value = channel ? (matched?.id ?? 'third-party') : 'third-party'
+  nameTouched.value = !!channel?.name
+  autoName.value = ''
+  advanced.value = !!savedPlugin || advForm.apiFormat !== 'openai' || !!matched?.apiFormat
+  channelVisible.value = true
+}
+
+async function saveChannel() {
+  if (!channelForm.name.trim() || !channelForm.baseUrl.trim()) {
+    ElMessage.warning('请填写渠道名称与 Base URL')
+    return
+  }
+  saving.value = true
+  try {
+    const payload = {
+      name: channelForm.name.trim(),
+      protocol: channelForm.protocol,
+      baseUrl: channelForm.baseUrl.trim(),
+      apiKey: channelForm.apiKey.trim() || undefined,
+      enabled: channelForm.enabled,
+      isDefault: channelForm.isDefault
+    }
+    if (editingChannel.value) {
+      await modelApi.updateChannel(editingChannel.value.id, payload)
+    } else {
+      await modelApi.createChannel(payload)
+    }
+    // 接口格式是渠道级偏好，跟渠道名绑定存一份
+    pluginConfig.value[payload.name] = channelPluginValue()
+    await settingApi.save('channel-plugins', pluginConfig.value)
+    channelVisible.value = false
+    ElMessage.success('已保存')
+    reload()
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  } finally {
+    saving.value = false
+  }
+}
+
+async function sync(channel: ChannelView) {
+  try {
+    const result = await modelApi.sync(channel.id)
+    ElMessage.success(`拉取到 ${result.total} 个模型，新增 ${result.added} 个`)
+    reload()
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  }
+}
+
+async function removeChannel(channel: ChannelView) {
+  try {
+    await ElMessageBox.confirm(`删除渠道「${channel.name}」及其下所有模型？`, '确认删除', { type: 'warning' })
+  } catch {
+    return
+  }
+  try {
+    await modelApi.removeChannel(channel.id)
+    ElMessage.success('已删除')
+    reload()
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  }
+}
+
+function openModel(channel: ChannelView) {
+  modelChannelId.value = channel.id
+  modelForm.capability = 'TEXT'
+  modelForm.modelKey = ''
+  modelForm.displayName = ''
+  modelVisible.value = true
+}
+
+async function saveModel() {
+  if (!modelChannelId.value || !modelForm.modelKey.trim()) {
+    ElMessage.warning('请填写模型标识')
+    return
+  }
+  try {
+    await modelApi.addModel({
+      channelId: modelChannelId.value,
+      modelKey: modelForm.modelKey.trim(),
+      displayName: modelForm.displayName.trim() || undefined,
+      capability: modelForm.capability
+    })
+    modelVisible.value = false
+    ElMessage.success('已添加')
+    reload()
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  }
+}
+
+async function removeModel(model: ModelView) {
+  try {
+    await modelApi.removeModel(model.id)
+    reload()
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  }
+}
+</script>
+
+<style scoped>
+.page {
+  padding: 30px 34px 40px;
+}
+
+.page.embedded {
+  padding: 0;
+}
+
+.inline-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.inline-head p {
+  flex: 1;
+  font-size: 12.5px;
+}
+
+.probe {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+  font-size: 11.5px;
+}
+
+.probe.ok {
+  color: var(--ok);
+}
+
+.probe.fail {
+  color: var(--danger);
+}
+
+.model-default {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(214, 255, 63, 0.12);
+  color: #cbdf7d;
+  font-size: 10px;
+}
+
+.page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 24px;
+}
+
+.page-head h1 {
+  font-size: 24px;
+}
+
+.page-head p {
+  margin-top: 6px;
+  font-size: 13px;
+}
+
+.channels {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+  gap: 18px;
+}
+
+.channel {
+  display: flex;
+  flex-direction: column;
+  padding: 16px 18px 14px;
+}
+
+.channel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.identity strong {
+  font-size: 15px;
+}
+
+.proto {
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--surface-3);
+  color: #a9b0bd;
+  font-size: 10.5px;
+}
+
+.default {
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(214, 255, 63, 0.14);
+  color: #cfe86b;
+  font-size: 10.5px;
+}
+
+.disabled {
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(255, 107, 107, 0.12);
+  color: #ff9b9b;
+  font-size: 10.5px;
+}
+
+.ops {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+.ops > button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.icon-btn {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.icon-btn:hover {
+  background: rgba(255, 107, 107, 0.14);
+  color: var(--danger);
+}
+
+.base-url {
+  margin-top: 10px;
+  color: #9aa0ad;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.key {
+  margin-top: 4px;
+  color: #6d7380;
+  font-size: 12px;
+}
+
+.key code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface-3);
+  color: #b9bfca;
+}
+
+.key em {
+  color: #6d7380;
+  font-style: normal;
+}
+
+.models {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 14px;
+}
+
+.model {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #101216;
+}
+
+.cap {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(139, 92, 246, 0.16);
+  color: #c3b0ff;
+  font-size: 9.5px;
+}
+
+.cap.image {
+  background: rgba(61, 220, 151, 0.14);
+  color: #7fe7ba;
+}
+
+.cap.video {
+  background: rgba(245, 181, 68, 0.15);
+  color: #f3c877;
+}
+
+.cap.audio {
+  background: rgba(90, 170, 255, 0.15);
+  color: #8cc4ff;
+}
+
+.model-key {
+  color: #b9bfca;
+  font-size: 11.5px;
+}
+
+.model-del {
+  display: grid;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: #6d7380;
+  cursor: pointer;
+}
+
+.model-del:hover {
+  background: rgba(255, 107, 107, 0.16);
+  color: var(--danger);
+}
+
+.no-model {
+  color: #6d7380;
+  font-size: 12px;
+}
+
+.channel-foot {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.span-all {
+  grid-column: 1 / -1;
+}
+
+.tip {
+  font-size: 12px;
+  color: #6d7380;
+}
+
+.proto-hint {
+  margin-top: 6px;
+  color: #6d7380;
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.switch-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #b9bfca;
+  font-size: 13px;
+}
+
+/* 高级配置：默认收起，展开后是接口格式与插件标识 */
+.adv-toggle {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 6px;
+  padding: 7px 2px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.adv-toggle:hover {
+  color: var(--text);
+}
+
+.adv-chev {
+  margin-left: auto;
+  transition: transform 0.16s ease;
+}
+
+.adv-chev.open {
+  transform: rotate(180deg);
+}
+
+.adv-body {
+  padding: 4px 0 2px;
+}
+
+.adv-note {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.inline-link {
+  color: var(--accent);
+  margin: 0 2px;
+}
+
+.vendor-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 2px 0 10px;
+}
+
+.vendor-presets button {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.vendor-presets button:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* ---------- 连接服务 → 选择模型 ---------- */
+.wz-steps {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 0 0 13px;
+  border-bottom: 1px solid var(--border);
+  list-style: none;
+}
+
+.wz-steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 22px 4px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.wz-steps li span {
+  display: grid;
+  width: 19px;
+  height: 19px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--surface-3);
+  font-size: 11px;
+}
+
+.wz-steps li.on {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.wz-steps li.on span,
+.wz-steps li.done span {
+  background: var(--accent);
+  color: #0b0c10;
+}
+
+.wz-body {
+  min-height: 260px;
+  max-height: 60vh;
+  overflow: auto;
+  padding: 2px 4px;
+}
+
+.wz-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 14px;
+}
+
+/* ---------- 第一步：左侧服务商 + 右侧连接表单 ---------- */
+.wz-body.service-step {
+  max-height: 62vh;
+  padding: 0;
+  overflow: hidden;
+}
+
+.svc-layout {
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  height: 62vh;
+  min-height: 410px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.svc-vendors {
+  overflow: hidden;
+  border-right: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.svc-vendor-scroll {
+  height: 100%;
+  overflow-y: auto;
+  padding: 14px 10px 20px;
+}
+
+.svc-group {
+  margin-bottom: 14px;
+}
+
+.svc-group-title {
+  margin: 6px 0 8px;
+  padding: 0 10px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.svc-vendor {
+  display: flex;
+  width: 100%;
+  height: 40px;
+  align-items: center;
+  gap: 9px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.svc-vendor:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.svc-vendor.on {
+  background: var(--surface-3);
+  font-weight: 600;
+}
+
+.svc-vendor-icon,
+.svc-head-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  border-radius: 7px;
+  color: #fff;
+  font-weight: 700;
+}
+
+.svc-vendor-icon {
+  width: 22px;
+  height: 22px;
+  font-size: 12px;
+}
+
+.svc-vendor-label {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.svc-check {
+  color: var(--accent);
+}
+
+.svc-form-wrap {
+  display: flex;
+  overflow-y: auto;
+  padding: 26px 30px 22px;
+}
+
+.svc-form {
+  display: flex;
+  width: 100%;
+  max-width: 660px;
+  flex: 1;
+  flex-direction: column;
+  margin: 0 auto;
+}
+
+.svc-form :deep(.el-form) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.wz-dialog :deep(.el-dialog__title) {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.svc-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 30px;
+}
+
+.svc-head-icon {
+  width: 30px;
+  height: 30px;
+  font-size: 16px;
+}
+
+.svc-head h3 {
+  margin-bottom: 5px;
+  font-size: 16px;
+}
+
+.svc-head p {
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.svc-form .el-form-item {
+  margin-bottom: 26px;
+}
+
+.svc-adv-toggle {
+  border-top: 1px solid var(--border);
+  margin-top: 4px;
+}
+
+.svc-adv-body {
+  padding: 6px 0 4px;
+}
+
+.svc-adv-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 14px;
+}
+
+.svc-adv-body .switch-row {
+  margin: 4px 0 10px;
+}
+
+.svc-key-note {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: auto;
+  padding-top: 22px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.foot-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.foot-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.foot-link:hover {
+  color: var(--text);
+}
+
+.wz-catalog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.wz-catalog-head h3 {
+  font-size: 14px;
+}
+
+.wz-catalog-head p {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.wz-filter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.wz-seg {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.wz-seg button,
+.pf-seg button {
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.wz-seg button.on,
+.pf-seg button.on {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.wz-count {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.wz-catalog {
+  max-height: 240px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.wz-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 11px;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.wz-row:last-child {
+  border-bottom: 0;
+}
+
+.wz-row:hover {
+  background: var(--surface-2);
+}
+
+.wz-row input[type='checkbox'] {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--accent);
+}
+
+.wz-name {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.wz-name strong {
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wz-name small {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.wz-name small.wz-iface {
+  overflow: hidden;
+  color: var(--accent);
+  font-size: 10px;
+  opacity: 0.85;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wz-star {
+  margin-left: 5px;
+  color: #e0a13a;
+  font-size: 11px;
+  font-style: normal;
+}
+
+.wz-cap {
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 11px;
+}
+
+.wz-test {
+  width: 58px;
+  color: var(--muted);
+  font-size: 10.5px;
+  text-align: right;
+}
+
+.wz-test.pass {
+  color: var(--ok);
+}
+
+.wz-mini {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.wz-mini.danger:hover {
+  background: rgba(255, 107, 107, 0.16);
+  color: var(--danger);
+}
+
+.wz-empty {
+  padding: 26px 12px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.wz-manual {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.wz-manual .el-input {
+  flex: 1;
+}
+
+.wz-capabilities {
+  padding: 2px 0 4px;
+}
+
+.wz-cap-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.wz-cap-head strong {
+  font-size: 12.5px;
+}
+
+.wz-cap-head p,
+.wz-cap-head span {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.wz-cap-head p {
+  margin-top: 3px;
+}
+
+.wz-cap-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin-bottom: 7px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-2);
+}
+
+.wz-cap-icon {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: 7px;
+  background: var(--surface-3);
+  color: var(--muted);
+}
+
+.wz-cap-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.wz-cap-main strong {
+  display: block;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wz-cap-main div {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 4px;
+}
+
+.wz-cap-main code {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wz-foot {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.wz-foot > span {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.wz-foot > div {
+  display: flex;
+  gap: 8px;
+}
+
+.pf-tabs {
+  display: flex;
+  gap: 18px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.pf-tabs button {
+  padding: 0 0 9px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.pf-tabs button.on {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+}
+
+.pf-body section {
+  margin-bottom: 18px;
+}
+
+.pf-body h4 {
+  margin-bottom: 8px;
+  font-size: 12.5px;
+}
+
+.pf-hint {
+  margin: 6px 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.7;
+}
+
+.pf-hint.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  word-break: break-all;
+}
+
+.pf-seg {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-2);
+}
+
+.pf-seg button {
+  flex: 1;
+}
+
+.pf-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+
+.pf-row > span {
+  width: 48px;
+  flex: none;
+}
+</style>

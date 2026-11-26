@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>SoarTV</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0f1218;
+        --panel: #171c25;
+        --text: #e8ecf4;
+        --muted: #8b96aa;
+        --accent: #7c9cff;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: radial-gradient(120% 100% at 20% 0%, #1b2333 0%, var(--bg) 60%);
+        color: var(--text);
+        font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', sans-serif;
+        -webkit-user-select: none;
+        user-select: none;
+      }
+      body {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 28px;
+      }
+      .card {
+        width: 100%;
+        max-width: 380px;
+        text-align: center;
+      }
+      .mark {
+        width: 64px;
+        height: 64px;
+        margin: 0 auto 18px;
+      }
+      h1 {
+        font-size: 20px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        margin: 0 0 6px;
+      }
+      p {
+        margin: 0;
+        font-size: 13px;
+        line-height: 1.7;
+        color: var(--muted);
+      }
+      .bar {
+        position: relative;
+        height: 3px;
+        margin: 22px auto 16px;
+        width: 100%;
+        max-width: 240px;
+        border-radius: 999px;
+        background: #232a36;
+        overflow: hidden;
+      }
+      .bar i {
+        position: absolute;
+        inset: 0 auto 0 0;
+        width: 40%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, transparent, var(--accent), transparent);
+        animation: slide 1.25s ease-in-out infinite;
+      }
+      @keyframes slide {
+        0% {
+          transform: translateX(-100%);
+        }
+        100% {
+          transform: translateX(250%);
+        }
+      }
+      .hint {
+        font-size: 12px;
+        color: #5d6679;
+        margin-top: 14px;
+      }
+      .error {
+        display: none;
+        margin-top: 16px;
+        padding: 12px 14px;
+        border-radius: 10px;
+        background: rgba(235, 87, 87, 0.12);
+        border: 1px solid rgba(235, 87, 87, 0.35);
+        color: #ffb4b4;
+        font-size: 12px;
+        line-height: 1.6;
+        text-align: left;
+        word-break: break-word;
+        -webkit-user-select: text;
+        user-select: text;
+      }
+      body.failed .bar,
+      body.failed .hint {
+        display: none;
+      }
+      body.failed .error {
+        display: block;
+      }
+      body.failed .title {
+        color: #ffb4b4;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <svg class="mark" viewBox="0 0 64 64" aria-hidden="true">
+        <defs>
+          <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#78a7ff" />
+            <stop offset="1" stop-color="#c07bff" />
+          </linearGradient>
+        </defs>
+        <rect x="1" y="1" width="62" height="62" rx="16" fill="#121826" stroke="#28303f" />
+        <path d="M25 19 L48 32 L25 45 Z" fill="url(#g)" />
+      </svg>
+      <h1 class="title" id="title">正在启动本地服务</h1>
+      <p id="desc">数据库与素材都在本机，第一次启动会建库，稍等几秒。</p>
+      <div class="bar"><i></i></div>
+      <p class="hint" id="hint">首次启动约 5–10 秒（数据库初始化）</p>
+      <div class="error" id="error"></div>
+    </div>
+
+    <script>
+      // Rust 侧启动失败时会调这个把原因显示出来，而不是留一个空窗口
+      window.bootError = function (message) {
+        document.body.classList.add('failed')
+        document.getElementById('title').textContent = '本地服务没能启动'
+        document.getElementById('desc').textContent = '数据没有丢，可以先关掉应用再试一次。'
+        document.getElementById('error').textContent = String(message || '未知错误')
+      }
+      setTimeout(function () {
+        var hint = document.getElementById('hint')
+        if (hint && !document.body.classList.contains('failed')) {
+          hint.textContent = '还在启动……第一次建库或磁盘较慢时会久一些'
+        }
+      }, 20000)
+    </script>
+  </body>
+</html>

@@ -1,0 +1,56 @@
+# 桌面端 / 单机本地模式：嵌入式 H2，数据全在用户数据目录，不需要本机装 MySQL。
+#
+#   java -jar soartv-backend.jar --spring.profiles.active=local
+#
+# 数据位置由 SOARTV_DATA_DIR 决定（Tauri 外壳会把它指到「应用支持目录」）：
+#   <SOARTV_DATA_DIR>/db/soartv.mv.db   数据库
+#   <SOARTV_DATA_DIR>/uploads/          素材与生成产物
+server:
+  port: ${SERVER_PORT:18080}
+  # 桌面端只监听本机：默认管理员密码是固定的，开到局域网之前先想清楚谁能访问。
+  # 要让同事加入（局域网主机模式），把它改成 0.0.0.0，并先改掉默认密码（.env 的 ADMIN_PASSWORD，只对新建库生效）。
+  address: ${SERVER_ADDRESS:127.0.0.1}
+
+spring:
+  datasource:
+    url: jdbc:h2:file:${SOARTV_DATA_DIR:${user.home}/.soartv}/db/soartv;MODE=MySQL;DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE;DB_CLOSE_ON_EXIT=FALSE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+    hikari:
+      maximum-pool-size: 8
+  flyway:
+    # MySQL 的迁移是方言写的，本地库用合并版脚本（结构等价，V1..V9 合成一份）
+    locations: classpath:db/migration-h2
+
+app:
+  storage:
+    dir: ${SOARTV_DATA_DIR:${user.home}/.soartv}/uploads
+  cookie-secure: false
+  # 本地是单机/家庭模式，注册保持开放；云端 profile 默认关闭（见 application-cloud.yml）
+  cloud:
+    open-registration: true
+  # 本地后端 → 云端的快照同步。填上云端地址和账号、把 enabled 打开后，
+  # 保存的画布会以「最近 20 版整图快照」推到云端；换机时从云端拉最新一版恢复。
+  cloud-sync:
+    enabled: ${CLOUD_SYNC_ENABLED:false}
+    url: ${CLOUD_SYNC_URL:}
+    username: ${CLOUD_SYNC_USERNAME:}
+    password: ${CLOUD_SYNC_PASSWORD:}
+    push-debounce-millis: ${CLOUD_SYNC_DEBOUNCE_MS:8000}
+  desktop:
+    # 桌面端专属能力：局域网共享开关、公网中继、优雅退出。服务端部署时保持 false（这些端点就不存在）
+    enabled: true
+    # 热更新清单地址（留空用内置默认：Gitee 仓库 deploy/update/manifest.json）
+    # 清单格式：{"version":"1.0.1","notes":"...","url":"https://.../webui.zip"}
+  update:
+    manifest-url: ${SOARTV_UPDATE_MANIFEST:}
+    # 共享端口；0 = 每次开启时自动挑一个空闲端口（桌面端主端口是随机的，这里也随机更稳）
+    share-port: ${LAN_SHARE_PORT:0}
+    # 桌面壳启动时生成，用于关闭窗口时调用 /api/desktop/quit 走正常关停（H2 落盘）
+    token: ${SOARTV_DESKTOP_TOKEN:}
+    relay:
+      url: ${RELAY_URL:}
+      room: ${RELAY_ROOM:}
+      token: ${RELAY_TOKEN:}
+      enabled: ${RELAY_ENABLED:false}

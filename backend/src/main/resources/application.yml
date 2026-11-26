@@ -1,0 +1,108 @@
+server:
+  port: ${SERVER_PORT:8081}
+  shutdown: graceful
+  error:
+    include-message: never
+    include-stacktrace: never
+
+spring:
+  application:
+    name: soartv
+  config:
+    import: optional:file:./.env[.properties]
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  datasource:
+    url: jdbc:mysql://${DB_HOST:127.0.0.1}:${DB_PORT:3306}/${DB_NAME:soartv}?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+      minimum-idle: 2
+      connection-timeout: 5000
+      pool-name: soartv-pool
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    locations: classpath:db/migration
+    table: flyway_schema_history
+  jackson:
+    default-property-inclusion: non_null
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: Asia/Shanghai
+  mvc:
+    # 画布导出是流式响应，素材多时可能超过容器默认的 30 秒
+    async:
+      request-timeout: 30m
+    problemdetails:
+      enabled: false
+  servlet:
+    multipart:
+      max-file-size: 200MB
+      max-request-size: 210MB
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.nologging.NoLoggingImpl
+  global-config:
+    banner: false
+    db-config:
+      id-type: auto
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+
+app:
+  jwt:
+    secret: ${JWT_SECRET:c29hcnR2LWRldi1zZWNyZXQta2V5LXBsZWFzZS1jaGFuZ2UtaW4tcHJvZHVjdGlvbi0yMDI2}
+    access-token-minutes: ${JWT_ACCESS_MINUTES:30}
+    refresh-token-days: ${JWT_REFRESH_DAYS:14}
+    issuer: soartv
+  cors:
+    allowed-origins: ${CORS_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
+  admin:
+    init-username: ${ADMIN_USERNAME:admin}
+    init-password: ${ADMIN_PASSWORD:Admin@123456}
+  cookie-secure: ${COOKIE_SECURE:false}
+  storage:
+    dir: ${STORAGE_DIR:./uploads}
+    max-bytes: ${STORAGE_MAX_BYTES:209715200}
+  # 单进程托管前端构建产物（主机模式）：留空则自动找 ../frontend/dist，找不到就只提供 API
+  ui:
+    dir: ${UI_DIR:}
+  # 部署在公网域名下时填这里（如 https://tv.example.com）：
+  # 画布关联资产的 /files 地址会直接拼成公网 URL 给模型渠道，免去上传 / Base64。
+  public-base-url: ${PUBLIC_BASE_URL:}
+  media:
+    default-page-size: 20
+    max-page-size: 100
+  ffmpeg:
+    path: ${FFMPEG_PATH:ffmpeg}
+    probe-path: ${FFPROBE_PATH:ffprobe}
+  job:
+    video-timeout-seconds: ${VIDEO_TIMEOUT_SECONDS:900}
+    poll-interval-millis: ${JOB_POLL_INTERVAL_MS:3000}
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /v3/api-docs
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: when_authorized
+
+logging:
+  level:
+    root: INFO
+    com.soartv: ${LOG_LEVEL:INFO}
+  pattern:
+    console: '{"ts":"%d{yyyy-MM-dd''T''HH:mm:ss.SSSXXX}","level":"%level","logger":"%logger{36}","reqId":"%X{requestId:-}","msg":"%replace(%msg){''"'',''\\"''}"}%n'

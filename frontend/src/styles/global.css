@@ -1,0 +1,235 @@
+:root {
+  --bg: #0b0c0f;
+  --surface: #14161b;
+  --surface-2: #1b1e25;
+  --surface-3: #22262f;
+  --border: #272b34;
+  --border-strong: #353a46;
+  --text: #e7e9ee;
+  --muted: #8f95a3;
+  --accent: #8b5cf6;
+  --accent-soft: rgba(139, 92, 246, 0.16);
+  --lime: #d6ff3f;
+  --ok: #3ddc97;
+  --warn: #f5b544;
+  --danger: #ff6b6b;
+  --radius: 14px;
+  --radius-sm: 9px;
+}
+
+html.dark {
+  --el-color-primary: #8b5cf6;
+  --el-color-primary-light-3: #a78bfa;
+  --el-color-primary-light-5: #b9a3fb;
+  --el-color-primary-light-7: #d0c2fd;
+  --el-color-primary-light-8: #ded4fe;
+  --el-color-primary-light-9: #ede7ff;
+  --el-color-primary-dark-2: #7443e0;
+  --el-bg-color: #14161b;
+  --el-bg-color-page: #0b0c0f;
+  --el-bg-color-overlay: #1b1e25;
+  --el-text-color-primary: #e7e9ee;
+  --el-text-color-regular: #c3c8d2;
+  --el-text-color-secondary: #8f95a3;
+  --el-border-color: #272b34;
+  --el-border-color-light: #22262f;
+  --el-border-color-lighter: #1f232b;
+  --el-fill-color-blank: #14161b;
+  --el-fill-color-light: #1b1e25;
+  --el-mask-color: rgba(6, 7, 9, 0.8);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', sans-serif;
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+h1,
+h2,
+h3,
+h4,
+p {
+  margin: 0;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2c313c;
+  border-radius: 8px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #3a404d;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.surface {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.panel-title {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: filter 0.15s ease, transform 0.15s ease;
+}
+
+.btn-primary:hover {
+  filter: brightness(1.08);
+}
+
+.btn-primary:active {
+  transform: translateY(1px);
+}
+
+.btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-ghost:hover {
+  background: var(--surface-2);
+  border-color: var(--border-strong);
+}
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 60px 20px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.el-dialog {
+  border-radius: 16px;
+}
+
+.el-input__wrapper,
+.el-textarea__inner,
+.el-select__wrapper {
+  border-radius: 9px !important;
+}
+
+/* Vue Flow 深色化 */
+.vue-flow__minimap {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #101216 !important;
+}
+
+.vue-flow__minimap-mask {
+  fill: rgba(139, 92, 246, 0.14);
+}
+
+.vue-flow__controls {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: none !important;
+}
+
+.vue-flow__controls-button {
+  border: none !important;
+  border-bottom: 1px solid var(--border) !important;
+  background: #14161b !important;
+  color: #b9bfca;
+  fill: #b9bfca;
+}
+
+.vue-flow__controls-button:hover {
+  background: #1d2129 !important;
+}
+
+.vue-flow__edge-path {
+  stroke: #4a5160;
+  stroke-width: 1.6;
+}
+
+.vue-flow__edge.selected .vue-flow__edge-path,
+.vue-flow__edge:hover .vue-flow__edge-path {
+  stroke: var(--accent);
+}
+
+.vue-flow__attribution {
+  display: none;
+}
+
+/* 原生 select 在 macOS 上会弹出浅色系统菜单，跟深色画布割裂；统一压成深色。 */
+select {
+  color: inherit;
+}
+
+select option,
+select optgroup {
+  background: #1b1e25;
+  color: #e8ecf4;
+}

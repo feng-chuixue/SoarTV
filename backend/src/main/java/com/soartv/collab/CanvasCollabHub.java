@@ -1,0 +1,518 @@
+package com.soartv.collab;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.soartv.project.entity.Canvas;
+import com.soartv.project.mapper.CanvasMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.WebSocketSession;
+
+import java.io.IOException;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * 画布协同的房间表：谁在线、谁的光标在哪、以及最近一段操作流。
+ *
+ * <p>这里刻意不存业务真相——画布内容仍由 REST 快照（canvas_node / canvas_edge + version）负责。
+ * 中继只做三件事：把一个人的操作转给同一张画布的其他人、广播在线状态、广播保存后的新版本号。
+ * 这样服务端挂了也不会丢数据，桌面端将来把中继放进本机（主机模式）也不影响一致性。
+ */
+@Component
+public class CanvasCollabHub {
+
+    private static final Logger log = LoggerFactory.getLogger(CanvasCollabHub.class);
+
+    /** 断线重连最多补发这么多条操作；更旧的就让客户端重新拉整图，避免无限内存。 */
+    private static final int HISTORY_LIMIT = 400;
+    private static final int MAX_SELECTION_ITEMS = 400;
+
+    private static final String[] COLORS = {
+            "#7c9cff", "#f2994a", "#27ae60", "#eb5757", "#9b51e0", "#2d9cdb", "#f2c94c", "#56ccf2"
+    };
+
+    private final ObjectMapper objectMapper;
+    private final CanvasMapper canvasMapper;
+    private final Map<Long, Room> rooms = new ConcurrentHashMap<>();
+
+    public CanvasCollabHub(ObjectMapper objectMapper, CanvasMapper canvasMapper) {
+        this.objectMapper = objectMapper;
+        this.canvasMapper = canvasMapper;
+    }
+
+    /** 一个连接（一个浏览器标签页）就是一位成员。 */
+    public static final class Member {
+        private final String clientId;
+        private final Long userId;
+        private final String username;
+        private final String nickname;
+        private final String color;
+        private final String role;
+        private final WebSocketSession session;
+        private volatile double cursorX = Double.NaN;
+        private volatile double cursorY = Double.NaN;
+        private volatile List<String> selection = List.of();
+        private volatile long lastSeen = System.currentTimeMillis();
+
+        Member(String clientId, Long userId, String username, String nickname, String color, String role,
+               WebSocketSession session) {
+            this.clientId = clientId;
+            this.userId = userId;
+            this.username = username;
+            this.nickname = nickname;
+            this.color = color;
+            this.role = role;
+            this.session = session;
+        }
+
+        public String clientId() {
+            return clientId;
+        }
+
+        public String role() {
+            return role;
+        }
+
+        public WebSocketSession session() {
+            return session;
+        }
+
+        Map<String, Object> brief() {
+            Map<String, Object> view = new LinkedHashMap<>();
+            view.put("clientId", clientId);
+            view.put("userId", userId);
+            view.put("username", username);
+            view.put("nickname", nickname);
+            view.put("color", color);
+            view.put("role", role);
+            if (!Double.isNaN(cursorX)) {
+                view.put("cursor", Map.of("x", cursorX, "y", cursorY));
+            }
+            view.put("selection", selection);
+            return view;
+        }
+    }
+
+    private record HistoryEntry(long seq, String json) {
+    }
+
+    /**
+     * 房间旁听者：只收「本机成员产生的事件」（op / presence / join / leave），
+     * 不收由 ingest* 注入的远端事件——桥接器用这个口子把本地 op 转发到云端，
+     * 注入回来的远端 op 绝不能再触发转发，否则 A→云→A→云 无限循环。
+     */
+    public interface RoomListener {
+        void onLocalEvent(long canvasId, String json);
+    }
+
+    private static final class Room {
+        private final Long canvasId;
+        private final Map<String, Member> members = new ConcurrentHashMap<>();
+        private final ArrayDeque<HistoryEntry> history = new ArrayDeque<>();
+        private final java.util.concurrent.CopyOnWriteArrayList<RoomListener> listeners =
+                new java.util.concurrent.CopyOnWriteArrayList<>();
+        private long seq;
+
+        private Room(Long canvasId) {
+            this.canvasId = canvasId;
+        }
+    }
+
+    /** 注册 / 注销本机事件旁听（目前只有桌面 ↔ 云桥接器用）。 */
+    public void addListener(long canvasId, RoomListener listener) {
+        rooms.computeIfAbsent(canvasId, Room::new).listeners.add(listener);
+    }
+
+    public void removeListener(long canvasId, RoomListener listener) {
+        Room room = rooms.get(canvasId);
+        if (room != null) {
+            room.listeners.remove(listener);
+            if (room.listeners.isEmpty() && room.members.isEmpty()) {
+                rooms.remove(room.canvasId, room);
+            }
+        }
+    }
+
+    /** 从用户名散列出一个稳定颜色，同一个人刷新后还是同一个色。 */
+    public static String colorFor(Long userId) {
+        int index = (int) Math.floorMod(userId == null ? 0 : userId, (long) COLORS.length);
+        return COLORS[index];
+    }
+
+    /**
+     * 加入房间：先回 welcome（含当前在线成员），再按 sinceSeq 补发错过的操作。
+     * sinceSeq 太旧时会带上 resync=true，前端据此重新拉一次整图。
+     */
+    public void join(Long canvasId, Member member, Long sinceSeq) {
+        Room room = rooms.computeIfAbsent(canvasId, Room::new);
+        // 同一个标签页重连（旧连接还没被回收）时顶掉旧的，避免在线人数虚高
+        Member previous = room.members.put(member.clientId(), member);
+        if (previous != null && previous != member) {
+            try {
+                previous.session().close();
+            } catch (IOException ignored) {
+                // 已经断了
+            }
+        }
+
+        Map<String, Object> welcome = new LinkedHashMap<>();
+        welcome.put("t", "welcome");
+        welcome.put("self", member.brief());
+        welcome.put("role", member.role());
+        List<Map<String, Object>> peers = new ArrayList<>();
+        room.members.values().stream()
+                .filter(other -> !other.clientId().equals(member.clientId()))
+                .sorted(Comparator.comparing(Member::clientId))
+                .forEach(other -> peers.add(other.brief()));
+        welcome.put("peers", peers);
+        welcome.put("seq", room.seq);
+
+        List<HistoryEntry> replay = new ArrayList<>();
+        boolean resync = false;
+        synchronized (room) {
+            if (sinceSeq != null && sinceSeq > 0 && sinceSeq < room.seq) {
+                long oldest = room.history.isEmpty() ? room.seq : room.history.peekFirst().seq();
+                if (sinceSeq < oldest - 1) {
+                    resync = true;
+                } else {
+                    for (HistoryEntry entry : room.history) {
+                        if (entry.seq() > sinceSeq) {
+                            replay.add(entry);
+                        }
+                    }
+                }
+            }
+        }
+        welcome.put("resync", resync);
+
+        Map<String, Object> joined = new LinkedHashMap<>();
+        joined.put("t", "join");
+        joined.put("user", member.brief());
+        broadcast(canvasId, joined, member.clientId());
+        notifyListeners(room, write(joined));
+        send(member.session(), welcome);
+        replay.forEach(entry -> sendRaw(member.session(), entry.json()));
+    }
+
+    public void leave(Long canvasId, String clientId) {
+        Room room = rooms.get(canvasId);
+        if (room == null) {
+            return;
+        }
+        Member removed = room.members.remove(clientId);
+        if (removed != null) {
+            announceLeave(room, removed);
+        }
+    }
+
+    /**
+     * 只在这个连接还是房间里那一个时才移除。
+     * 断线重连是先连新的再关旧的，按 clientId 无条件删会把新连接一起踢掉。
+     */
+    public void leaveMember(Long canvasId, Member member) {
+        Room room = rooms.get(canvasId);
+        if (room == null) {
+            return;
+        }
+        if (room.members.remove(member.clientId(), member)) {
+            announceLeave(room, member);
+        }
+    }
+
+    private void announceLeave(Room room, Member removed) {
+        Map<String, Object> left = new LinkedHashMap<>();
+        left.put("t", "leave");
+        left.put("clientId", removed.clientId());
+        left.put("userId", removed.userId);
+        broadcast(room.canvasId, left, removed.clientId());
+        notifyListeners(room, write(left));
+        if (room.members.isEmpty()) {
+            rooms.remove(room.canvasId, room);
+        }
+    }
+
+    /** 转发一次编辑操作。只读成员在这里被挡掉，不依赖前端自觉。 */
+    public void publishOp(Long canvasId, String clientId, JsonNode op) {
+        Room room = rooms.get(canvasId);
+        if (room == null) {
+            return;
+        }
+        Member member = room.members.get(clientId);
+        if (member == null) {
+            return;
+        }
+        if ("VIEWER".equals(member.role())) {
+            Map<String, Object> denied = new LinkedHashMap<>();
+            denied.put("t", "error");
+            denied.put("code", "READONLY");
+            denied.put("message", "你对这个项目只有只读权限");
+            send(member.session(), denied);
+            return;
+        }
+        if (op == null || !op.isObject()) {
+            return;
+        }
+        String json;
+        synchronized (room) {
+            long seq = ++room.seq;
+            Map<String, Object> envelope = new LinkedHashMap<>();
+            envelope.put("t", "op");
+            envelope.put("seq", seq);
+            envelope.put("from", clientId);
+            envelope.put("userId", member.userId);
+            envelope.put("user", member.brief());
+            envelope.put("op", op);
+            json = write(envelope);
+            room.history.addLast(new HistoryEntry(seq, json));
+            while (room.history.size() > HISTORY_LIMIT) {
+                room.history.removeFirst();
+            }
+        }
+        broadcastRaw(canvasId, json, clientId);
+        notifyListeners(room, json);
+    }
+
+    /** 光标注记与选区，纯临时状态，不落库也不进历史。 */
+    public void publishPresence(Long canvasId, String clientId, JsonNode cursor, JsonNode selection) {
+        Room room = rooms.get(canvasId);
+        if (room == null) {
+            return;
+        }
+        Member member = room.members.get(clientId);
+        if (member == null) {
+            return;
+        }
+        if (cursor != null && cursor.isObject()) {
+            member.cursorX = cursor.path("x").asDouble(Double.NaN);
+            member.cursorY = cursor.path("y").asDouble(Double.NaN);
+        } else if (cursor != null && cursor.isNull()) {
+            member.cursorX = Double.NaN;
+            member.cursorY = Double.NaN;
+        }
+        if (selection != null && selection.isArray()) {
+            List<String> ids = new ArrayList<>();
+            for (JsonNode item : selection) {
+                if (ids.size() >= MAX_SELECTION_ITEMS) {
+                    break;
+                }
+                ids.add(item.asText());
+            }
+            member.selection = ids;
+        }
+        Map<String, Object> message = new LinkedHashMap<>();
+        message.put("t", "presence");
+        message.put("clientId", clientId);
+        message.put("userId", member.userId);
+        message.put("cursor", Double.isNaN(member.cursorX) ? null : Map.of("x", member.cursorX, "y", member.cursorY));
+        message.put("selection", member.selection);
+        String json = write(message);
+        broadcast(canvasId, message, clientId);
+        notifyListeners(room, json);
+    }
+
+    /**
+     * 生成任务改写了节点状态（开始 / 完成 / 失败 / 取消）。
+     *
+     * <p>这几项（status / progress / jobId）刻意不进 op 流：它们是服务端的真实状态，
+     * 由服务端直接广播比让发起端「转发自己的本地状态」更可靠——发起端关掉页面也照样有人收到。
+     */
+    public void publishNodeState(Long canvasId, String nodeKey, String status, Integer progress,
+                                 Map<String, Object> data, Long actorUserId) {
+        Room room = canvasId == null ? null : rooms.get(canvasId);
+        if (room == null || nodeKey == null) {
+            return;
+        }
+        Map<String, Object> message = new LinkedHashMap<>();
+        message.put("t", "node");
+        message.put("nodeKey", nodeKey);
+        if (status != null) {
+            message.put("status", status);
+        }
+        if (progress != null) {
+            message.put("progress", progress);
+        }
+        if (data != null && !data.isEmpty()) {
+            message.put("data", data);
+        }
+        if (actorUserId != null) {
+            message.put("by", actorUserId);
+        }
+        broadcastRaw(canvasId, write(message), null);
+    }
+
+    /** 有人保存成功：把新版本号发下去，其他人跟着更新，下一次自己保存就不会误判成冲突。 */
+    public void publishSaved(Long canvasId, int version, Long userId) {
+        Map<String, Object> message = new LinkedHashMap<>();
+        message.put("t", "saved");
+        message.put("version", version);
+        message.put("by", userId);
+        broadcast(canvasId, message, null);
+    }
+
+    /** 成员被移出项目 / 角色变更时把连接踢掉，避免旧权限还能写。只踢这个项目的画布。 */
+    public void evictUser(Long projectId, Long userId, String message) {
+        for (Room room : rooms.values()) {
+            Canvas canvas = canvasMapper.selectById(room.canvasId);
+            if (canvas == null || !projectId.equals(canvas.getProjectId())) {
+                continue;
+            }
+            for (Member member : room.members.values()) {
+                if (member.userId.equals(userId)) {
+                    Map<String, Object> notice = new LinkedHashMap<>();
+                    notice.put("t", "evicted");
+                    notice.put("message", message);
+                    send(member.session(), notice);
+                    try {
+                        member.session().close();
+                    } catch (IOException ignored) {
+                        // 已经断开就不用管
+                    }
+                    leave(room.canvasId, member.clientId());
+                }
+            }
+        }
+    }
+
+    /** 收到任何消息都算一次心跳，用来清理“拔网线”留下的幽灵成员。 */
+    public void touch(Long canvasId, String clientId) {
+        Room room = rooms.get(canvasId);
+        Member member = room == null ? null : room.members.get(clientId);
+        if (member != null) {
+            member.lastSeen = System.currentTimeMillis();
+        }
+    }
+
+    /**
+     * 客户端每 20 秒 ping 一次；75 秒没动静说明连接已经死了（合盖、断网、进程被杀），
+     * 光靠 TCP 要等很久才发现，在线人数会虚高。
+     */
+    @Scheduled(fixedDelay = 30000L)
+    public void sweepIdle() {
+        long now = System.currentTimeMillis();
+        for (Room room : rooms.values()) {
+            for (Member member : room.members.values()) {
+                if (now - member.lastSeen > 75000L) {
+                    try {
+                        member.session().close();
+                    } catch (IOException ignored) {
+                        // 已经断了
+                    }
+                    leave(room.canvasId, member.clientId());
+                }
+            }
+        }
+    }
+
+    public int onlineCount(Long canvasId) {
+        Room room = rooms.get(canvasId);
+        return room == null ? 0 : room.members.size();
+    }
+
+    /**
+     * 桥接器把云端 op 注入本地房间：像一次普通成员操作一样拿本地 seq、进历史、广播给
+     * 本机所有标签页，但【不】触发 RoomListener——本地 op 是监听器转发上云的源头，
+     * 远端 op 再触发监听器就是 A→云→A→云 死循环。
+     *
+     * @param pseudoFrom 本机房间里的假 clientId（"cloud:" 前缀），前端据此区分远端来源
+     * @param userBrief  云端成员的展示信息（nickname / color 等），本机 userId 无意义
+     */
+    public void ingestRemoteOp(long canvasId, JsonNode op, String pseudoFrom, Map<String, Object> userBrief) {
+        Room room = rooms.get(canvasId);
+        if (room == null || op == null || !op.isObject()) {
+            return;
+        }
+        String json;
+        synchronized (room) {
+            long seq = ++room.seq;
+            Map<String, Object> envelope = new LinkedHashMap<>();
+            envelope.put("t", "op");
+            envelope.put("seq", seq);
+            envelope.put("from", pseudoFrom);
+            envelope.put("userId", userBrief == null ? null : userBrief.get("userId"));
+            envelope.put("user", userBrief);
+            envelope.put("op", op);
+            json = write(envelope);
+            room.history.addLast(new HistoryEntry(seq, json));
+            while (room.history.size() > HISTORY_LIMIT) {
+                room.history.removeFirst();
+            }
+        }
+        broadcastRaw(canvasId, json, null);
+    }
+
+    /**
+     * 桥接器把云端 presence / join / leave 注入本地房间。只广播给成员，同样不触发监听器。
+     * 房间没人时直接丢弃，不要为远端事件空建房间。
+     */
+    public void ingestBroadcast(long canvasId, Map<String, Object> message) {
+        Room room = rooms.get(canvasId);
+        if (room == null || room.members.isEmpty()) {
+            return;
+        }
+        broadcastRaw(canvasId, write(message), null);
+    }
+
+    private void notifyListeners(Room room, String json) {
+        for (RoomListener listener : room.listeners) {
+            try {
+                listener.onLocalEvent(room.canvasId, json);
+            } catch (Exception ex) {
+                log.warn("协同房间监听器处理失败 canvas={}: {}", room.canvasId, ex.getMessage());
+            }
+        }
+    }
+
+    private void broadcast(Long canvasId, Map<String, Object> message, String exceptClientId) {
+        broadcastRaw(canvasId, write(message), exceptClientId);
+    }
+
+    private void broadcastRaw(Long canvasId, String json, String exceptClientId) {
+        Room room = rooms.get(canvasId);
+        if (room == null) {
+            return;
+        }
+        for (Member member : room.members.values()) {
+            if (exceptClientId != null && exceptClientId.equals(member.clientId())) {
+                continue;
+            }
+            if (!sendRaw(member.session(), json)) {
+                leave(canvasId, member.clientId());
+            }
+        }
+    }
+
+    private void send(WebSocketSession session, Map<String, Object> message) {
+        sendRaw(session, write(message));
+    }
+
+    private boolean sendRaw(WebSocketSession session, String json) {
+        if (session == null || !session.isOpen()) {
+            return false;
+        }
+        try {
+            session.sendMessage(new TextMessage(json));
+            return true;
+        } catch (IOException | IllegalStateException ex) {
+            log.debug("协同消息发送失败 session={}: {}", session.getId(), ex.getMessage());
+            return false;
+        }
+    }
+
+    private String write(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (Exception ex) {
+            log.warn("协同消息序列化失败", ex);
+            return "{\"t\":\"error\",\"message\":\"serialize\"}";
+        }
+    }
+}

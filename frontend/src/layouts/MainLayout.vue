@@ -1,0 +1,341 @@
+<template>
+  <div class="shell">
+    <aside class="sidebar">
+      <router-link to="/" class="logo">
+        <svg viewBox="0 0 64 64" width="26" height="26">
+          <path d="M14 44 L32 16 L50 44 Z" fill="none" stroke="#8b5cf6" stroke-width="4" stroke-linejoin="round" />
+          <circle cx="32" cy="48" r="4" fill="#d6ff3f" />
+        </svg>
+        <span>SoarTV</span>
+      </router-link>
+
+      <nav class="nav">
+        <router-link
+          v-for="item in navItems"
+          :key="item.to"
+          :to="item.to"
+          class="nav-item"
+          :class="{ active: isActive(item.to) }"
+        >
+          <el-icon :size="17"><component :is="item.icon" /></el-icon>
+          <span>{{ item.label }}</span>
+        </router-link>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="user">
+          <div class="avatar">{{ initials }}</div>
+          <div class="meta">
+            <strong>{{ auth.user?.nickname || auth.user?.username }}</strong>
+            <span>{{ auth.isAdmin() ? '@' + auth.user?.username : '创作者' }}</span>
+          </div>
+          <el-dropdown trigger="click" @command="handleCommand">
+            <button class="more">
+              <el-icon><MoreFilled /></el-icon>
+              <span v-if="updateDot" class="dot" />
+            </button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="update">
+                  <el-icon style="margin-right: 6px"><Download /></el-icon>
+                  检查更新
+                </el-dropdown-item>
+                <el-dropdown-item divided command="logout">退出登录</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <router-view />
+    </main>
+
+    <!-- 热更新对话框：检查 → 确认 → 下载应用 → 刷新 -->
+    <el-dialog v-model="updateDialog" title="软件更新" width="420px" :close-on-click-modal="updateState !== 'downloading'">
+      <div v-if="updateState === 'checking'" class="update-body">
+        <el-icon class="is-loading" :size="22"><Loading /></el-icon>
+        <span>正在检查更新…</span>
+      </div>
+      <div v-else-if="updateState === 'ready' && updateInfo" class="update-body">
+        <div class="ver"><span>当前版本</span><strong>{{ updateInfo.current }}</strong></div>
+        <div class="ver"><span>最新版本</span><strong class="new">{{ updateInfo.latest }}</strong></div>
+        <p v-if="updateInfo.notes" class="notes">{{ updateInfo.notes }}</p>
+      </div>
+      <div v-else-if="updateState === 'downloading'" class="update-body">
+        <el-icon class="is-loading" :size="22"><Loading /></el-icon>
+        <span>正在下载并应用更新，请稍候…</span>
+      </div>
+      <template #footer>
+        <el-button v-if="updateState === 'ready'" type="primary" @click="applyUpdate">立即更新</el-button>
+        <el-button v-else-if="updateState === 'downloading'" disabled>更新中…</el-button>
+        <el-button v-else @click="updateDialog = false">关闭</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { Collection, Connection, Download, Folder, HomeFilled, List, Loading, MoreFilled, Picture, Setting } from '@element-plus/icons-vue'
+import { useAuthStore } from '@/stores/auth'
+import { desktopApi } from '@/api'
+import { apiErrorMessage } from '@/api/http'
+import type { UpdateCheck } from '@/api/types'
+
+const auth = useAuthStore()
+const router = useRouter()
+const route = useRoute()
+
+const navItems = computed(() => {
+  const items = [
+    { to: '/', label: '首页', icon: HomeFilled },
+    { to: '/projects', label: '项目库', icon: Folder },
+    { to: '/assets', label: '资产', icon: Picture },
+    { to: '/skills', label: '技能', icon: Collection },
+    { to: '/plugins', label: '插件', icon: Connection },
+    { to: '/settings', label: '设置', icon: Setting },
+    { to: '/jobs', label: '任务中心', icon: List }
+  ]
+  if (auth.isAdmin()) {
+    items.push({ to: '/admin', label: '管理后台', icon: List })
+  }
+  return items
+})
+
+function isActive(to: string) {
+  if (to === '/') {
+    return route.path === '/'
+  }
+  return route.path === to || route.path.startsWith(`${to}/`)
+}
+
+const initials = computed(() => (auth.user?.nickname || auth.user?.username || 'U').slice(0, 1).toUpperCase())
+
+async function handleCommand(command: string) {
+  if (command === 'logout') {
+    await auth.logout()
+    router.replace('/login')
+  }
+  if (command === 'update') {
+    await checkUpdate()
+  }
+}
+
+/* ---------- 热更新 ---------- */
+const updateDot = ref(false)
+const updateDialog = ref(false)
+const updateState = ref<'checking' | 'ready' | 'downloading' | 'latest'>('checking')
+const updateInfo = ref<UpdateCheck | null>(null)
+
+onMounted(async () => {
+  // 静默检查：有新版本就在菜单按钮上挂个红点，不打扰用户
+  try {
+    const r = await desktopApi.updateCheck()
+    if (r.updatable) updateDot.value = true
+  } catch {
+    // 没网/非桌面端/清单未发布：静默忽略
+  }
+})
+
+async function checkUpdate() {
+  updateDialog.value = true
+  updateState.value = 'checking'
+  try {
+    const r = await desktopApi.updateCheck()
+    updateInfo.value = r
+    if (r.updatable) {
+      updateDot.value = true
+      updateState.value = 'ready'
+    } else {
+      updateDot.value = false
+      updateState.value = 'latest'
+      ElMessage.success(`已是最新版本（${r.current}）`)
+      updateDialog.value = false
+    }
+  } catch (e) {
+    updateDialog.value = false
+    ElMessage.error(apiErrorMessage(e) || '检查更新失败，请检查网络')
+  }
+}
+
+async function applyUpdate() {
+  if (!updateInfo.value) return
+  updateState.value = 'downloading'
+  try {
+    const r = await desktopApi.updateApply()
+    if (r.applied) {
+      updateDot.value = false
+      ElMessage.success(`已更新到 ${r.version}，正在刷新…`)
+      // 新前端产物已由后端热切换生效，整页刷新即加载新版本
+      setTimeout(() => window.location.reload(), 800)
+    } else {
+      updateState.value = 'ready'
+      ElMessage.warning('更新未生效，请重试')
+    }
+  } catch (e) {
+    updateState.value = 'ready'
+    ElMessage.error(apiErrorMessage(e) || '更新失败，请重试')
+  }
+}
+</script>
+
+<style scoped>
+.shell {
+  display: grid;
+  grid-template-columns: 232px 1fr;
+  height: 100%;
+}
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  padding: 20px 14px 14px;
+  border-right: 1px solid var(--border);
+  background: #0d0f13;
+}
+
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 8px 22px;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.nav {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 14px;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.nav-item:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.nav-item.active {
+  background: var(--accent-soft);
+  color: #cbb9ff;
+  font-weight: 600;
+}
+
+.sidebar-footer {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.user {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 10px;
+}
+
+.avatar {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #8b5cf6, #5b3bb8);
+  font-weight: 700;
+}
+
+.meta {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.meta strong {
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meta span {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.more {
+  position: relative;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.more .dot {
+  position: absolute;
+  top: -1px;
+  right: -3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #f56c6c;
+}
+
+/* 更新对话框 */
+.update-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0 2px;
+}
+
+.update-body .ver {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  font-size: 14px;
+}
+
+.update-body .ver span {
+  color: var(--muted);
+}
+
+.update-body .ver .new {
+  color: #8b5cf6;
+}
+
+.update-body .notes {
+  width: 100%;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--surface, rgba(139, 92, 246, 0.06));
+  font-size: 12.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.main {
+  overflow: auto;
+  background: radial-gradient(circle at 80% 0%, rgba(139, 92, 246, 0.07), transparent 45%), var(--bg);
+}
+</style>

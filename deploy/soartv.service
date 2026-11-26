@@ -1,0 +1,38 @@
+# SoarTV 云端 systemd 服务（jar 部署方式用）。
+#
+# 安装：
+#   sudo useradd -r -s /usr/sbin/nologin soartv
+#   sudo chown -R soartv:soartv /opt/soartv
+#   sudo cp soartv.service /etc/systemd/system/
+#   systemctl daemon-reload && systemctl enable --now soartv
+#
+# 日志：journalctl -u soartv -f
+
+[Unit]
+Description=SoarTV cloud server
+After=network.target mysql.service
+Wants=mysql.service
+
+[Service]
+Type=simple
+User=soartv
+Group=soartv
+WorkingDirectory=/opt/soartv
+# 显式把 .env 注入进程环境变量：绝对路径，不依赖工作目录（Spring 的 ${DB_PASSWORD:...}
+# 优先从环境变量取值，所以两种读取途径——systemd 注入和 jar 内 ./config.import——这里都满足）。
+# 前面的减号表示文件不存在也不报错（默认值已固化在 jar 里）。
+EnvironmentFile=-/opt/soartv/.env
+# 云端专用 jar（tools/build-cloud-jar.sh 产出）：cloud profile 已固化，
+# 不需要 --spring.profiles.active 参数。桌面打包用的是另一个文件 soartv-backend-1.0.0.jar。
+ExecStart=/usr/bin/java -Xms256m -Xmx1g -jar soartv-cloud-1.0.0.jar
+Restart=always
+RestartSec=3
+SuccessExitStatus=143
+# 优雅停机：给 H2/MySQL 连接和协同会话留出收尾时间
+TimeoutStopSec=30
+NoNewPrivileges=true
+ProtectSystem=full
+ReadWritePaths=/opt/soartv
+
+[Install]
+WantedBy=multi-user.target

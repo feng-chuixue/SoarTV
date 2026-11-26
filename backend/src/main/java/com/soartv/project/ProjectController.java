@@ -1,0 +1,174 @@
+package com.soartv.project;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.soartv.collab.CanvasCollabHub;
+import com.soartv.common.ApiResponse;
+import com.soartv.common.PageResult;
+import com.soartv.project.entity.Canvas;
+import com.soartv.project.entity.CanvasEdge;
+import com.soartv.project.entity.CanvasNode;
+import com.soartv.project.mapper.CanvasEdgeMapper;
+import com.soartv.project.mapper.CanvasMapper;
+import com.soartv.project.mapper.CanvasNodeMapper;
+import com.soartv.security.SecurityUtils;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
+
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+
+@RestController
+@RequestMapping("/api")
+public class ProjectController {
+
+    private final ProjectService projectService;
+    private final ProjectMemberService memberService;
+    private final CanvasExportService exportService;
+    private final CanvasMapper canvasMapper;
+    private final CanvasNodeMapper nodeMapper;
+    private final CanvasEdgeMapper edgeMapper;
+    private final CanvasCollabHub collabHub;
+
+    public ProjectController(ProjectService projectService, ProjectMemberService memberService,
+                             CanvasExportService exportService, CanvasMapper canvasMapper,
+                             CanvasNodeMapper nodeMapper, CanvasEdgeMapper edgeMapper,
+                             CanvasCollabHub collabHub) {
+        this.projectService = projectService;
+        this.memberService = memberService;
+        this.exportService = exportService;
+        this.canvasMapper = canvasMapper;
+        this.nodeMapper = nodeMapper;
+        this.edgeMapper = edgeMapper;
+        this.collabHub = collabHub;
+    }
+
+    @GetMapping("/projects")
+    public ApiResponse<PageResult<ProjectDtos.ProjectView>> list(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String folder,
+            @RequestParam(defaultValue = "1") long page,
+            @RequestParam(defaultValue = "20") long size) {
+        return ApiResponse.ok(projectService.list(SecurityUtils.currentUserId(), keyword, folder, page, size));
+    }
+
+    @PostMapping("/projects")
+    public ApiResponse<ProjectDtos.ProjectView> create(@Valid @RequestBody ProjectDtos.CreateProjectRequest req) {
+        return ApiResponse.ok(projectService.create(SecurityUtils.currentUserId(), req));
+    }
+
+    @PatchMapping("/projects/{id}")
+    public ApiResponse<ProjectDtos.ProjectView> update(@PathVariable Long id,
+                                                      @Valid @RequestBody ProjectDtos.UpdateProjectRequest req) {
+        return ApiResponse.ok(projectService.update(SecurityUtils.currentUserId(), id, req));
+    }
+
+    @DeleteMapping("/projects/{id}")
+    public ApiResponse<Void> delete(@PathVariable Long id) {
+        projectService.delete(SecurityUtils.currentUserId(), id);
+        return ApiResponse.ok();
+    }
+
+    @GetMapping("/projects/{id}/canvases")
+    public ApiResponse<List<ProjectDtos.CanvasView>> canvases(@PathVariable Long id) {
+        return ApiResponse.ok(projectService.listCanvases(SecurityUtils.currentUserId(), id));
+    }
+
+    @PostMapping("/projects/{id}/canvases")
+    public ApiResponse<ProjectDtos.CanvasView> createCanvas(@PathVariable Long id,
+                                                           @RequestBody(required = false) CanvasNameRequest req) {
+        return ApiResponse.ok(projectService.createCanvas(SecurityUtils.currentUserId(), id,
+                req == null ? null : req.name()));
+    }
+
+    @GetMapping("/canvases/{id}")
+    public ApiResponse<ProjectDtos.CanvasDetail> canvas(@PathVariable Long id) {
+        return ApiResponse.ok(projectService.getCanvas(SecurityUtils.currentUserId(), id));
+    }
+
+    @PatchMapping("/canvases/{id}")
+    public ApiResponse<ProjectDtos.CanvasView> renameCanvas(@PathVariable Long id,
+                                                           @RequestBody ProjectDtos.RenameCanvasRequest req) {
+        return ApiResponse.ok(projectService.renameCanvas(SecurityUtils.currentUserId(), id, req.name()));
+    }
+
+    @PutMapping("/canvases/{id}/graph")
+    public ApiResponse<ProjectDtos.SaveGraphResult> saveGraph(@PathVariable Long id,
+                                                              @RequestBody ProjectDtos.SaveGraphRequest req) {
+        Long userId = SecurityUtils.currentUserId();
+        int version = projectService.saveGraph(userId, id, req);
+        // 同一张画布的其他人跟着抬高版本号，否则他们下一次保存会误判成冲突
+        collabHub.publishSaved(id, version, userId);
+        return ApiResponse.ok(new ProjectDtos.SaveGraphResult(version));
+    }
+
+    @DeleteMapping("/canvases/{id}")
+    public ApiResponse<Void> deleteCanvas(@PathVariable Long id) {
+        Long userId = SecurityUtils.currentUserId();
+        Canvas canvas = projectService.requireCanvas(userId, id, ProjectService.ROLE_EDITOR);
+        nodeMapper.delete(new LambdaQueryWrapper<CanvasNode>().eq(CanvasNode::getCanvasId, canvas.getId()));
+        edgeMapper.delete(new LambdaQueryWrapper<CanvasEdge>().eq(CanvasEdge::getCanvasId, canvas.getId()));
+        canvasMapper.deleteById(canvas.getId());
+        return ApiResponse.ok();
+    }
+
+    // ---------- 成员 ----------
+
+    @GetMapping("/projects/{id}/members")
+    public ApiResponse<List<ProjectDtos.MemberView>> members(@PathVariable Long id) {
+        return ApiResponse.ok(memberService.list(SecurityUtils.currentUserId(), id));
+    }
+
+    @PostMapping("/projects/{id}/members")
+    public ApiResponse<ProjectDtos.MemberView> addMember(@PathVariable Long id,
+                                                         @Valid @RequestBody ProjectDtos.AddMemberRequest req) {
+        return ApiResponse.ok(memberService.add(SecurityUtils.currentUserId(), id, req));
+    }
+
+    @PatchMapping("/projects/{id}/members/{memberUserId}")
+    public ApiResponse<ProjectDtos.MemberView> updateMember(@PathVariable Long id,
+                                                            @PathVariable Long memberUserId,
+                                                            @RequestBody ProjectDtos.UpdateMemberRoleRequest req) {
+        return ApiResponse.ok(memberService.updateRole(SecurityUtils.currentUserId(), id, memberUserId, req));
+    }
+
+    @DeleteMapping("/projects/{id}/members/{memberUserId}")
+    public ApiResponse<Void> removeMember(@PathVariable Long id, @PathVariable Long memberUserId) {
+        memberService.remove(SecurityUtils.currentUserId(), id, memberUserId);
+        return ApiResponse.ok();
+    }
+
+    /**
+     * 导出画布为 zip：canvas.json + assets/，素材随包一起走。
+     * 图数据在服务端直接读库，前端点导出前会先保存一次。
+     */
+    @GetMapping("/canvases/{id}/export")
+    public ResponseEntity<StreamingResponseBody> exportCanvas(@PathVariable Long id) {
+        Long userId = SecurityUtils.currentUserId();
+        Canvas canvas = projectService.requireCanvas(userId, id);
+        String fileName = exportService.fileName(canvas.getName());
+        String encoded = URLEncoder.encode(fileName, StandardCharsets.UTF_8).replace("+", "%20");
+        StreamingResponseBody body = outputStream -> exportService.writeZip(userId, id, outputStream);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_TYPE, "application/zip")
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        "attachment; filename=\"canvas-export.zip\"; filename*=UTF-8''" + encoded)
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(body);
+    }
+
+    public record CanvasNameRequest(String name) {
+    }
+}

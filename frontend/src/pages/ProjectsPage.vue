@@ -1,0 +1,461 @@
+<template>
+  <div class="page">
+    <header class="page-head">
+      <div>
+        <h1>项目库</h1>
+        <p class="muted">每个项目是一个创作现场，包含若干张画板。</p>
+      </div>
+      <div class="head-actions">
+        <el-input
+          v-model="keyword"
+          placeholder="搜索项目…"
+          clearable
+          style="width: 220px"
+          @keyup.enter="reload"
+          @clear="reload"
+        >
+          <template #prefix><el-icon><Search /></el-icon></template>
+        </el-input>
+        <button class="btn-ghost" :disabled="importing" @click="pickImportFile">
+          <el-icon><Upload /></el-icon>
+          {{ importing ? '导入中…' : '导入画布' }}
+        </button>
+        <button class="btn-ghost" :disabled="importing" @click="pickImportBundle">
+          <el-icon><FolderOpened /></el-icon>
+          {{ importing ? '导入中…' : '导入画布包' }}
+        </button>
+        <button class="btn-primary" :disabled="creating" @click="createProject">
+          <el-icon><Plus /></el-icon>
+          {{ creating ? '创建中…' : '新建项目' }}
+        </button>
+        <input
+          ref="importInput"
+          type="file"
+          accept=".json,.zip,application/json,application/zip"
+          class="hidden-file"
+          @change="onImportFile"
+        />
+        <input
+          ref="bundleInput"
+          type="file"
+          webkitdirectory
+          directory
+          class="hidden-file"
+          @change="onImportBundle"
+        />
+      </div>
+    </header>
+
+    <div v-if="loading" class="grid">
+      <div v-for="i in 6" :key="i" class="skeleton-card" />
+    </div>
+
+    <div v-else-if="projects.length === 0" class="empty-state surface">
+      <el-icon :size="34"><FolderOpened /></el-icon>
+      <p>还没有项目。新建一个，或从 JSON 备份恢复一张画布。</p>
+      <div class="empty-actions">
+        <button class="btn-ghost" :disabled="importing" @click="pickImportFile">
+          {{ importing ? '导入中…' : '导入画布' }}
+        </button>
+        <button class="btn-ghost" :disabled="importing" @click="pickImportBundle">
+          {{ importing ? '导入中…' : '导入画布包' }}
+        </button>
+        <button class="btn-primary" :disabled="creating" @click="createProject">
+          {{ creating ? '创建中…' : '新建项目' }}
+        </button>
+      </div>
+    </div>
+
+    <div v-else class="grid">
+      <article
+        v-for="project in projects"
+        :key="project.id"
+        class="project-card"
+        @click="openProject(project)"
+      >
+        <div class="cover" :style="coverStyle(project)">
+          <span v-if="isShared(project)" class="share">
+            {{ project.role === 'VIEWER' ? '只读共享' : '协作中' }}
+          </span>
+          <span class="badge">{{ project.canvasCount }} 张画板</span>
+        </div>
+        <div class="body">
+          <h3>{{ project.name }}</h3>
+          <p class="muted">{{ project.description || '暂无描述' }}</p>
+          <div class="foot">
+            <span>{{ project.folder }}</span>
+            <span>{{ fromNow(project.updatedAt) }}</span>
+          </div>
+        </div>
+        <button v-if="isOwner(project)" class="delete" title="删除项目" @click.stop="removeProject(project)">
+          <el-icon><Delete /></el-icon>
+        </button>
+      </article>
+    </div>
+
+    <div v-if="total > size" class="pager">
+      <el-pagination
+        layout="prev, pager, next"
+        :total="total"
+        :page-size="size"
+        :current-page="page"
+        background
+        @current-change="onPageChange"
+      />
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { ElLoading, ElMessage, ElMessageBox } from 'element-plus'
+import { Delete, FolderOpened, Plus, Search, Upload } from '@element-plus/icons-vue'
+import dayjs from 'dayjs'
+import relativeTime from 'dayjs/plugin/relativeTime'
+import 'dayjs/locale/zh-cn'
+import { projectApi } from '@/api'
+import { apiErrorMessage } from '@/api/http'
+import type { ProjectView } from '@/api/types'
+import { importCanvasFromFile, importInfiniteCanvasBundle } from '@/utils/canvasFile'
+
+dayjs.extend(relativeTime)
+dayjs.locale('zh-cn')
+
+const router = useRouter()
+const projects = ref<ProjectView[]>([])
+const loading = ref(true)
+const keyword = ref('')
+const page = ref(1)
+const size = ref(12)
+const total = ref(0)
+
+const creating = ref(false)
+const importing = ref(false)
+const importInput = ref<HTMLInputElement | null>(null)
+const bundleInput = ref<HTMLInputElement | null>(null)
+
+onMounted(reload)
+
+async function reload() {
+  loading.value = true
+  try {
+    const result = await projectApi.list({ keyword: keyword.value || undefined, page: page.value, size: size.value })
+    projects.value = result.records
+    total.value = result.total
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  } finally {
+    loading.value = false
+  }
+}
+
+function onPageChange(next: number) {
+  page.value = next
+  reload()
+}
+
+function coverStyle(project: ProjectView) {
+  if (project.coverUrl) {
+    return { backgroundImage: `url(${project.coverUrl})` }
+  }
+  const hue = (project.id * 47) % 360
+  return {
+    backgroundImage: `linear-gradient(135deg, hsl(${hue} 60% 26%), hsl(${(hue + 40) % 360} 55% 14%))`
+  }
+}
+
+function fromNow(value: string) {
+  return dayjs(value).fromNow()
+}
+
+/** 别人的项目通过 project_member 共享过来，角色不是 OWNER 就是共享入口。 */
+function isOwner(project: ProjectView) {
+  return !project.role || project.role === 'OWNER'
+}
+
+function isShared(project: ProjectView) {
+  return !!project.role && project.role !== 'OWNER'
+}
+
+async function openProject(project: ProjectView) {
+  try {
+    const canvases = await projectApi.canvases(project.id)
+    if (canvases.length === 0) {
+      const created = await projectApi.createCanvas(project.id)
+      router.push(`/canvas/${created.id}`)
+      return
+    }
+    router.push(`/canvas/${canvases[0].id}`)
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  }
+}
+
+async function createProject() {
+  if (creating.value) {
+    return
+  }
+  creating.value = true
+  try {
+    // 不弹框：用带时间的默认名直接建项目 + 一张画布，完成后立刻进入画布。
+    const name = `新建项目 ${dayjs().format('MM-DD HH:mm')}`
+    const created = await projectApi.create({ name })
+    const target = await projectApi.createCanvas(created.id)
+    router.push(`/canvas/${target.id}`)
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  } finally {
+    creating.value = false
+  }
+}
+
+function pickImportFile() {
+  importInput.value?.click()
+}
+
+async function onImportFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file || importing.value) {
+    return
+  }
+  importing.value = true
+  const loading = ElLoading.service({ text: '正在导入画布…', background: 'rgba(10,10,20,0.72)' })
+  try {
+    const result = await importCanvasFromFile(file, (p) => {
+      loading.setText(p.detail || '正在导入…')
+    })
+    const extra = result.assetCount ? ` · ${result.assetCount} 个素材` : ''
+    const missing = result.missingAssets ? `（${result.missingAssets} 个素材缺失，已留空）` : ''
+    ElMessage.success(`已导入「${result.canvasName}」${extra}${missing}`)
+    router.push(`/canvas/${result.canvasId}`)
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  } finally {
+    loading.close()
+    importing.value = false
+  }
+}
+
+function pickImportBundle() {
+  bundleInput.value?.click()
+}
+
+async function onImportBundle(event: Event) {
+  const input = event.target as HTMLInputElement
+  const files = Array.from(input.files ?? [])
+  input.value = ''
+  if (files.length === 0 || importing.value) {
+    return
+  }
+  importing.value = true
+  const loading = ElLoading.service({ text: '正在读取画布包…', background: 'rgba(10,10,20,0.72)' })
+  try {
+    const result = await importInfiniteCanvasBundle(files, (p) => {
+      loading.setText(p.detail || '正在导入…')
+    })
+    ElMessage.success(
+      `已导入「${result.projectName}」· ${result.canvasCount} 张画布 · ${result.imageCount} 张图片` +
+        (result.failedImages ? `（${result.failedImages} 张未找到，已留空）` : '')
+    )
+    router.push(`/canvas/${result.canvasId}`)
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  } finally {
+    loading.close()
+    importing.value = false
+  }
+}
+
+async function removeProject(project: ProjectView) {
+  try {
+    await ElMessageBox.confirm(`删除项目「${project.name}」及其全部画板与节点？此操作不可恢复。`, '删除确认', {
+      type: 'warning',
+      confirmButtonText: '删除',
+      cancelButtonText: '取消'
+    })
+  } catch {
+    return
+  }
+  try {
+    await projectApi.remove(project.id)
+    ElMessage.success('已删除')
+    reload()
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  }
+}
+</script>
+
+<style scoped>
+.page {
+  padding: 30px 34px 40px;
+}
+
+.page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 26px;
+}
+
+.page-head h1 {
+  font-size: 24px;
+  letter-spacing: -0.01em;
+}
+
+.page-head p {
+  margin-top: 6px;
+  font-size: 13px;
+}
+
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.hidden-file {
+  display: none;
+}
+
+.empty-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 18px;
+}
+
+.project-card {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  cursor: pointer;
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.project-card:hover {
+  transform: translateY(-3px);
+  border-color: var(--border-strong);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+}
+
+.cover {
+  position: relative;
+  height: 138px;
+  background-size: cover;
+  background-position: center;
+}
+
+.share {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 3px 8px;
+  border: 1px solid rgba(167, 139, 250, 0.5);
+  border-radius: 6px;
+  background: rgba(8, 9, 11, 0.7);
+  color: #cbb9ff;
+  font-size: 11px;
+  backdrop-filter: blur(6px);
+}
+
+.badge {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(8, 9, 11, 0.7);
+  color: #d8dce4;
+  font-size: 11.5px;
+  backdrop-filter: blur(6px);
+}
+
+.body {
+  padding: 14px 16px 16px;
+}
+
+.body h3 {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.body p {
+  display: -webkit-box;
+  overflow: hidden;
+  height: 36px;
+  margin-top: 6px;
+  font-size: 12.5px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.foot {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 12px;
+  color: #6d7380;
+  font-size: 11.5px;
+}
+
+.delete {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: none;
+  border-radius: 8px;
+  background: rgba(8, 9, 11, 0.65);
+  color: #b9bfca;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s ease, background 0.15s ease;
+}
+
+.project-card:hover .delete {
+  opacity: 1;
+}
+
+.delete:hover {
+  background: rgba(255, 107, 107, 0.85);
+  color: #fff;
+}
+
+.skeleton-card {
+  height: 226px;
+  border-radius: 16px;
+  background: linear-gradient(100deg, #14161b 30%, #1c1f26 50%, #14161b 70%);
+  background-size: 300% 100%;
+  animation: shimmer 1.4s infinite;
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: 0 0;
+  }
+}
+
+.pager {
+  display: flex;
+  justify-content: center;
+  margin-top: 28px;
+}
+</style>

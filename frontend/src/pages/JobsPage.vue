@@ -1,0 +1,288 @@
+<template>
+  <div class="page">
+    <header class="page-head">
+      <div>
+        <h1>任务中心</h1>
+        <p class="muted">所有生成任务都在这里排队与回看，失败原因会原样展示。</p>
+      </div>
+      <div class="head-actions">
+        <el-radio-group v-model="status" @change="reload">
+          <el-radio-button value="">全部</el-radio-button>
+          <el-radio-button value="RUNNING">进行中</el-radio-button>
+          <el-radio-button value="SUCCEEDED">已完成</el-radio-button>
+          <el-radio-button value="FAILED">失败</el-radio-button>
+        </el-radio-group>
+        <button class="btn-ghost" @click="reload()">
+          <el-icon><Refresh /></el-icon> 刷新
+        </button>
+      </div>
+    </header>
+
+    <div class="surface table-wrap">
+      <el-table :data="jobs" v-loading="loading" style="width: 100%" empty-text="暂无任务">
+        <el-table-column prop="id" label="#" width="72" />
+        <el-table-column label="类型" width="92">
+          <template #default="{ row }">
+            <span class="cap" :class="row.capability.toLowerCase()">{{ row.capability }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="modelKey" label="模型" min-width="150" show-overflow-tooltip />
+        <el-table-column label="提示词" min-width="240">
+          <template #default="{ row }">
+            <span class="prompt">{{ row.prompt || '（无）' }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="状态" width="130">
+          <template #default="{ row }">
+            <span class="status" :class="row.status.toLowerCase()">
+              <i />{{ statusLabel(row.status) }}
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column label="进度" width="110">
+          <template #default="{ row }">
+            <div class="bar"><i :style="{ width: `${row.progress}%` }" /></div>
+          </template>
+        </el-table-column>
+        <el-table-column label="创建时间" width="150">
+          <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="110" fixed="right">
+          <template #default="{ row }">
+            <button
+              v-if="row.status === 'QUEUED' || row.status === 'RUNNING'"
+              class="btn-ghost small"
+              @click="cancel(row)"
+            >
+              取消
+            </button>
+            <button v-else-if="row.errorMessage" class="btn-ghost small" @click="showError(row)">原因</button>
+            <span v-else class="muted">—</span>
+          </template>
+        </el-table-column>
+      </el-table>
+    </div>
+
+    <div v-if="total > size" class="pager">
+      <el-pagination
+        layout="prev, pager, next"
+        :total="total"
+        :page-size="size"
+        :current-page="page"
+        background
+        @current-change="(p: number) => { page = p; reload() }"
+      />
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Refresh } from '@element-plus/icons-vue'
+import dayjs from 'dayjs'
+import { jobApi } from '@/api'
+import { apiErrorMessage } from '@/api/http'
+import type { JobView } from '@/api/types'
+
+const jobs = ref<JobView[]>([])
+const loading = ref(true)
+const status = ref('')
+const page = ref(1)
+const size = ref(20)
+const total = ref(0)
+
+let timer: ReturnType<typeof setInterval> | null = null
+
+onMounted(() => {
+  reload()
+  timer = setInterval(() => {
+    if (jobs.value.some((j) => j.status === 'RUNNING' || j.status === 'QUEUED')) {
+      reload(true)
+    }
+  }, 5000)
+})
+
+onBeforeUnmount(() => {
+  if (timer) {
+    clearInterval(timer)
+  }
+})
+
+async function reload(silent = false) {
+  if (!silent) {
+    loading.value = true
+  }
+  try {
+    const result = await jobApi.list({ status: status.value || undefined, page: page.value, size: size.value })
+    jobs.value = result.records
+    total.value = result.total
+  } catch (e) {
+    if (!silent) {
+      ElMessage.error(apiErrorMessage(e))
+    }
+  } finally {
+    loading.value = false
+  }
+}
+
+async function cancel(job: JobView) {
+  try {
+    await jobApi.cancel(job.id)
+    ElMessage.success('已取消')
+    reload()
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  }
+}
+
+function showError(job: JobView) {
+  ElMessageBox.alert(job.errorMessage || '无错误详情', `任务 #${job.id} 失败原因`, { type: 'error' })
+}
+
+function statusLabel(value: string) {
+  return { QUEUED: '排队中', RUNNING: '生成中', SUCCEEDED: '已完成', FAILED: '失败', CANCELED: '已取消' }[value] ?? value
+}
+
+function formatTime(value: string) {
+  return dayjs(value).format('MM-DD HH:mm:ss')
+}
+</script>
+
+<style scoped>
+.page {
+  padding: 30px 34px 40px;
+}
+
+.page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 22px;
+}
+
+.page-head h1 {
+  font-size: 24px;
+}
+
+.page-head p {
+  margin-top: 6px;
+  font-size: 13px;
+}
+
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.table-wrap {
+  overflow: hidden;
+  padding: 6px 10px 10px;
+}
+
+.cap {
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(139, 92, 246, 0.16);
+  color: #c3b0ff;
+  font-size: 10.5px;
+}
+
+.cap.image {
+  background: rgba(61, 220, 151, 0.14);
+  color: #7fe7ba;
+}
+
+.cap.video {
+  background: rgba(245, 181, 68, 0.15);
+  color: #f3c877;
+}
+
+.cap.audio {
+  background: rgba(90, 170, 255, 0.15);
+  color: #8cc4ff;
+}
+
+.prompt {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #b9bfca;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+}
+
+.status i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #4b5160;
+}
+
+.status.succeeded {
+  color: var(--ok);
+}
+
+.status.succeeded i {
+  background: var(--ok);
+}
+
+.status.failed {
+  color: var(--danger);
+}
+
+.status.failed i {
+  background: var(--danger);
+}
+
+.status.running,
+.status.queued {
+  color: #b9a3fb;
+}
+
+.status.running i,
+.status.queued i {
+  background: var(--accent);
+  animation: pulse 1.1s infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+.bar {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: #22262f;
+}
+
+.bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #8b5cf6, #d6ff3f);
+  transition: width 0.4s ease;
+}
+
+.small {
+  height: 26px;
+  padding: 0 9px;
+  font-size: 12px;
+}
+
+.pager {
+  display: flex;
+  justify-content: center;
+  margin-top: 24px;
+}
+</style>
