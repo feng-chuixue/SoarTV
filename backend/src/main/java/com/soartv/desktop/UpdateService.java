@@ -55,13 +55,17 @@ public class UpdateService {
     private final UiAssetLocator ui;
     private final ObjectMapper mapper;
     private final String manifestUrl;
+    /** Gitee 私人令牌（私有仓库访问 raw 文件用；公开仓库留空即可）。 */
+    private final String accessToken;
 
     public UpdateService(RestClient rest, UiAssetLocator ui, ObjectMapper mapper,
-                         @Value("${app.update.manifest-url:}") String manifestUrl) {
+                         @Value("${app.update.manifest-url:}") String manifestUrl,
+                         @Value("${app.update.token:}") String accessToken) {
         this.rest = rest;
         this.ui = ui;
         this.mapper = mapper;
         this.manifestUrl = (manifestUrl == null || manifestUrl.isBlank()) ? DEFAULT_MANIFEST_URL : manifestUrl.trim();
+        this.accessToken = accessToken == null ? "" : accessToken.trim();
     }
 
     public record CurrentView(String version, String uiDir) {
@@ -82,7 +86,7 @@ public class UpdateService {
     public CheckView check() {
         JsonNode manifest;
         try {
-            String body = rest.get().uri(URI.create(manifestUrl)).retrieve().body(String.class);
+            String body = authorizedGet(manifestUrl, String.class);
             manifest = mapper.readTree(body == null ? "" : body);
         } catch (Exception e) {
             throw new IllegalStateException("检查更新失败：无法获取更新清单（" + manifestUrl + "）", e);
@@ -111,7 +115,7 @@ public class UpdateService {
         }
         byte[] zip;
         try {
-            zip = rest.get().uri(URI.create(check.url())).retrieve().body(byte[].class);
+            zip = authorizedGet(check.url(), byte[].class);
         } catch (Exception e) {
             throw new IllegalStateException("下载更新包失败：" + e.getMessage(), e);
         }
@@ -145,6 +149,18 @@ public class UpdateService {
         cleanupOldVersions(root, dirName);
         log.info("热更新完成：{} → {}（{}）", check.current(), check.latest(), target);
         return new ApplyView(true, check.latest());
+    }
+
+    /**
+     * 带可选令牌的 GET：私有仓库（Gitee）访问 raw 文件需要 Authorization 头。
+     * 公开仓库 token 为空，等价于普通 GET。
+     */
+    private <T> T authorizedGet(String url, Class<T> type) {
+        RestClient.RequestHeadersSpec<?> spec = rest.get().uri(URI.create(url));
+        if (!accessToken.isEmpty()) {
+            spec = spec.header("Authorization", "token " + accessToken);
+        }
+        return spec.retrieve().body(type);
     }
 
     private String readLocalVersion() {

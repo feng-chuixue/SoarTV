@@ -41,10 +41,12 @@ app:
   desktop:
     # 桌面端专属能力：局域网共享开关、公网中继、优雅退出。服务端部署时保持 false（这些端点就不存在）
     enabled: true
-    # 热更新清单地址（留空用内置默认：Gitee 仓库 deploy/update/manifest.json）
-    # 清单格式：{"version":"1.0.1","notes":"...","url":"https://.../webui.zip"}
+  # 热更新清单地址（留空用内置默认：Gitee 仓库 deploy/update/manifest.json）
+  # 清单格式：{"version":"1.0.1","notes":"...","url":"https://.../webui.zip"}
   update:
     manifest-url: ${SOARTV_UPDATE_MANIFEST:}
+    # 私有仓库访问令牌（Gitee 个人令牌，仓库公开后可留空）
+    token: ${SOARTV_UPDATE_TOKEN:}
     # 共享端口；0 = 每次开启时自动挑一个空闲端口（桌面端主端口是随机的，这里也随机更稳）
     share-port: ${LAN_SHARE_PORT:0}
     # 桌面壳启动时生成，用于关闭窗口时调用 /api/desktop/quit 走正常关停（H2 落盘）
