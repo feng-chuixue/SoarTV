@@ -271,7 +271,7 @@
           <button type="button" class="tb-btn" :disabled="exporting" title="导出画布压缩包（canvas.json + 全部素材）" @click="exportCanvas">
             <el-icon :size="13"><Download /></el-icon> 导出
           </button>
-          <button type="button" class="tb-btn" title="协作成员与权限" @click="membersOpen = true">
+          <button type="button" class="tb-btn" title="协作成员与权限" @click="openMembers">
             <el-icon :size="13"><User /></el-icon> 协作
           </button>
           <button type="button" class="tb-btn" @click="openAssets">
@@ -682,6 +682,43 @@ const shortcutsOpen = ref(false)
 const historyOpen = ref(false)
 const assetsVisible = ref(false)
 const membersOpen = ref(false)
+
+/** 协作说明提示：首次点击弹出，之后直接打开面板 */
+const COLLAB_TIP_KEY = 'soartv.collab.tip.seen'
+function openMembers() {
+  let seen = false
+  try {
+    seen = localStorage.getItem(COLLAB_TIP_KEY) === '1'
+  } catch {
+    seen = false
+  }
+  if (seen) {
+    membersOpen.value = true
+    return
+  }
+  ElMessageBox.confirm(
+    '协作让多人实时编辑同一张画布，改动通过云端同步。<br><br>' +
+      '跨设备协作需先在「设置 → 共享 → 云端连接」登录云端（账号只需配置一次，以后自动登录）。' +
+      '然后在下方把同事的用户名添加为成员并设好权限，对方登录后即可一起编辑。',
+    '协作说明',
+    {
+      dangerouslyUseHTMLString: true,
+      confirmButtonText: '知道了，开始协作',
+      cancelButtonText: '取消',
+      type: 'info'
+    }
+  )
+    .then(() => {
+      try {
+        localStorage.setItem(COLLAB_TIP_KEY, '1')
+      } catch {
+        // localStorage 不可用时忽略，下次仍会提示
+      }
+      membersOpen.value = true
+    })
+    .catch(() => {})
+}
+
 /** 实时协同：在线成员（不含自己）与连接状态 */
 const peers = ref<CollabPeer[]>([])
 const collabStatus = ref<CollabStatus>('offline')
