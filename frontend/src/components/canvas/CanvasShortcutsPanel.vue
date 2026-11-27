@@ -20,10 +20,10 @@ const GROUPS = [
       { label: '拖动空白框选', keys: '拖拽空白' },
       { label: '点选多选 / 取消', keys: '⇧ / ⌘ 点击' },
       { label: '抓手工具平移', keys: 'H' },
-      { label: '临时平移', keys: '空格拖拽' },
-      { label: '移动工具滚轮缩放', keys: '滚轮' },
-      { label: '抓手工具滚轮平移', keys: '滚轮' },
-      { label: '任意工具强制缩放', keys: '⌘ 滚轮' },
+      { label: '临时平移', keys: '空格 + 左键拖拽' },
+      { label: '上下平移画布', keys: '滚轮' },
+      { label: '左右平移画布', keys: '⇧ + 滚轮' },
+      { label: '缩放画布', keys: '⌘ + 滚轮' },
       { label: '适应全部节点', keys: '⌘ 0' }
     ]
   },

@@ -11,10 +11,15 @@ export const DEFAULT_APPEARANCE: AppearanceState = {
   background: 'lines',
   snapToGrid: false,
   showConnections: true,
-  wheelZoom: true
+  // libTV 式交互：普通滚轮平移画布，⌘+滚轮缩放。缩放每帧触发全图重算，
+  // 资产多时明显卡顿，所以不再作为默认。
+  wheelZoom: false
 }
 
 const STORAGE_KEY = 'soartv.canvas.appearance'
+// 一次性迁移标记：老版本默认滚轮缩放，升级后统一改成 libTV 式交互。
+// 标记写入后即尊重用户后续在外观面板里的主动选择。
+const INTERACTION_MIGRATED_KEY = 'soartv.canvas.appearance.interaction.v2'
 
 export function readAppearance(): AppearanceState {
   try {
@@ -22,7 +27,12 @@ export function readAppearance(): AppearanceState {
     if (!raw) {
       return { ...DEFAULT_APPEARANCE }
     }
-    return { ...DEFAULT_APPEARANCE, ...(JSON.parse(raw) as Partial<AppearanceState>) }
+    const result = { ...DEFAULT_APPEARANCE, ...(JSON.parse(raw) as Partial<AppearanceState>) }
+    if (!localStorage.getItem(INTERACTION_MIGRATED_KEY)) {
+      result.wheelZoom = false
+      localStorage.setItem(INTERACTION_MIGRATED_KEY, '1')
+    }
+    return result
   } catch {
     return { ...DEFAULT_APPEARANCE }
   }

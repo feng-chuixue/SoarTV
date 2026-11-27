@@ -34,8 +34,8 @@
         <i class="switch" :class="{ on: state.showConnections }"><b /></i>
       </button>
       <button type="button" class="row" @click="patch({ wheelZoom: !state.wheelZoom })">
-        <span>滚轮缩放
-          <em>{{ state.wheelZoom ? '移动工具滚轮缩放，抓手工具滚轮平移' : '滚轮平移，⌘+滚轮缩放' }}</em>
+        <span>滚轮直接缩放
+          <em>{{ state.wheelZoom ? '滚轮即可缩放（旧习惯）' : '滚轮上下平移，⌘+滚轮缩放（推荐）' }}</em>
         </span>
         <i class="switch" :class="{ on: state.wheelZoom }"><b /></i>
       </button>

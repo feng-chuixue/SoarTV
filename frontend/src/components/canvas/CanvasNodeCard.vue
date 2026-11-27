@@ -124,7 +124,10 @@
       <!-- 图片：素材本体就是卡片，空态按 libTV 给「尝试」入口 -->
       <div v-else-if="type === 'IMAGE'" class="media">
         <!-- 双击图片不下载、也不放大画布；下载请走悬浮工具条或右键菜单 -->
-        <img v-if="data.url" :src="data.url" alt="" draggable="false" @dblclick="swallowImageDblClick" />
+        <img v-if="data.url && mediaVisible" :src="data.url" alt="" draggable="false" @dblclick="swallowImageDblClick" />
+        <div v-else-if="data.url && !mediaVisible" class="media-offscreen">
+          <el-icon :size="30"><Picture /></el-icon>
+        </div>
         <div v-else-if="(data.prompt || '').trim()" class="media-ghost">
           <span>{{ data.prompt }}</span>
         </div>
@@ -150,7 +153,10 @@
 
       <!-- 视频 -->
       <div v-else-if="type === 'VIDEO'" class="media">
-        <video v-if="data.url" :src="data.url" controls preload="metadata" />
+        <video v-if="data.url && mediaVisible" :src="data.url" controls preload="metadata" />
+        <div v-else-if="data.url && !mediaVisible" class="media-offscreen">
+          <el-icon :size="30"><VideoCamera /></el-icon>
+        </div>
         <div v-else class="media-empty">
           <el-icon :size="24"><VideoCamera /></el-icon>
           <p>待生成视频</p>
@@ -167,7 +173,10 @@
         <div class="wave" :class="{ active: running }">
           <i v-for="n in 28" :key="n" :style="{ height: `${12 + ((n * 37) % 26)}%` }" />
         </div>
-        <audio v-if="data.url" :src="data.url" controls preload="metadata" />
+        <audio v-if="data.url && mediaVisible" :src="data.url" controls preload="metadata" />
+        <div v-else-if="data.url && !mediaVisible" class="media-offscreen">
+          <el-icon :size="24"><VideoCamera /></el-icon>
+        </div>
         <p v-else class="audio-hint">{{ promptShort || '填写台词后生成配音' }}</p>
         <div v-if="running" class="audio-progress">
           <i :style="{ width: `${Math.max(data.progress || 8, 5)}%` }" />
@@ -364,6 +373,29 @@ const statusKey = computed(() => (props.data.status || 'IDLE').toLowerCase())
 const running = computed(() => props.data.status === 'RUNNING')
 /** 有画面的图片 / 视频节点按 libTV 的形态渲染：标题浮在上方，素材本体当卡片。 */
 const hasMedia = computed(() => !!props.data.url && (props.data.type === 'IMAGE' || props.data.type === 'VIDEO'))
+/**
+ * 只有靠近可视区的媒体节点才真正挂 <img>/<video>。
+ * 浏览器会为每个 <video> 维持解码器和合成层，资产多时（几百个视频节点）
+ * 即便不播放也会把主线程/合成器拖垮——实测 250 个视频节点静止时 P95 100ms，
+ * 视口外不挂视频后立刻回到 16.7ms。留一圈缓冲避免拖到边缘时闪烁。
+ */
+const MEDIA_BUFFER = 220 // 屏幕 px
+/** 缩得太小时视频只有几十像素，挂 <video> 只是白白建解码器；放大到能看清再挂。 */
+const MEDIA_MIN_ZOOM = 0.35
+const mediaVisible = computed(() => {
+  if (!hasMedia.value) return true
+  if (zoomLevel.value < MEDIA_MIN_ZOOM) return false
+  const r = cardRect.value
+  const f = frame
+  const right = r.left + r.width
+  const bottom = r.top + r.height
+  return (
+    right + MEDIA_BUFFER >= f.left &&
+    r.left - MEDIA_BUFFER <= f.right &&
+    bottom + MEDIA_BUFFER >= f.top &&
+    r.top - MEDIA_BUFFER <= f.bottom
+  )
+})
 /**
  * 标题栏浮到卡片外侧，不占节点高度：
  * - 有产物的图片/视频：图片区域 = 整个节点，比例严格等于生成画幅，contain 才不会留黑边；
@@ -943,6 +975,19 @@ watch(toolsEl, (el) => {
   object-fit: contain;
   border-radius: 8px;
   background: var(--cv-canvas-deep);
+}
+
+/* 视口外的媒体占位：不创建 <video>/<img>，避免几百个解码器拖垮合成 */
+.media-offscreen {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: var(--cv-canvas-deep);
+  color: var(--cv-text-faint, var(--cv-dashed));
+  opacity: 0.5;
 }
 
 .media-empty {

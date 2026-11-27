@@ -25,6 +25,7 @@
         :selection-mode="SelectionMode.Full"
         :pan-on-scroll="!zoomWithWheel"
         :zoom-on-scroll="zoomWithWheel"
+        :zoom-activation-key-code="zoomWithWheel ? null : 'Meta'"
         :zoom-on-pinch="toolMode === 'box-select'"
         :delete-key-code="null"
         :multi-selection-key-code="['Meta', 'Control', 'Shift']"
@@ -750,8 +751,12 @@ const saveLabel = computed(() => {
 
 const appearance = ref<AppearanceState>(readAppearance())
 const toolMode = ref<CanvasToolMode>('box-select')
-/** 只有框选工具允许滚轮缩放；抓手工具（含按住空格的临时抓手）滚轮一律平移画布。 */
-const zoomWithWheel = computed(() => appearance.value.wheelZoom && toolMode.value === 'box-select')
+/**
+ * libTV 式交互：普通滚轮只平移画布，按住 ⌘/Ctrl 才缩放。
+ * 缩放每帧触发 Vue Flow 全图相交计算，资产多时明显卡顿，所以不再让普通滚轮直接缩放。
+ * appearance.wheelZoom 保留为旧习惯开关（用户主动开启才生效）。
+ */
+const zoomWithWheel = computed(() => appearance.value.wheelZoom)
 const holdSpace = ref(false)
 const toolBeforeSpace = ref<CanvasToolMode>('box-select')
 
