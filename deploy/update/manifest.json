@@ -1,5 +1,5 @@
 {
-  "version": "1.2.16",
-  "notes": "修复点击节点不显示提示词条；时长档位连续",
+  "version": "1.2.17",
+  "notes": "插件卡片按渠道插件样式改版",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
