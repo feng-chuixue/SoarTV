@@ -160,8 +160,11 @@
       <div v-else-if="type === 'VIDEO'" class="media">
         <video v-if="data.url && videoVisible" :src="data.url" controls preload="metadata" />
         <div v-else-if="data.url && !videoVisible" class="media-offscreen media-video-poster">
-          <el-icon :size="30"><VideoCamera /></el-icon>
-          <span>悬停播放</span>
+          <img v-if="posterUrl" :src="posterUrl" alt="" class="video-poster" />
+          <template v-else>
+            <el-icon :size="30"><VideoCamera /></el-icon>
+            <span>悬停播放</span>
+          </template>
         </div>
         <div v-else class="media-empty">
           <el-icon :size="24"><VideoCamera /></el-icon>
@@ -285,7 +288,7 @@
     </div>
 
     <!-- 生成中：环形进度 + 已用秒数 + 取消（对齐 libTV 的节点态） -->
-    <div v-if="running && isMediaType" class="run-overlay" @click.stop>
+    <div v-if="running && isMediaType" class="run-overlay">
       <div class="run-ring">
         <svg viewBox="0 0 44 44" aria-hidden="true">
           <circle class="run-track" cx="22" cy="22" r="18" />
@@ -590,6 +593,60 @@ watch(
 )
 
 const imageVisible = computed(() => mediaInViewport.value)
+
+/* ---------- 视频封面：进入视口后截一次首帧，之后不再挂 <video> ---------- */
+const posterUrl = ref('')
+let posterTried = false
+let posterQueued = false
+
+function capturePoster(url: string) {
+  const video = document.createElement('video')
+  video.muted = true
+  video.playsInline = true
+  video.preload = 'metadata'
+  video.crossOrigin = 'anonymous'
+  const cleanup = () => {
+    video.removeAttribute('src')
+    video.load()
+  }
+  video.onloadeddata = () => {
+    // 0.1s 处比第 0 帧更稳，避免开头黑场
+    video.currentTime = 0.1
+  }
+  video.onseeked = () => {
+    try {
+      const canvas = document.createElement('canvas')
+      canvas.width = video.videoWidth
+      canvas.height = video.videoHeight
+      canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height)
+      posterUrl.value = canvas.toDataURL('image/jpeg', 0.72)
+    } catch {
+      // 跨域视频会污染 canvas，拿不到就继续用图标占位
+    } finally {
+      cleanup()
+    }
+  }
+  video.onerror = cleanup
+  video.src = url
+}
+
+watch(
+  [() => props.data.url, () => props.data.type, () => mediaInViewport.value],
+  ([url, type, visible]) => {
+    if (type !== 'VIDEO' || !url || posterTried || posterQueued || !visible) {
+      return
+    }
+    posterQueued = true
+    // 错开一点，避免刚进视口时几十个节点同时解码
+    window.setTimeout(() => {
+      posterTried = true
+      if (props.data.url && props.data.type === 'VIDEO') {
+        capturePoster(String(props.data.url))
+      }
+    }, 260)
+  },
+  { immediate: true }
+)
 /**
  * 节点里显示的图片不是原图，而是降采样后的预览图（见 mediaThumb.ts）。
  *
@@ -1299,6 +1356,13 @@ watch(toolsEl, (el) => {
   opacity: 0.8;
 }
 
+.media-video-poster .video-poster {
+  width: 100%;
+  height: 100%;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
 .media-video-poster span {
   font-size: 11px;
   letter-spacing: 0.02em;
@@ -1416,6 +1480,7 @@ watch(toolsEl, (el) => {
   position: absolute;
   inset: 0;
   z-index: 6;
+  pointer-events: none;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1476,6 +1541,7 @@ watch(toolsEl, (el) => {
 .run-actions {
   display: flex;
   gap: 6px;
+  pointer-events: auto;
 }
 
 .run-cancel {
