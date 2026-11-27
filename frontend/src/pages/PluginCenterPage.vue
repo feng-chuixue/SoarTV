@@ -3,7 +3,7 @@
     <header class="page-head">
       <div>
         <h1>插件</h1>
-        <p class="muted">插件分类 · 管理随应用发布的接口格式、你安装的接口插件，以及它们的启用状态。</p>
+        <p class="muted">一个渠道就是一个插件：在这里管理渠道的启用状态、连接测试与模型；内置接口格式只在「接口协议」里备查。</p>
       </div>
       <div class="head-actions">
         <button class="btn-ghost" @click="protocolOpen = true">
@@ -46,7 +46,48 @@
       </div>
     </div>
 
-    <div v-loading="loading" class="groups">
+    <div v-if="tab === 'channels'" v-loading="channelsLoading" class="groups">
+      <section class="group">
+        <header class="group-head">
+          <div>
+            <h2>渠道插件 <span class="count">{{ channels.length }}</span></h2>
+            <p class="muted">每个渠道就是一个插件：启用状态、连接测试、模型都在这里管；点「管理」进入渠道配置。</p>
+          </div>
+        </header>
+        <div v-if="channels.length" class="grid">
+          <article v-for="ch in channels" :key="ch.id" class="plugin-card surface">
+            <h3 class="card-title" :title="ch.baseUrl">{{ ch.name }}</h3>
+            <div class="channel-tags">
+              <span class="badge origin">{{ protocolLabel(ch.protocol) }}</span>
+              <span v-if="ch.isDefault" class="badge">默认</span>
+              <span class="badge">{{ ch.models.length }} 个模型</span>
+            </div>
+            <p class="desc">{{ ch.baseUrl }}</p>
+            <p v-if="channelTest[ch.id]" class="channel-test" :class="{ ok: channelTest[ch.id].ok }">
+              {{ channelTest[ch.id].text }}
+            </p>
+            <div class="card-foot">
+              <span class="foot-state">{{ ch.enabled ? '已启用' : '已停用' }}</span>
+              <el-switch
+                :model-value="ch.enabled"
+                size="small"
+                @change="(val: any) => toggleChannel(ch, Boolean(val))"
+              />
+              <div class="card-actions">
+                <button class="btn-ghost sm" @click="manageChannel">管理</button>
+                <button class="btn-ghost sm" :disabled="channelTesting === ch.id" @click="testChannelItem(ch)">
+                  {{ channelTesting === ch.id ? '测试中…' : '测试' }}
+                </button>
+                <button class="btn-ghost sm danger" @click="removeChannelItem(ch)">删除</button>
+              </div>
+            </div>
+          </article>
+        </div>
+        <p v-else class="group-empty muted">还没有渠道。去「设置 · 模型渠道」连接一个服务商，它会以插件的形式出现在这里。</p>
+      </section>
+    </div>
+
+    <div v-else v-loading="loading" class="groups">
       <section v-for="group in grouped" :key="group.key" class="group">
         <header class="group-head">
           <div>
@@ -300,6 +341,9 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Connection, Delete, Plus, Refresh, Search, Setting, UploadFilled } from '@element-plus/icons-vue'
+import { useRouter } from 'vue-router'
+import { modelApi } from '@/api'
+import type { ChannelView } from '@/api/types'
 import { pluginApi } from '@/api'
 import { apiErrorMessage } from '@/api/http'
 import type {
@@ -311,16 +355,101 @@ import type {
   PluginView
 } from '@/api/types'
 
-type GroupKey = 'all' | 'builtin' | 'interface' | 'app'
+type GroupKey = 'channels' | 'all' | 'builtin' | 'interface' | 'app'
 
 const loading = ref(true)
+const router = useRouter()
 const plugins = ref<PluginView[]>([])
+const channels = ref<ChannelView[]>([])
+const channelsLoading = ref(false)
+const channelTesting = ref<number | null>(null)
+const channelTest = ref<Record<number, { ok: boolean; text: string }>>({})
+
+const PROTOCOLS: Record<string, string> = {
+  OPENAI: 'OpenAI 兼容',
+  ANTHROPIC: 'Anthropic',
+  GEMINI: 'Gemini',
+  VOLC: '火山方舟',
+  KLING: '可灵',
+  CUSTOM: '自定义网关'
+}
+
+function protocolLabel(protocol: string) {
+  return PROTOCOLS[String(protocol || '').toUpperCase()] ?? protocol
+}
+
+async function loadChannels() {
+  channelsLoading.value = true
+  try {
+    channels.value = await modelApi.channels()
+  } catch (e) {
+    ElMessage.error(err(e))
+  } finally {
+    channelsLoading.value = false
+  }
+}
+
+async function toggleChannel(channel: ChannelView, enabled: boolean) {
+  try {
+    await modelApi.updateChannel(channel.id, {
+      name: channel.name,
+      protocol: channel.protocol,
+      baseUrl: channel.baseUrl,
+      enabled
+    })
+    channel.enabled = enabled
+    ElMessage.success(`${channel.name}${enabled ? '已启用' : '已停用'}`)
+  } catch (e) {
+    ElMessage.error(err(e))
+  }
+}
+
+async function testChannelItem(channel: ChannelView) {
+  channelTesting.value = channel.id
+  try {
+    const result = await modelApi.testChannel(channel.id)
+    channelTest.value = {
+      ...channelTest.value,
+      [channel.id]: {
+        ok: Boolean(result.reachable),
+        text: `${result.reachable ? '连接正常' : '连接失败'} · HTTP ${result.statusCode} · ${result.latencyMs}ms · ${result.modelCount} 个模型`
+      }
+    }
+  } catch (e) {
+    channelTest.value = { ...channelTest.value, [channel.id]: { ok: false, text: err(e) } }
+  } finally {
+    channelTesting.value = null
+  }
+}
+
+async function removeChannelItem(channel: ChannelView) {
+  try {
+    await ElMessageBox.confirm(
+      `删除渠道「${channel.name}」后，使用它的模型节点会报「渠道不存在」。`,
+      '删除渠道？',
+      { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning' }
+    )
+  } catch {
+    return
+  }
+  try {
+    await modelApi.removeChannel(channel.id)
+    channels.value = channels.value.filter((item) => item.id !== channel.id)
+    ElMessage.success('渠道已删除')
+  } catch (e) {
+    ElMessage.error(err(e))
+  }
+}
+
+function manageChannel() {
+  router.push('/settings?tab=channels')
+}
 const protocols = ref<PluginProtocolView[]>([])
 const presets = ref<PluginPresetView[]>([])
 const query = ref('')
 const statusFilter = ref('all')
 const originFilter = ref('all')
-const tab = ref<GroupKey>('all')
+const tab = ref<GroupKey>('channels')
 
 const originOptions = [
   { value: 'official', label: '官方' },
@@ -351,9 +480,17 @@ const groupMeta = [
   }
 ]
 
+const channelTab = computed(() => ({
+  key: 'channels' as const,
+  label: '渠道',
+  count: channels.value.length
+}))
+
 const groupTabs = computed(() => [
-  { key: 'all' as GroupKey, label: '全部', count: plugins.value.length },
-  ...groupMeta.map((g) => ({
+  channelTab.value,
+  // 内置接口不再作为列表展示（用户要的是「一个渠道一个插件」），
+  // 需要查看协议明细走右上角「接口格式目录」
+  ...groupMeta.filter((g) => g.key !== 'builtin').map((g) => ({
     key: g.key,
     label: g.label,
     count: plugins.value.filter((p) => p.group === g.key).length
@@ -413,7 +550,10 @@ async function reload() {
     loading.value = false
   }
 }
-onMounted(reload)
+onMounted(() => {
+  void loadChannels()
+  void reload()
+})
 
 function clearFilters() {
   query.value = ''
@@ -734,6 +874,22 @@ async function copyPreset(preset: PluginPresetView) {
   color: var(--muted);
   white-space: nowrap;
 }
+.channel-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.channel-test {
+  margin: 0;
+  font-size: 11px;
+  color: var(--danger);
+}
+
+.channel-test.ok {
+  color: var(--ok);
+}
+
 .plugin-card > .badge.origin {
   align-self: flex-start;
   white-space: nowrap;
