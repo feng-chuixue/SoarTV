@@ -25,10 +25,19 @@ import java.util.UUID;
 @Service
 public class FileStorageService {
 
+    /**
+     * 允许上传的 MIME。音频一定要带上各系统/浏览器的“别名”：
+     * macOS 与 Chrome 给 .wav 的是 audio/x-wav，Safari 常见 audio/wave，
+     * m4a 常见 audio/x-m4a，漏一个用户就会看到「不支持的文件类型」。
+     */
     private static final Set<String> ALLOWED = Set.of(
-            "image/png", "image/jpeg", "image/webp", "image/gif",
-            "video/mp4", "video/webm", "video/quicktime",
-            "audio/mpeg", "audio/wav", "audio/mp4", "audio/aac");
+            "image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif",
+            "video/mp4", "video/webm", "video/quicktime", "video/x-m4v",
+            "audio/mpeg", "audio/mp3", "audio/mpeg3", "audio/x-mp3",
+            "audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave", "audio/x-pn-wav",
+            "audio/mp4", "audio/x-m4a", "audio/m4a", "audio/aac", "audio/x-aac",
+            "audio/ogg", "audio/opus", "audio/webm", "audio/flac", "audio/x-flac",
+            "audio/aiff", "audio/x-aiff");
 
     private final StorageLocation location;
     private final long maxBytes;
@@ -68,9 +77,10 @@ public class FileStorageService {
         if (file.getSize() > maxBytes) {
             throw new BizException(ErrorCode.PAYLOAD_TOO_LARGE, "文件超过上限 " + (maxBytes / 1024 / 1024) + " MB");
         }
-        String mime = file.getContentType() == null ? "" : file.getContentType().toLowerCase(Locale.ROOT);
+        String mime = normalizeMime(file.getContentType(), file.getOriginalFilename());
         if (!ALLOWED.contains(mime)) {
-            throw BizException.badRequest("不支持的文件类型: " + mime);
+            String raw = file.getContentType() == null ? "未知" : file.getContentType();
+            throw BizException.badRequest("不支持的文件类型: " + raw);
         }
         String ext = extensionOf(file.getOriginalFilename(), mime);
         String relative = relativePath(ext);
@@ -162,24 +172,74 @@ public class FileStorageService {
                 UUID.randomUUID().toString().replace("-", ""), ext);
     }
 
+    /**
+     * 统一上传 MIME。
+     *
+     * <p>优先认白名单里的原始值（去掉 `; charset=` 之类的参数）；认不出再按扩展名兜底——
+     * 浏览器给 .wav 的可能是 audio/x-wav / audio/wave，也可能直接给
+     * application/octet-stream，只按 Content-Type 判断就会误拒。
+     */
+    private String normalizeMime(String rawMime, String filename) {
+        String mime = rawMime == null ? "" : rawMime.toLowerCase(Locale.ROOT).trim();
+        int semicolon = mime.indexOf(';');
+        if (semicolon > 0) {
+            mime = mime.substring(0, semicolon).trim();
+        }
+        if (ALLOWED.contains(mime)) {
+            return mime;
+        }
+        return switch (extensionName(filename)) {
+            case "png" -> "image/png";
+            case "jpg", "jpeg" -> "image/jpeg";
+            case "webp" -> "image/webp";
+            case "gif" -> "image/gif";
+            case "mp4" -> "video/mp4";
+            case "webm" -> "video/webm";
+            case "mov" -> "video/quicktime";
+            case "mp3" -> "audio/mpeg";
+            case "wav" -> "audio/wav";
+            case "m4a" -> "audio/mp4";
+            case "aac" -> "audio/aac";
+            case "ogg", "opus" -> "audio/ogg";
+            case "flac" -> "audio/flac";
+            case "aiff", "aif" -> "audio/aiff";
+            default -> "";
+        };
+    }
+
+    /** 从文件名取扩展名（小写、只留字母数字），取不到返回空串。 */
+    private String extensionName(String filename) {
+        if (filename == null) {
+            return "";
+        }
+        int dot = filename.lastIndexOf('.');
+        if (dot < 0 || dot >= filename.length() - 1) {
+            return "";
+        }
+        String ext = filename.substring(dot + 1).toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+        return ext.length() <= 6 ? ext : "";
+    }
+
     private String extensionOf(String filename, String mime) {
-        if (filename != null) {
-            int dot = filename.lastIndexOf('.');
-            if (dot > -1 && dot < filename.length() - 1) {
-                String ext = filename.substring(dot + 1).toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
-                if (!ext.isEmpty() && ext.length() <= 6) {
-                    return ext;
-                }
-            }
+        String named = extensionName(filename);
+        if (!named.isEmpty()) {
+            return named;
         }
         return switch (mime) {
             case "image/png" -> "png";
-            case "image/jpeg" -> "jpg";
+            case "image/jpeg", "image/jpg" -> "jpg";
             case "image/webp" -> "webp";
+            case "image/gif" -> "gif";
             case "video/mp4" -> "mp4";
             case "video/webm" -> "webm";
-            case "audio/mpeg" -> "mp3";
-            case "audio/wav" -> "wav";
+            case "video/quicktime" -> "mov";
+            case "audio/mpeg", "audio/mp3", "audio/mpeg3", "audio/x-mp3" -> "mp3";
+            case "audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave", "audio/x-pn-wav" -> "wav";
+            case "audio/mp4", "audio/x-m4a", "audio/m4a" -> "m4a";
+            case "audio/aac", "audio/x-aac" -> "aac";
+            case "audio/ogg", "audio/opus" -> "ogg";
+            case "audio/flac", "audio/x-flac" -> "flac";
+            case "audio/aiff", "audio/x-aiff" -> "aiff";
             default -> "bin";
         };
     }

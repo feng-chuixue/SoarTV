@@ -41,6 +41,8 @@ import type {
   SkillDetail,
   SkillView,
   SessionView,
+  StorageCleanupApply,
+  StorageCleanupPreview,
   StorageDirChange,
   UserView
 } from './types'
@@ -243,6 +245,16 @@ export const pluginApi = {
 
 export const diagnosticsApi = {
   get: () => unwrap<Diagnostics>(http.get('/diagnostics'))
+}
+
+export const storageApi = {
+  /** 扫描素材目录，找出没有任何地方引用的孤儿文件（含云端）。 */
+  cleanupPreview: () => unwrap<StorageCleanupPreview>(http.get('/storage/cleanup')),
+  /** 执行清理：本地孤儿进回收站，云端无引用对象直接删。 */
+  cleanupApply: (payload: { local: boolean; cloud: boolean; graceDays?: number }) =>
+    unwrap<StorageCleanupApply>(http.post('/storage/cleanup', payload)),
+  emptyTrash: () => unwrap<{ freedBytes: number }>(http.post('/storage/cleanup/trash')),
+  clearThumbs: () => unwrap<{ freedBytes: number }>(http.post('/storage/cleanup/thumbs'))
 }
 
 export const jobApi = {

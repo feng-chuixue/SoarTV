@@ -25,6 +25,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -307,6 +308,138 @@ public class CloudAssetPublisher {
             }
         } catch (Exception ignored) {
             // 非 JSON，返回截断原文
+        }
+        return body.length() > 200 ? body.substring(0, 200) : body;
+    }
+
+    // ---------------- 清理：列出与删除云端对象 ----------------
+
+    /** 云端对象：key + 体积（画布存储清理用）。 */
+    public record CloudObject(String key, long bytes) {
+    }
+
+    /** 云存储是否具备清理能力（启用 + 配置齐全，缺一项就没法签名调管理接口）。 */
+    public boolean canManage(Long userId) {
+        Config cfg = config(userId);
+        return cfg.enabled() && "qiniu".equals(cfg.provider())
+                && !cfg.bucket().isBlank() && !cfg.accessKey().isBlank()
+                && !cfg.secretKey().isBlank() && !cfg.publicBaseUrl().isBlank();
+    }
+
+    /** 公开访问域名（去掉末尾斜杠），云端 URL = domain + "/" + key。 */
+    public String publicDomain(Long userId) {
+        return config(userId).publicBaseUrl().replaceAll("/+$", "");
+    }
+
+    /** 配置里的路径前缀（只在这个前缀下删对象，避免误伤同桶其它应用的数据）。 */
+    public String prefix(Long userId) {
+        Config cfg = config(userId);
+        return cfg.prefix() == null ? "" : cfg.prefix().replaceAll("^/+|/+$", "");
+    }
+
+    /**
+     * 列出前缀下的云端对象。分页拉取，最多 max 个；配置不可用时返回空列表。
+     * 管理接口走七牛 Kodo 的 rsf.qiniuapi.com/list。
+     */
+    public List<CloudObject> listObjects(Long userId, int max) {
+        Config cfg = config(userId);
+        if (!canManage(userId)) {
+            return List.of();
+        }
+        List<CloudObject> out = new java.util.ArrayList<>();
+        String marker = "";
+        while (out.size() < max) {
+            String query = "bucket=" + urlEncode(cfg.bucket())
+                    + "&prefix=" + urlEncode(prefix(userId))
+                    + "&limit=1000"
+                    + (marker.isBlank() ? "" : "&marker=" + urlEncode(marker));
+            try {
+                HttpRequest request = HttpRequest.newBuilder(URI.create("https://rsf.qiniuapi.com/list?" + query))
+                        .timeout(Duration.ofSeconds(20))
+                        .header("Authorization", qboxToken(cfg, "/list", query, ""))
+                        .GET().build();
+                HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                JsonNode node = objectMapper.readTree(response.body());
+                if (node.has("error")) {
+                    log.warn("列出云端素材失败: {}", node.path("error").asText());
+                    break;
+                }
+                int before = out.size();
+                for (JsonNode item : node.path("items")) {
+                    out.add(new CloudObject(item.path("key").asText(), item.path("fsize").asLong()));
+                }
+                marker = node.path("marker").asText("");
+                if (marker.isBlank() || out.size() == before) {
+                    break;
+                }
+            } catch (Exception e) {
+                log.warn("列出云端素材失败: {}", e.getMessage());
+                break;
+            }
+        }
+        return out;
+    }
+
+    /** 批量删除云端对象，返回成功删除的条数；失败的只记日志，不抛异常。 */
+    public int deleteObjects(Long userId, List<String> keys) {
+        Config cfg = config(userId);
+        if (!canManage(userId) || keys == null || keys.isEmpty()) {
+            return 0;
+        }
+        int deleted = 0;
+        for (int from = 0; from < keys.size(); from += 100) {
+            List<String> batch = keys.subList(from, Math.min(keys.size(), from + 100));
+            StringBuilder body = new StringBuilder();
+            for (String key : batch) {
+                if (body.length() > 0) {
+                    body.append('&');
+                }
+                body.append("op=").append(java.net.URLEncoder.encode("/delete/" + encodedEntry(cfg.bucket(), key), StandardCharsets.UTF_8));
+            }
+            try {
+                HttpRequest request = HttpRequest.newBuilder(URI.create("https://rs.qiniuapi.com/batch"))
+                        .timeout(Duration.ofSeconds(30))
+                        .header("Authorization", qboxToken(cfg, "/batch", "", body.toString()))
+                        .header("Content-Type", "application/x-www-form-urlencoded")
+                        .POST(HttpRequest.BodyPublishers.ofString(body.toString(), StandardCharsets.UTF_8))
+                        .build();
+                HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                int code = response.statusCode();
+                if (code / 100 == 2) {
+                    deleted += batch.size();
+                } else {
+                    log.warn("删除云端素材失败 status={} body={}", code, abbreviate(response.body()));
+                }
+            } catch (Exception e) {
+                log.warn("删除云端素材失败: {}", e.getMessage());
+            }
+        }
+        return deleted;
+    }
+
+    /** 七牛管理凭证：QBox AK:urlsafe_b64(hmacsha1(SK, path?query\nbody))。 */
+    private String qboxToken(Config cfg, String path, String query, String body) {
+        String signing = path + (query == null || query.isEmpty() ? "" : "?" + query) + "\n" + (body == null ? "" : body);
+        try {
+            Mac mac = Mac.getInstance("HmacSHA1");
+            mac.init(new SecretKeySpec(cfg.secretKey().getBytes(StandardCharsets.UTF_8), "HmacSHA1"));
+            return "QBox " + cfg.accessKey() + ":" + urlsafeBase64(mac.doFinal(signing.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception e) {
+            throw new BizException(ErrorCode.INTERNAL_ERROR, "云存储签名失败: " + e.getMessage());
+        }
+    }
+
+    private String encodedEntry(String bucket, String key) {
+        return urlsafeBase64((bucket + ":" + key).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private String urlEncode(String value) {
+        return java.net.URLEncoder.encode(value, StandardCharsets.UTF_8);
+    }
+
+    private String abbreviate(String body) {
+        if (body == null) {
+            return "";
         }
         return body.length() > 200 ? body.substring(0, 200) : body;
     }

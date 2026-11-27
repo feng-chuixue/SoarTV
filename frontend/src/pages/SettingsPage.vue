@@ -141,6 +141,91 @@
           </div>
         </div>
 
+        <section class="surface store-clean">
+          <header class="store-head">
+            <div>
+              <h3>存储清理</h3>
+              <p class="hint sm">
+                删节点、删素材、删项目都只删数据库记录，文件会一直留在素材目录里。这里按「还被谁引用」扫出没人用的孤儿文件：先移进回收站，保留 7 天再彻底删除；云端（七牛）按同样的引用规则列出无引用对象，前缀之外的对象一概不碰。
+              </p>
+            </div>
+            <button class="btn-ghost sm" :disabled="cleanupLoading" @click="loadCleanup">
+              {{ cleanupLoading ? '扫描中…' : '重新扫描' }}
+            </button>
+          </header>
+
+          <div class="clean-cards">
+            <div class="diag-card surface">
+              <span class="diag-label">可回收（本地）</span>
+              <strong>{{ cleanup ? formatBytes(cleanup.eligibleBytes) : '—' }}</strong>
+              <small>
+                {{ cleanup?.eligibleFiles ?? 0 }} 个可立即回收 · 宽限 {{ cleanup?.graceDays ?? 7 }} 天内
+                {{ (cleanup?.orphanFiles ?? 0) - (cleanup?.eligibleFiles ?? 0) }} 个
+              </small>
+            </div>
+            <div class="diag-card surface">
+              <span class="diag-label">回收站</span>
+              <strong>{{ cleanup ? formatBytes(cleanup.trashBytes) : '—' }}</strong>
+              <small>{{ cleanup?.trashFiles ?? 0 }} 个文件 · 保留 7 天</small>
+            </div>
+            <div class="diag-card surface">
+              <span class="diag-label">缩略图缓存</span>
+              <strong>{{ cleanup ? formatBytes(cleanup.thumbBytes) : '—' }}</strong>
+              <small>{{ cleanup?.thumbFiles ?? 0 }} 个文件 · 可随时重建</small>
+            </div>
+            <div class="diag-card surface">
+              <span class="diag-label">云端无引用</span>
+              <strong>{{ cleanup?.cloudReady ? `${cleanup?.cloudOrphans.length ?? 0} 个` : '—' }}</strong>
+              <small>{{ cleanup?.cloudNote || '云存储未启用' }}</small>
+            </div>
+          </div>
+
+          <div v-if="cleanup && cleanup.orphans.length" class="clean-list">
+            <div v-for="item in cleanup.orphans.slice(0, 10)" :key="item.relative" class="clean-row">
+              <span class="clean-path">{{ item.relative }}</span>
+              <span class="clean-size">{{ formatBytes(item.bytes) }}</span>
+              <span class="clean-time">
+                {{ item.modified.replace('T', ' ') }}<em v-if="!item.eligible"> · 宽限期内</em>
+              </span>
+            </div>
+            <p v-if="cleanup.orphanFiles > 10" class="hint sm">
+              只列出前 10 个，共 {{ cleanup.orphanFiles }} 个（{{ formatBytes(cleanup.orphanBytes) }}）。
+            </p>
+          </div>
+          <p v-else-if="cleanup" class="hint sm clean-empty">没有发现无引用文件，素材目录是干净的。</p>
+
+          <footer class="store-foot">
+            <span class="hint sm">
+              本地清理不可撤销前先进回收站；云端删除直接生效。宽限期内的新文件不会被动。
+            </span>
+            <button class="btn-ghost" :disabled="cleanupRunning || !cleanup?.eligibleFiles" @click="runCleanup(false)">
+              清理本地孤儿
+            </button>
+            <button
+              v-if="cleanup && cleanup.orphanFiles > cleanup.eligibleFiles"
+              class="btn-ghost"
+              :disabled="cleanupRunning"
+              title="宽限期内的文件也一起移进回收站（仍可恢复）"
+              @click="runCleanup(false, true)"
+            >
+              立即清理（含宽限期内 {{ cleanup.orphanFiles - cleanup.eligibleFiles }} 个）
+            </button>
+            <button
+              class="btn-ghost"
+              :disabled="cleanupRunning || !cleanup?.cloudReady || !cleanup?.cloudOrphans.length"
+              @click="runCleanup(true)"
+            >
+              同时清理云端
+            </button>
+            <button class="btn-ghost" :disabled="cleanupRunning || !cleanup?.trashFiles" @click="emptyTrash">
+              清空回收站
+            </button>
+            <button class="btn-ghost" :disabled="cleanupRunning || !cleanup?.thumbFiles" @click="clearThumbs">
+              清空缩略图
+            </button>
+          </footer>
+        </section>
+
         <section class="surface store-form">
           <header class="store-head">
             <div>
@@ -302,7 +387,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { desktopApi, diagnosticsApi, modelApi, settingApi } from '@/api'
+import { desktopApi, diagnosticsApi, modelApi, settingApi, storageApi } from '@/api'
 import { apiErrorMessage } from '@/api/http'
 import ModelsPage from '@/pages/ModelsPage.vue'
 import DesktopSharePanel from '@/components/settings/DesktopSharePanel.vue'
@@ -311,7 +396,7 @@ import {
   DEFAULT_COMMON_PROMPTS,
   type CommonPromptMap
 } from '@/components/canvas/commonPrompts'
-import type { ChannelView, Diagnostics, ModelView } from '@/api/types'
+import type { ChannelView, Diagnostics, ModelView, StorageCleanupPreview } from '@/api/types'
 
 const route = useRoute()
 const TAB_KEYS = ['channels', 'defaults', 'reference', 'storage', 'share', 'diagnostics'] as const
@@ -343,6 +428,10 @@ const commonCapability = ref<string>('IMAGE')
 const savingCommon = ref(false)
 
 const diagnostics = ref<Diagnostics | null>(null)
+/** 存储清理：孤儿文件预览与执行状态。 */
+const cleanup = ref<StorageCleanupPreview | null>(null)
+const cleanupLoading = ref(false)
+const cleanupRunning = ref(false)
 const storageDirDraft = ref('')
 const savingStorageDir = ref(false)
 const probes = reactive<Record<number, { ok: boolean; text: string }>>({})
@@ -459,6 +548,7 @@ function applyCloudProvider() {
 onMounted(async () => {
   void detectDesktop()
   await Promise.all([loadChannels(), loadDefaults(), loadTransport(), loadStorage(), loadCommonPrompts()])
+  void loadCleanup()
   await loadDiagnostics()
 })
 
@@ -627,6 +717,97 @@ async function saveCommonPrompts() {
     ElMessage.error(apiErrorMessage(e))
   } finally {
     savingCommon.value = false
+  }
+}
+
+async function loadCleanup() {
+  cleanupLoading.value = true
+  try {
+    cleanup.value = await storageApi.cleanupPreview()
+  } catch (e) {
+    // 非管理员会 403：这里不打扰，面板显示「—」即可
+    cleanup.value = null
+  } finally {
+    cleanupLoading.value = false
+  }
+}
+
+/** 清理孤儿文件；带 cloud=true 时连云端无引用对象一起删。 */
+async function runCleanup(withCloud: boolean, ignoreGrace = false) {
+  const preview = cleanup.value
+  if (!preview) {
+    return
+  }
+  const grace = ignoreGrace ? 0 : preview.graceDays
+  const count = ignoreGrace ? preview.orphanFiles : preview.eligibleFiles
+  const bytes = ignoreGrace ? preview.orphanBytes : preview.eligibleBytes
+  const inGrace = preview.orphanFiles - preview.eligibleFiles
+  const localText = count
+    ? `本地 ${count} 个文件（${formatBytes(bytes)}）会移进回收站${ignoreGrace && inGrace > 0 ? `，其中 ${inGrace} 个还在宽限期内` : ''}`
+    : '本地没有可以立即回收的文件'
+  const cloudText = withCloud && preview.cloudOrphans.length
+    ? `；云端 ${preview.cloudOrphans.length} 个对象会被直接删除`
+    : ''
+  const graceText = ignoreGrace
+    ? `。回收站保留 7 天，期间还能恢复`
+    : `。宽限期 ${preview.graceDays} 天内的文件不会被动`
+  try {
+    await ElMessageBox.confirm(
+      `${localText}${cloudText}${graceText}。`,
+      ignoreGrace ? '立即清理（忽略宽限期）' : '确认清理存储',
+      { type: 'warning', confirmButtonText: '开始清理', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  cleanupRunning.value = true
+  try {
+    const result = await storageApi.cleanupApply({ local: true, cloud: withCloud, graceDays: grace })
+    const parts = [`本地回收 ${result.localMoved} 个（${formatBytes(result.localBytes)}）`]
+    if (withCloud) {
+      parts.push(`云端删除 ${result.cloudDeleted} 个`)
+    }
+    ElMessage.success(parts.join('，'))
+    await Promise.all([loadCleanup(), loadDiagnostics()])
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  } finally {
+    cleanupRunning.value = false
+  }
+}
+
+async function emptyTrash() {
+  try {
+    await ElMessageBox.confirm('回收站里的文件会被彻底删除，无法恢复。', '清空回收站', {
+      type: 'warning',
+      confirmButtonText: '彻底删除',
+      cancelButtonText: '取消'
+    })
+  } catch {
+    return
+  }
+  cleanupRunning.value = true
+  try {
+    const result = await storageApi.emptyTrash()
+    ElMessage.success(`已释放 ${formatBytes(result.freedBytes)}`)
+    await Promise.all([loadCleanup(), loadDiagnostics()])
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  } finally {
+    cleanupRunning.value = false
+  }
+}
+
+async function clearThumbs() {
+  cleanupRunning.value = true
+  try {
+    const result = await storageApi.clearThumbs()
+    ElMessage.success(`已清空缩略图缓存，释放 ${formatBytes(result.freedBytes)}；下次打开画布会自动重建`)
+    await Promise.all([loadCleanup(), loadDiagnostics()])
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  } finally {
+    cleanupRunning.value = false
   }
 }
 
@@ -1045,6 +1226,53 @@ function formatBytes(bytes: number) {
 .store-note code {
   color: var(--text);
   font-size: 10.5px;
+}
+
+.store-clean {
+  margin-top: 12px;
+}
+
+.clean-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.clean-list {
+  max-height: 220px;
+  overflow: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2, rgba(255, 255, 255, 0.03));
+}
+
+.clean-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 10px;
+  align-items: center;
+  padding: 3px 0;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.clean-path {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono, monospace);
+}
+
+.clean-size,
+.clean-time {
+  white-space: nowrap;
+  color: var(--text-faint, var(--muted));
+}
+
+.clean-empty {
+  margin: 0 0 4px;
 }
 
 .store-foot {

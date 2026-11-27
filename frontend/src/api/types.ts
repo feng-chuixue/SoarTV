@@ -509,3 +509,43 @@ export interface CloudBoundCanvas {
   bridging: boolean
   bridgeError: string
 }
+
+/** 存储清理：孤儿文件（无任何引用）预览与执行结果。 */
+export interface StorageCleanupOrphan {
+  relative: string
+  url: string
+  bytes: number
+  modified: string
+  /** 是否已过宽限期（false 表示刚删不久，这次不会被回收） */
+  eligible: boolean
+}
+
+export interface StorageCleanupCloudOrphan {
+  key: string
+  bytes: number
+}
+
+export interface StorageCleanupPreview {
+  totalFiles: number
+  totalBytes: number
+  orphanFiles: number
+  orphanBytes: number
+  eligibleFiles: number
+  eligibleBytes: number
+  trashFiles: number
+  trashBytes: number
+  thumbFiles: number
+  thumbBytes: number
+  graceDays: number
+  cloudReady: boolean
+  cloudNote: string
+  orphans: StorageCleanupOrphan[]
+  cloudOrphans: StorageCleanupCloudOrphan[]
+}
+
+export interface StorageCleanupApply {
+  localMoved: number
+  localBytes: number
+  cloudDeleted: number
+  cloudSkipped: number
+}
