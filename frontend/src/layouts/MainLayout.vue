@@ -179,11 +179,24 @@ async function applyUpdate() {
     if (r.applied) {
       updateDot.value = false
       ElMessage.success(`已更新到 ${r.version}，正在刷新…`)
-      // 新前端产物已由后端热切换生效。带时间戳强制绕过 webview 缓存，
-      // 避免复用旧 index.html 引用已被清理的旧 hash 资源导致白屏。
-      setTimeout(() => {
-        window.location.replace(`${window.location.pathname}?_v=${Date.now()}${window.location.hash}`)
-      }, 800)
+      // 等后端真的把生效目录切到新版本，再强制刷新：只等固定时间的话，
+      // webview 可能还在拿旧 index.html，用户就看到「更新了但没变化，重启才对」。
+      for (let i = 0; i < 20; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 250))
+        try {
+          const current = await desktopApi.updateCurrent()
+          if (current.version === r.version) {
+            break
+          }
+        } catch {
+          // 切换过程中偶发失败，继续等
+        }
+      }
+      const url = new URL(window.location.href)
+      url.searchParams.set('_v', String(Date.now()))
+      window.location.replace(url.toString())
+      // webview 偶尔吞掉 replace：2 秒后兜底再刷一次
+      window.setTimeout(() => window.location.reload(), 2000)
     } else {
       updateState.value = 'ready'
       ElMessage.warning('更新未生效，请重试')
