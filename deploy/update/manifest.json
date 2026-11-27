@@ -1,5 +1,5 @@
 {
-  "version": "1.2.3",
-  "notes": "画布缩放更流畅；图片缩小后正常显示；视频改为悬停播放",
+  "version": "1.2.4",
+  "notes": "提示词放大编辑改为独立弹窗，支持图片/视频/音频/文本所有节点",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
