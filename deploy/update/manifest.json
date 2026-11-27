@@ -1,5 +1,5 @@
 {
-  "version": "1.2.11",
-  "notes": "预览不留白、关闭按钮可见、节点不再显示提示词原文",
+  "version": "1.2.12",
+  "notes": "移除参考同时断开画布连线",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
