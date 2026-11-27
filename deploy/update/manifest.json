@@ -1,5 +1,5 @@
 {
-  "version": "1.2.10",
-  "notes": "Agent 无工具调用时不再谎称已修改",
+  "version": "1.2.11",
+  "notes": "预览不留白、关闭按钮可见、节点不再显示提示词原文",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
