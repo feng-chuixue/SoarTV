@@ -378,6 +378,7 @@ import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } fr
 import {
   Aim,
   ArrowDown,
+  ArrowRight,
   Check,
   Close,
   Collection,
@@ -1203,36 +1204,6 @@ const qualityOptions = computed<SelectOption[]>(() => {
   }
 })
 
-/** 时长滑块：官方给了档位就吸附到最近的合法值，否则 1~15s 任选。 */
-const durationNumber = computed(() => {
-  const value = Number(props.data.duration)
-  const range = durationRange.value
-  // 旧数据可能是 30，但当前模型只到 15：显示时夹到模型允许的区间
-  if (!Number.isFinite(value) || value <= 0) {
-    return range.min
-  }
-  return Math.min(range.max, Math.max(range.min, value))
-})
-
-const durationRange = computed(() => {
-  const values = durationOptions.value
-    .map((item) => Number(item.value))
-    .filter((value) => Number.isFinite(value) && value > 0)
-  if (values.length) {
-    return { min: Math.min(...values), max: Math.max(...values) }
-  }
-  return { min: 1, max: 15 }
-})
-
-// 模型档位加载完（或旧数据超范围）后把节点上的时长收敛回合法值
-watch(durationNumber, (value) => {
-  const raw = Number(props.data.duration)
-  if (Number.isFinite(raw) && Math.abs(raw - value) > 0.001) {
-    props.data.duration = String(value)
-    actions.commit()
-  }
-})
-
 function setDurationNumber(event: Event) {
   const raw = Number((event.target as HTMLInputElement).value)
   if (!Number.isFinite(raw)) {
@@ -1312,7 +1283,37 @@ const durationOptions = computed<SelectOption[]>(() => {
   if (provider.length) {
     return provider.map((item) => ({ value: item.value, label: `${item.value}s` }))
   }
-  return ['4', '5', '8', '10', '30'].map((v) => ({ value: v, label: `${v}s` }))
+  return Array.from({ length: 12 }, (_, index) => String(4 + index)).map((v) => ({ value: v, label: `${v}s` }))
+})
+
+/** 时长滑块：官方给了档位就吸附到最近的合法值，否则 1~15s 任选。 */
+const durationNumber = computed(() => {
+  const value = Number(props.data.duration)
+  const range = durationRange.value
+  // 旧数据可能是 30，但当前模型只到 15：显示时夹到模型允许的区间
+  if (!Number.isFinite(value) || value <= 0) {
+    return range.min
+  }
+  return Math.min(range.max, Math.max(range.min, value))
+})
+
+const durationRange = computed(() => {
+  const values = durationOptions.value
+    .map((item) => Number(item.value))
+    .filter((value) => Number.isFinite(value) && value > 0)
+  if (values.length) {
+    return { min: Math.min(...values), max: Math.max(...values) }
+  }
+  return { min: 1, max: 15 }
+})
+
+// 模型档位加载完（或旧数据超范围）后把节点上的时长收敛回合法值
+watch(durationNumber, (value) => {
+  const raw = Number(props.data.duration)
+  if (Number.isFinite(raw) && Math.abs(raw - value) > 0.001) {
+    props.data.duration = String(value)
+    actions.commit()
+  }
 })
 
 const countUnit = computed(() =>
