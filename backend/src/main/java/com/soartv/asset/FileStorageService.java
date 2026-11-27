@@ -3,6 +3,7 @@ package com.soartv.asset;
 import com.soartv.common.BizException;
 import com.soartv.common.ErrorCode;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -31,13 +32,28 @@ public class FileStorageService {
 
     private final StorageLocation location;
     private final long maxBytes;
+    /** 图片落盘后广播，让缩略图在后台预热；字段注入避免与 ThumbnailService 形成构造环。 */
+    private final ApplicationEventPublisher events;
     private final HttpClient httpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10)).followRedirects(HttpClient.Redirect.NORMAL).build();
 
     public FileStorageService(StorageLocation location,
-                              @Value("${app.storage.max-bytes:209715200}") long maxBytes) {
+                              @Value("${app.storage.max-bytes:209715200}") long maxBytes,
+                              ApplicationEventPublisher events) {
         this.location = location;
         this.maxBytes = maxBytes;
+        this.events = events;
+    }
+
+    /**
+     * 图片写完后广播一次 {@link MediaStoredEvent}，让缩略图在后台线程生成。
+     * 事件是同步派发给监听器的，但监听器只做 submit，所以不会拖慢上传 / 生成响应。
+     */
+    private StoredFile announce(StoredFile stored) {
+        if (stored.mime() != null && stored.mime().toLowerCase(Locale.ROOT).startsWith("image/")) {
+            events.publishEvent(new MediaStoredEvent(stored.url(), stored.mime()));
+        }
+        return stored;
     }
 
     /** 始终返回当前生效目录；设置页切换后无需重启，上传与静态读取都走这里。 */
@@ -71,8 +87,8 @@ public class FileStorageService {
         } catch (IOException e) {
             throw new BizException(ErrorCode.INTERNAL_ERROR, "保存文件失败");
         }
-        return new StoredFile("/files/" + relative, target, file.getSize(), mime,
-                file.getOriginalFilename() == null ? "未命名" : file.getOriginalFilename());
+        return announce(new StoredFile("/files/" + relative, target, file.getSize(), mime,
+                file.getOriginalFilename() == null ? "未命名" : file.getOriginalFilename()));
     }
 
     /** 下载生成结果到本地，避免第三方临时链接过期。 */
@@ -110,7 +126,7 @@ public class FileStorageService {
                 Files.deleteIfExists(target);
                 throw new BizException(ErrorCode.PAYLOAD_TOO_LARGE, "生成结果超过存储上限");
             }
-            return new StoredFile("/files/" + relative, target, size, mime, fallbackName);
+            return announce(new StoredFile("/files/" + relative, target, size, mime, fallbackName));
         } catch (IOException | InterruptedException e) {
             if (e instanceof InterruptedException) {
                 Thread.currentThread().interrupt();
@@ -138,7 +154,7 @@ public class FileStorageService {
         } catch (IOException e) {
             throw new BizException(ErrorCode.INTERNAL_ERROR, "写入生成结果失败");
         }
-        return new StoredFile("/files/" + relative, target, data.length, mime, name);
+        return announce(new StoredFile("/files/" + relative, target, data.length, mime, name));
     }
 
     private String relativePath(String ext) {        LocalDate now = LocalDate.now();

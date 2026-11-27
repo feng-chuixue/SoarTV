@@ -2,6 +2,7 @@ package com.soartv.asset;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 
 import javax.imageio.IIOImage;
@@ -22,8 +23,11 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Iterator;
 import java.util.Locale;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 画布预览用的缩略图。
@@ -55,8 +59,42 @@ public class ThumbnailService {
     /** 同一个文件被多端同时请求时只生成一次。 */
     private final ConcurrentHashMap<String, Object> locks = new ConcurrentHashMap<>();
 
+    /**
+     * 预热队列：单线程慢慢跑，别和用户请求抢 4K 解码；队列满就丢，
+     * 宁可回到「第一次访问时懒生成」，也不要把上传高峰堆成内存队列。
+     */
+    private final ThreadPoolExecutor warmer = new ThreadPoolExecutor(
+            1, 1, 0L, TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(200),
+            runnable -> {
+                Thread thread = new Thread(runnable, "thumb-warmer");
+                thread.setDaemon(true);
+                return thread;
+            },
+            new ThreadPoolExecutor.DiscardPolicy());
+
     public ThumbnailService(FileStorageService storage) {
         this.storage = storage;
+    }
+
+    /**
+     * 图片一落盘（上传 / 生成结果下载 / 截帧写入）就在后台预热缩略图，
+     * 用户在画布上第一次看到它时已经是现成的小图，不用再等 4K 解码。
+     */
+    @EventListener
+    public void onMediaStored(MediaStoredEvent event) {
+        String url = event.url();
+        if (url == null || !url.startsWith("/files/")) {
+            return;
+        }
+        String relative = url.substring("/files/".length());
+        warmer.execute(() -> {
+            try {
+                thumbnail(relative, DEFAULT_WIDTH);
+            } catch (Exception e) {
+                log.debug("预热缩略图失败 {}: {}", relative, e.getMessage());
+            }
+        });
     }
 
     /** 缩略图结果：文件、Content-Type、是否就是原图。 */
