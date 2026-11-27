@@ -136,8 +136,9 @@
         <div v-else-if="data.url && !imageVisible" class="media-offscreen">
           <el-icon :size="30"><Picture /></el-icon>
         </div>
-        <div v-else-if="(data.prompt || '').trim()" class="media-ghost">
-          <span>{{ data.prompt }}</span>
+        <div v-else-if="(data.prompt || '').trim()" class="media-empty">
+          <el-icon :size="24"><Picture /></el-icon>
+          <p>待生成图片</p>
         </div>
         <div v-else class="media-try">
           <el-icon class="try-ph" :size="42"><Picture /></el-icon>
@@ -165,7 +166,7 @@
         <div v-else class="media-empty">
           <el-icon :size="24"><VideoCamera /></el-icon>
           <p>待生成视频</p>
-          <span>{{ promptShort || '填写提示词后生成' }}</span>
+          <span>填写提示词后生成</span>
         </div>
       </div>
 
@@ -178,7 +179,7 @@
         <div v-else-if="data.url && !videoVisible" class="media-offscreen">
           <el-icon :size="24"><VideoCamera /></el-icon>
         </div>
-        <p v-else class="audio-hint">{{ promptShort || '填写台词后生成配音' }}</p>
+        <p v-else class="audio-hint">填写台词后生成配音</p>
         <div v-if="running" class="audio-progress">
           <i :style="{ width: `${Math.max(data.progress || 8, 5)}%` }" />
         </div>

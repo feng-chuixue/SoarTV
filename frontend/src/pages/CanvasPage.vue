@@ -3563,7 +3563,7 @@ let previewDragOrigin = { x: 0, y: 0 }
 
 /** 以容器中心为基准做 translate(-50%,-50%) + 用户偏移 + 缩放。 */
 const previewImageStyle = computed(() => ({
-  transform: `translate(-50%, -50%) translate(${previewView.x.toFixed(1)}px, ${previewView.y.toFixed(1)}px) scale(${previewView.scale})`
+  transform: `translate(${previewView.x.toFixed(1)}px, ${previewView.y.toFixed(1)}px) scale(${previewView.scale})`
 }))
 
 function resetPreviewView() {
@@ -6312,6 +6312,12 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   border-radius: 14px;
 }
 
+/* 预览弹窗宽度跟着图片比例走，避免左右两条空白 */
+.node-preview-dialog {
+  width: fit-content !important;
+  max-width: 94vw;
+}
+
 .node-preview-dialog .el-dialog__body,
 .node-info-dialog .el-dialog__body {
   padding-top: 8px;
@@ -6456,10 +6462,10 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   height: 28px;
   align-items: center;
   justify-content: center;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
+  border: 1px solid var(--cv-node-border, rgba(255, 255, 255, 0.14));
+  border-radius: 7px;
+  background: rgba(127, 127, 127, 0.16);
+  color: var(--cv-text, #fff);
   cursor: pointer;
 }
 
@@ -6493,8 +6499,15 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
 /* 图片预览：容器定高，图片绝对居中，靠 transform 缩放与拖动 */
 .np-stage.zoomable {
   position: relative;
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
   height: 76vh;
+  align-items: center;
+  justify-content: center;
   overflow: hidden;
+  border-radius: 10px;
+  background: transparent;
   touch-action: none;
   cursor: zoom-in;
 }
@@ -6508,11 +6521,11 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
 }
 
 .np-stage.zoomable img {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  max-width: 100%;
-  max-height: 76vh;
+  display: block;
+  width: auto;
+  height: 100%;
+  max-width: 92vw;
+  object-fit: contain;
   transform-origin: center center;
   user-select: none;
   transition: transform 0.1s ease-out;
