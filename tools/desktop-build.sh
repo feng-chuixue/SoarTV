@@ -54,7 +54,8 @@ fi
 echo "==> 3/4 构建前端产物（同时复制一份给后端，供局域网里的浏览器访问）"
 (cd "$frontend" && npm run build)
 # 写入构建版本信息：热更新接口用它和远端 manifest 比较（见 UpdateService）
-tauri_version="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["version"])' "$tauri_dir/tauri.conf.json" 2>/dev/null || echo "1.0.0")"
+# 版本号取热更清单里的版本，保证安装包与当前热更是同一个版本号
+tauri_version="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("version") or "1.0.0")' "$root/deploy/update/manifest.json" 2>/dev/null || echo "1.0.0")"
 printf '{"version":"%s","builtAt":"%s"}\n' "$tauri_version" "$(date -u +%FT%TZ)" > "$frontend/dist/version.json"
 # 用 rsync 同步（带 --delete）：只清理 webui 里过期的旧产物，不会碰到别处
 mkdir -p "$tauri_dir/webui"
