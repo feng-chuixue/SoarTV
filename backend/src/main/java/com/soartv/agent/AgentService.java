@@ -30,7 +30,7 @@ public class AgentService {
 
     private static final Logger log = LoggerFactory.getLogger(AgentService.class);
 
-    private static final int MAX_ACTIONS = 8;
+    private static final int MAX_ACTIONS = 20;
     private static final int MAX_HISTORY = 12;
     private static final int MAX_FIELD = 4000;
 
@@ -56,7 +56,7 @@ public class AgentService {
             1. 只能通过工具操作画布。不要凭空编造节点 id，所有 id 必须来自快照。
             2. 节点默认 16:9：文本/音频/技能 336×189，图片 352×198，视频 384×216，生成配置 400×225，分镜脚本 720×405。需要自己摆位时，横向间距至少 80，纵向间距至少 60。
             3. 新增节点后要连到相关的上游/下游用 canvas_connect_nodes，一次调用只连一条线。
-            4. 一次最多 8 个动作；任务大就先做第一步，然后在回复里说明下一步，等用户确认。
+            4. 一次最多 20 个动作；用户要的就是做完，不要停在中间问「要不要继续」，也不要说「先做第一步、等你确认」。动作接近上限时把剩下的留在下一轮，但默认一次做完。
             5. 生成图片/视频/音频前，节点必须已经有 prompt；没有就先用 canvas_update_node 写上。
             6. 完成后用简体中文简短说明做了什么（不要复述工具参数），不要输出 JSON。
             """;

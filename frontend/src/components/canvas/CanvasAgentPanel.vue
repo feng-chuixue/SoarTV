@@ -293,10 +293,18 @@ function detailOf(act: AgentAction) {
   return actionDetail(act)
 }
 
-async function send(preset?: string) {
+/** 单轮动作上限（与后端 AgentService.MAX_ACTIONS 对齐）：打满说明还有剩余，自动续轮。 */
+const ACTIONS_PER_ROUND = 20
+const MAX_AUTO_ROUNDS = 4
+let autoRounds = 0
+
+async function send(preset?: string, silent = false) {
   const text = (preset ?? draft.value).trim()
   if (!text || busy.value) {
     return
+  }
+  if (!silent) {
+    autoRounds = 0
   }
   const history = turns.value
     .filter((turn) => turn.text)
@@ -304,7 +312,9 @@ async function send(preset?: string) {
     .map((turn) => ({ role: turn.role, content: turn.text }))
 
   draft.value = ''
-  turns.value.push({ id: `t${++seq}`, role: 'user', text })
+  if (!silent) {
+    turns.value.push({ id: `t${++seq}`, role: 'user', text })
+  }
   // 用 reactive 包一层：父组件执行完动作后还要回写结果，原始对象改了不会触发重渲染。
   const pending = reactive<AgentTurn>({ id: `t${++seq}`, role: 'assistant', text: '', status: 'loading' })
   turns.value.push(pending)
@@ -329,9 +339,21 @@ async function send(preset?: string) {
       emit('execute', pending.actions, (summary, ok) => {
         pending.status = ok ? 'done' : 'error'
         pending.result = summary
+        // 打满单轮上限 = 还有活没干完：自动接着做，不用用户再说「继续」
+        const count = pending.actions?.length ?? 0
+        const truncated = ok && count >= ACTIONS_PER_ROUND
+        if (truncated && autoRounds < MAX_AUTO_ROUNDS) {
+          autoRounds += 1
+          setTimeout(() => {
+            void send('继续刚才剩下的改动，不要重复已完成的部分', true)
+          }, 450)
+        } else {
+          autoRounds = 0
+        }
       })
     } else {
       pending.status = 'done'
+      autoRounds = 0
     }
   } catch (e) {
     if (token !== runToken) {
