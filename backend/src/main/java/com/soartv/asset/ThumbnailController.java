@@ -42,4 +42,24 @@ public class ThumbnailController {
                 .contentType(MediaType.parseMediaType(thumb.contentType()))
                 .body(new FileSystemResource(thumb.file()));
     }
+
+    /**
+     * 外链图片的缩略图：{@code GET /files/thumb-remote?url=https://…&w=512}。
+     *
+     * <p>画布里常见外链素材（别的平台生成的图），浏览器直连要下 4~5MB 原图、
+     * 还可能被防盗链挡成碎图。这里由后端代下并缓存小图，前端只取当前缩放对应的档位。
+     */
+    @GetMapping("/files/thumb-remote")
+    public ResponseEntity<Resource> remote(@RequestParam String url,
+                                           @RequestParam(name = "w", defaultValue = "512") int width) {
+        ThumbnailService.Thumb thumb = thumbnails.remote(url, width);
+        if (thumb == null) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.maxAge(Duration.ofDays(30)).cachePublic().immutable())
+                .contentType(MediaType.parseMediaType(thumb.contentType()))
+                .body(new FileSystemResource(thumb.file()));
+    }
+
 }

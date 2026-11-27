@@ -352,7 +352,7 @@ import {
   ZoomIn
 } from '@element-plus/icons-vue'
 import { specOf } from './nodeRegistry'
-import { previewUrl } from './mediaThumb'
+import { previewStepFor, previewUrl } from './mediaThumb'
 import { CANVAS_ACTIONS, stepVersion, VERSIONED_TYPES, type CanvasNodeData } from './actions'
 
 const props = defineProps<{
@@ -369,10 +369,14 @@ const props = defineProps<{
 const actions = inject(CANVAS_ACTIONS)!
 const hovered = ref(false)
 
-/** 双击图片只吞掉事件：不再触发下载，也不让 Vue Flow 顺势放大画布。 */
+/**
+ * 双击图片：进入产物预览（预览里还能滚轮继续放大）。
+ * 同时吞掉事件，不让 Vue Flow 顺势放大画布、也不触发下载。
+ */
 function swallowImageDblClick(event: MouseEvent) {
   event.stopPropagation()
   event.preventDefault()
+  actions.preview(props.id)
 }
 
 const type = computed(() => props.data.type)
@@ -467,28 +471,99 @@ const imageVisible = computed(() => mediaInViewport.value)
  * 全览时几十张 4K 纹理同时重采样，主线程闲着也掉帧。预览图长边 1024，
  * 最大 2.6× 缩放下仍不糊；下载 / 打开大图 / 导出继续用原图。
  */
-/** 缩略图 404（后端还是旧版本）时回退原图，保证不会出现空白卡片。 */
+/** 缩略图不可用（旧后端 / 外链下不下来）时回退原图，保证不会出现空白卡片。 */
 const thumbFailed = ref(false)
+/** 当前预览档位：随缩放停稳后的屏显宽度变化，全览时只取 128 档。
+ *  初值保守取 256（画布打开瞬间通常是很小的适配缩放），停稳后按实际宽度调整。 */
+const previewStep = ref(256)
+const imageSrc = ref('')
+let imageSeq = 0
+
+function nodeScreenWidth() {
+  return (Number(props.dimensions?.width) || 352) * zoomLevel.value
+}
+
+function syncPreviewStep() {
+  if (thumbFailed.value) {
+    return
+  }
+  const next = previewStepFor(nodeScreenWidth(), window.devicePixelRatio || 1)
+  if (next !== previewStep.value) {
+    previewStep.value = next
+    loadImage()
+  }
+}
+
+/** 预加载新档位，加载完再替换 src：切换过程中旧图留着，不会闪一下空白。 */
+function loadImage() {
+  const url = props.data.url
+  if (!url || props.data.type !== 'IMAGE') {
+    imageSeq++
+    imageSrc.value = ''
+    return
+  }
+  if (thumbFailed.value) {
+    imageSrc.value = String(url)
+    return
+  }
+  const src = previewUrl(String(url), previewStep.value)
+  if (src === imageSrc.value) {
+    return
+  }
+  const seq = ++imageSeq
+  const probe = new Image()
+  probe.decoding = 'async'
+  probe.onload = () => {
+    if (seq === imageSeq) {
+      imageSrc.value = src
+    }
+  }
+  probe.onerror = () => {
+    if (seq !== imageSeq) {
+      return
+    }
+    // 缩略图接口不可用：回退原图（外链就是直连原地址）
+    thumbFailed.value = true
+    imageSrc.value = String(url)
+  }
+  probe.src = src
+}
+
+/** <img> 自身报错（预览图也打不开）时回退原图，避免卡片一直空着。 */
+function onImageError() {
+  if (thumbFailed.value) {
+    return
+  }
+  thumbFailed.value = true
+  imageSrc.value = String(props.data.url || '')
+}
+
 watch(
-  () => props.data.url,
+  [() => props.data.url, () => props.data.type],
   () => {
     thumbFailed.value = false
+    imageSeq++
+    imageSrc.value = ''
+    loadImage()
+  },
+  { immediate: true }
+)
+
+// 缩放/平移停稳后再换档位：过程中沿用当前图，滚轮不会因为换图反复请求
+watch(
+  () => actions.viewportBusy.value,
+  (busy) => {
+    if (!busy) {
+      syncPreviewStep()
+    }
   }
 )
 
-const imageSrc = computed(() => {
-  const url = props.data.url
-  if (!url || props.data.type !== 'IMAGE') {
-    return ''
-  }
-  return thumbFailed.value ? String(url) : previewUrl(String(url))
-})
-
-function onImageError() {
-  if (!thumbFailed.value) {
-    thumbFailed.value = true
-  }
-}
+// 手动拉大节点后也该换成更清晰的档位
+watch(
+  () => props.dimensions?.width,
+  () => syncPreviewStep()
+)
 
 /**
  * 视频比图片重得多：每个 <video> 都有解码器和合成层，实测 150 个视频节点缩放时
@@ -1599,15 +1674,16 @@ watch(toolsEl, (el) => {
 }
 
 /* 端口中心必须正好落在节点边框上：Vue Flow 用它算连线端点，
-   偏出去 12px 就会在线和卡片之间留下一条肉眼可见的缝。 */
+   偏出去 12px 就会在线和卡片之间留下一条肉眼可见的缝。
+   末尾再乘 --cv-inv-zoom（1/画布缩放），端口在屏幕上始终是 24px，和 libTV 一致。 */
 :deep(.cv-port.left) {
   left: 0;
-  transform: translate(-50%, -50%);
+  transform: translate(-50%, -50%) scale(var(--cv-inv-zoom, 1));
 }
 
 :deep(.cv-port.right) {
   right: 0;
-  transform: translate(50%, -50%);
+  transform: translate(50%, -50%) scale(var(--cv-inv-zoom, 1));
 }
 
 :deep(.cv-port.on),
@@ -1646,21 +1722,24 @@ watch(toolsEl, (el) => {
 }
 
 :deep(.cv-port.left:hover) {
-  transform: translate(-50%, -50%) scale(1.12);
+  transform: translate(-50%, -50%) scale(calc(var(--cv-inv-zoom, 1) * 1.12));
 }
 
 :deep(.cv-port.right:hover) {
-  transform: translate(50%, -50%) scale(1.12);
+  transform: translate(50%, -50%) scale(calc(var(--cv-inv-zoom, 1) * 1.12));
 }
 
 /* 右下角缩放手柄 */
 .resize-handle {
   position: absolute;
-  right: -5px;
-  bottom: -5px;
+  right: 0;
+  bottom: 0;
   z-index: 9;
   width: 12px;
   height: 12px;
+  /* 手柄中心钉在节点右下角，尺寸按 1/zoom 抵消，缩到 16% 也还是 12px 好点 */
+  transform: translate(50%, 50%) scale(var(--cv-inv-zoom, 1));
+  transform-origin: center center;
   border: 1.5px solid var(--cv-accent-line);
   border-radius: 4px;
   background: var(--cv-node);

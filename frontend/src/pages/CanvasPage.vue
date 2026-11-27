@@ -3,6 +3,7 @@
     class="canvas-root"
     :class="{ 'is-dragging': nodeDragging, 'is-panning': viewportMoving }"
     :data-theme="appearance.theme"
+    :style="{ '--cv-inv-zoom': 1 / (vp.zoom || 1) }"
     @contextmenu.prevent
     @dragover.prevent="dragging = true"
     @dragleave.self="dragging = false"
@@ -576,15 +577,45 @@
           </button>
         </div>
       </template>
-      <div v-if="previewData?.url" class="np-stage">
-        <img v-if="previewData.type === 'IMAGE'" :src="previewData.url" alt="预览" />
+      <div
+        v-if="previewData?.url"
+        ref="previewStageRef"
+        class="np-stage"
+        :class="{
+          zoomable: previewData.type === 'IMAGE',
+          zoomed: previewView.scale > 1.01,
+          dragging: previewDragging
+        }"
+        @wheel.prevent="onPreviewWheel"
+        @pointerdown="onPreviewPointerDown"
+        @pointermove="onPreviewPointerMove"
+        @pointerup="onPreviewPointerUp"
+        @pointercancel="onPreviewPointerUp"
+        @dblclick="togglePreviewZoom"
+      >
+        <img
+          v-if="previewData.type === 'IMAGE'"
+          :src="previewData.url"
+          alt="预览"
+          draggable="false"
+          :style="previewImageStyle"
+        />
         <video v-else-if="previewData.type === 'VIDEO'" :src="previewData.url" controls autoplay />
         <audio v-else-if="previewData.type === 'AUDIO'" :src="previewData.url" controls autoplay />
       </div>
       <p v-else class="np-empty">这个节点还没有产物。</p>
       <template #footer>
         <div class="np-foot">
-          <span v-if="previewData?.versions && previewData.versions.length > 1">
+          <div v-if="previewData?.type === 'IMAGE'" class="np-zoom">
+            <button type="button" class="np-zoom-btn" title="缩小" @click="zoomPreview(-1)">−</button>
+            <span class="np-zoom-val">{{ Math.round(previewView.scale * 100) }}%</span>
+            <button type="button" class="np-zoom-btn" title="放大" @click="zoomPreview(1)">+</button>
+            <button type="button" class="np-btn sm" :disabled="previewView.scale <= 1.01" @click="resetPreviewView">
+              适应窗口
+            </button>
+            <span class="np-hint">滚轮缩放 · 放大后拖动 · 双击复位</span>
+          </div>
+          <span v-else-if="previewData?.versions && previewData.versions.length > 1">
             第 {{ (previewData.versionIndex ?? 0) + 1 }} / {{ previewData.versions.length }} 版
           </span>
           <button type="button" class="np-btn" @click="previewOpen = false">关闭</button>
@@ -627,7 +658,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, markRaw, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
+import { computed, markRaw, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ConnectionLineType, ConnectionMode, SelectionMode, VueFlow, useVueFlow, type Edge, type Node } from '@vue-flow/core'
 import { Background } from '@vue-flow/background'
@@ -3291,12 +3322,110 @@ const previewData = ref<CanvasNodeData | null>(null)
 const infoData = ref<CanvasNodeData | null>(null)
 const infoLinked = ref<MediaItem[]>([])
 
+/** 预览缩放：双击节点图片进来是 1 倍（适应窗口），滚轮/按钮再往上放大。 */
+const previewView = reactive({ scale: 1, x: 0, y: 0 })
+const previewDragging = ref(false)
+const previewStageRef = ref<HTMLElement | null>(null)
+let previewDragStart = { x: 0, y: 0 }
+let previewDragOrigin = { x: 0, y: 0 }
+
+/** 以容器中心为基准做 translate(-50%,-50%) + 用户偏移 + 缩放。 */
+const previewImageStyle = computed(() => ({
+  transform: `translate(-50%, -50%) translate(${previewView.x.toFixed(1)}px, ${previewView.y.toFixed(1)}px) scale(${previewView.scale})`
+}))
+
+function resetPreviewView() {
+  previewView.scale = 1
+  previewView.x = 0
+  previewView.y = 0
+  previewDragging.value = false
+}
+
+/** 以 (cx, cy)（相对容器中心）为锚点缩放，锚点下的像素保持不动。 */
+function applyPreviewScale(next: number, cx = 0, cy = 0) {
+  const clamped = Math.min(8, Math.max(1, next))
+  const k = clamped / previewView.scale
+  previewView.x += (cx - previewView.x) * (1 - k)
+  previewView.y += (cy - previewView.y) * (1 - k)
+  previewView.scale = clamped
+  if (clamped <= 1.01) {
+    previewView.x = 0
+    previewView.y = 0
+  }
+}
+
+function onPreviewWheel(event: WheelEvent) {
+  if (previewData.value?.type !== 'IMAGE') {
+    return
+  }
+  const stage = previewStageRef.value
+  if (!stage) {
+    return
+  }
+  const rect = stage.getBoundingClientRect()
+  const cx = event.clientX - rect.left - rect.width / 2
+  const cy = event.clientY - rect.top - rect.height / 2
+  // 触控板捏合会带 ctrlKey，这里统一按 deltaY 缩放
+  const factor = Math.exp(-event.deltaY * 0.0015)
+  applyPreviewScale(previewView.scale * factor, cx, cy)
+}
+
+function zoomPreview(direction: number) {
+  if (previewData.value?.type !== 'IMAGE') {
+    return
+  }
+  applyPreviewScale(direction > 0 ? previewView.scale * 1.4 : previewView.scale / 1.4)
+}
+
+/** 双击在「适应窗口」与 2.5 倍之间切换。 */
+function togglePreviewZoom() {
+  if (previewData.value?.type !== 'IMAGE') {
+    return
+  }
+  if (previewView.scale > 1.01) {
+    resetPreviewView()
+  } else {
+    applyPreviewScale(2.5)
+  }
+}
+
+function onPreviewPointerDown(event: PointerEvent) {
+  if (previewData.value?.type !== 'IMAGE' || previewView.scale <= 1.01) {
+    return
+  }
+  previewDragging.value = true
+  previewDragStart = { x: event.clientX, y: event.clientY }
+  previewDragOrigin = { x: previewView.x, y: previewView.y }
+  ;(event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId)
+}
+
+function onPreviewPointerMove(event: PointerEvent) {
+  if (!previewDragging.value) {
+    return
+  }
+  previewView.x = previewDragOrigin.x + (event.clientX - previewDragStart.x)
+  previewView.y = previewDragOrigin.y + (event.clientY - previewDragStart.y)
+}
+
+function onPreviewPointerUp(event: PointerEvent) {
+  if (!previewDragging.value) {
+    return
+  }
+  previewDragging.value = false
+  try {
+    ;(event.currentTarget as HTMLElement).releasePointerCapture?.(event.pointerId)
+  } catch {
+    // 指针已经释放，忽略
+  }
+}
+
 function openPreview(nodeId: string) {
   const node = findNode(nodeId)
   if (!node) {
     return
   }
   previewData.value = node.data
+  resetPreviewView()
   previewOpen.value = true
 }
 
@@ -4581,9 +4710,9 @@ function onKeydown(event: KeyboardEvent) {
   const editing = !!target?.closest('input, textarea, select, [contenteditable="true"]')
   const meta = event.metaKey || event.ctrlKey
 
-  // 提示词放大编辑弹窗打开时，画布快捷键（Delete / Esc / 各种组合键）一律让位，
+  // 提示词编辑 / 产物预览 / 节点信息弹窗打开时，画布快捷键（Delete / Esc / 组合键）一律让位，
   // 否则在弹窗里按 Delete 会把画布节点删掉。
-  if (promptEditorOpen.value) {
+  if (promptEditorOpen.value || previewOpen.value || infoOpen.value) {
     return
   }
 
@@ -5838,6 +5967,12 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   line-height: 1.8;
   text-align: center;
 }
+
+/* 连线 / 拖拽中的连线：线宽按屏幕像素算，缩放画布时不会越缩越细（对齐 libTV） */
+:deep(.vue-flow__edge-path),
+:deep(.vue-flow__connection-path) {
+  vector-effect: non-scaling-stroke;
+}
 </style>
 
 <style>
@@ -6036,6 +6171,80 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
 .np-stage audio {
   width: 100%;
   padding: 28px;
+}
+
+/* 图片预览：容器定高，图片绝对居中，靠 transform 缩放与拖动 */
+.np-stage.zoomable {
+  position: relative;
+  height: 76vh;
+  overflow: hidden;
+  touch-action: none;
+  cursor: zoom-in;
+}
+
+.np-stage.zoomable.zoomed {
+  cursor: grab;
+}
+
+.np-stage.zoomable.dragging {
+  cursor: grabbing;
+}
+
+.np-stage.zoomable img {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  max-width: 100%;
+  max-height: 76vh;
+  transform-origin: center center;
+  user-select: none;
+  transition: transform 0.1s ease-out;
+}
+
+.np-stage.zoomable.dragging img {
+  transition: none;
+}
+
+.np-zoom {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.np-zoom-btn {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--cv-node-border, rgba(17, 24, 39, 0.12));
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.np-zoom-btn:hover {
+  background: rgba(127, 127, 127, 0.12);
+}
+
+.np-zoom-val {
+  min-width: 44px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.np-hint {
+  margin-left: 4px;
+  color: var(--cv-muted, #9aa0ad);
+  font-size: 11.5px;
+}
+
+.np-btn.sm {
+  height: 26px;
+  padding: 0 10px;
 }
 
 .np-empty {

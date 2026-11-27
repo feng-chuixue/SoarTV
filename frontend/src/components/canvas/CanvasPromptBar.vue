@@ -23,7 +23,7 @@
         <div v-if="menu === 'canvas'" class="pb-pop canvas-pop">
           <p class="pop-title">把画布上的素材加进参考<em>{{ mediaNodes.length }}</em></p>
           <button v-for="item in mediaNodes" :key="item.id" type="button" class="pop-item" @click="addReference(item)">
-            <img v-if="item.type === 'IMAGE'" :src="previewUrl(item.url)" alt="" />
+            <img v-if="item.type === 'IMAGE'" :src="previewUrl(item.url, 128)" alt="" />
             <span v-else class="pop-ph"><el-icon :size="13"><component :is="item.type === 'VIDEO' ? VideoCamera : Headset" /></el-icon></span>
             <span class="pop-name">{{ item.title || '未命名素材' }}</span>
             <span class="pop-type">{{ mediaLabel(item.type) }}</span>
@@ -99,7 +99,7 @@
           :title="`${item.title || '未命名素材'} · 点击定位节点`"
           @click="actions.focus(item.id)"
         >
-          <img v-if="item.type === 'IMAGE'" :src="previewUrl(item.url)" alt="" />
+          <img v-if="item.type === 'IMAGE'" :src="previewUrl(item.url, 128)" alt="" />
           <video v-else-if="item.type === 'VIDEO'" :src="item.url" preload="metadata" />
           <span v-else class="linked-ph"><el-icon :size="13"><Headset /></el-icon></span>
           <span class="linked-name">{{ item.title || mediaLabel(item.type) }}</span>
@@ -113,7 +113,7 @@
     <!-- 参考素材条：有参考时才出现，没有连接/引用时不占位 -->
     <div v-if="refs.length > 0" class="pb-refs">
       <article v-for="(item, index) in refs" :key="`${item.id}-${index}`" class="ref-chip" :title="item.name">
-        <img v-if="item.type === 'IMAGE'" :src="previewUrl(item.url)" alt="" />
+        <img v-if="item.type === 'IMAGE'" :src="previewUrl(item.url, 128)" alt="" />
         <video v-else-if="item.type === 'VIDEO'" :src="item.url" preload="metadata" />
         <span v-else class="ref-ph"><el-icon :size="16"><Headset /></el-icon></span>
         <em>{{ index + 1 }}</em>
