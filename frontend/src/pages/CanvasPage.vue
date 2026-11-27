@@ -918,7 +918,9 @@ async function doJoinCollab() {
   try {
     const r = await desktopApi.cloudJoinInvite({ code: joinCode.value.trim(), projectId: projectId.value })
     joinCollabOpen.value = false
-    ElMessage.success(`已加入「${r.cloudProjectName || '云端项目'}」，该项目改动会自动同步`)
+    ElMessage.success(`已加入「${r.cloudProjectName || '云端项目'}」，正在同步内容…`)
+    // 后端已经把云端整图拉到本地，这里重新从服务端读一次，画布立刻显示对方的内容
+    await reloadFromServer()
   } catch (e) {
     ElMessage.error(apiErrorMessage(e))
   } finally {

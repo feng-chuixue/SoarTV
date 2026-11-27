@@ -6,10 +6,15 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.soartv.common.ApiResponse;
 import com.soartv.common.BizException;
 import com.soartv.common.ErrorCode;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.soartv.project.ProjectDtos;
+import com.soartv.project.ProjectService;
 import com.soartv.project.entity.Canvas;
 import com.soartv.project.entity.Project;
+import com.soartv.project.entity.ProjectMember;
 import com.soartv.project.mapper.CanvasMapper;
 import com.soartv.project.mapper.ProjectMapper;
+import com.soartv.project.mapper.ProjectMemberMapper;
 import com.soartv.security.SecurityUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -50,11 +55,14 @@ public class CloudBindController {
     private final CloudBridgeService bridgeService;
     private final CloudSyncSettings settings;
     private final ObjectMapper objectMapper;
+    private final ProjectService projectService;
+    private final ProjectMemberMapper memberMapper;
 
     public CloudBindController(ProjectMapper projectMapper, CanvasMapper canvasMapper,
                                CloudSyncClient client, CloudSyncService syncService,
                                CloudBridgeService bridgeService, CloudSyncSettings settings,
-                               ObjectMapper objectMapper) {
+                               ObjectMapper objectMapper, ProjectService projectService,
+                               ProjectMemberMapper memberMapper) {
         this.projectMapper = projectMapper;
         this.canvasMapper = canvasMapper;
         this.client = client;
@@ -62,6 +70,8 @@ public class CloudBindController {
         this.bridgeService = bridgeService;
         this.settings = settings;
         this.objectMapper = objectMapper;
+        this.projectService = projectService;
+        this.memberMapper = memberMapper;
     }
 
     public record BindRequest(Long projectId, Long cloudProjectId) {
@@ -236,16 +246,11 @@ public class CloudBindController {
         if (req.code() == null || req.code().isBlank()) {
             throw BizException.badRequest("邀请码不能为空");
         }
+        long userId = SecurityUtils.currentUserId();
         String url = (req.url() == null || req.url().isBlank()) ? DEFAULT_CLOUD_URL : req.url().trim();
         String account = ensureCloudAccount(url);
-        if (req.projectId() == null) {
-            throw BizException.badRequest("请先打开一个项目再加入协作");
-        }
-        Project localProject = projectMapper.selectById(req.projectId());
-        if (localProject == null) {
-            throw BizException.notFound("项目");
-        }
-        // 凭码加入云端项目（成为成员），拿到对方云端项目 id
+
+        // 先凭码加入云端项目，拿到对方的项目 id / 名称 / 角色
         long cloudProjectId;
         String remoteName;
         String role;
@@ -260,14 +265,72 @@ public class CloudBindController {
         } catch (Exception ex) {
             throw new BizException(ErrorCode.BAD_REQUEST, "加入失败：" + ex.getMessage());
         }
-        // 绑定本地项目到该云端项目（画布按名称对齐、推首版快照、拉起桥接）
-        Map<String, Object> bound = bind(new BindRequest(req.projectId(), cloudProjectId)).data();
+
+        // 本地承接项目：显式传了 projectId 就用它；否则按 cloudProjectId 找已有承接项目，
+        // 找不到才新建（同一邀请码重复加入不会产生多份副本）。
+        Project localProject;
+        boolean autoCreated = false;
+        if (req.projectId() != null) {
+            localProject = projectMapper.selectById(req.projectId());
+            if (localProject == null) {
+                throw BizException.notFound("项目");
+            }
+        } else {
+            localProject = projectMapper.selectOne(new LambdaQueryWrapper<Project>()
+                    .eq(Project::getUserId, userId)
+                    .eq(Project::getCloudProjectId, cloudProjectId)
+                    .eq(Project::getDeleted, 0)
+                    .last("limit 1"));
+            if (localProject == null) {
+                Project created = new Project();
+                created.setUserId(userId);
+                created.setName(remoteName == null || remoteName.isBlank() ? "协作项目" : remoteName);
+                created.setDescription("通过邀请码加入的协作项目");
+                created.setFolder("默认");
+                created.setStatus("ACTIVE");
+                created.setCloudProjectId(cloudProjectId);
+                projectMapper.insert(created);
+                localProject = created;
+                autoCreated = true;
+            }
+        }
+
+        Map<String, Object> bound;
+        try {
+            // bind 内部会按云端画布列表补齐本地画布，并「先拉后推」，不会用空画布覆盖云端
+            bound = bind(new BindRequest(localProject.getId(), cloudProjectId)).data();
+        } catch (RuntimeException ex) {
+            if (autoCreated) {
+                // 自动建的项目失败了要清掉，不然项目库里会留下一个空壳
+                localProject.setDeleted(1);
+                projectMapper.updateById(localProject);
+            }
+            throw ex;
+        }
+
+        // 本地成员表补一行，加入方才能在项目列表里看到这个项目（owner 自己不写）
+        if (!java.util.Objects.equals(localProject.getUserId(), userId)) {
+            ProjectMember existing = memberMapper.selectOne(new LambdaQueryWrapper<ProjectMember>()
+                    .eq(ProjectMember::getProjectId, localProject.getId())
+                    .eq(ProjectMember::getUserId, userId)
+                    .last("limit 1"));
+            if (existing == null) {
+                ProjectMember member = new ProjectMember();
+                member.setProjectId(localProject.getId());
+                member.setUserId(userId);
+                member.setRole(role == null || role.isBlank() ? "EDITOR" : role);
+                memberMapper.insert(member);
+            }
+        }
+
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("configured", true);
         out.put("cloudUsername", account);
         out.put("cloudProjectName", remoteName);
         out.put("role", role);
         out.putAll(bound);
+        out.put("projectId", localProject.getId());
+        out.put("projectName", localProject.getName());
         return ApiResponse.ok(out);
     }
 
@@ -342,15 +405,33 @@ public class CloudBindController {
 
         // 云端画布按名称对齐：同名画布映射到云端同一张，两台机器各自绑定同名画布即可桥接
         Map<String, Long> cloudCanvasIds = new HashMap<>();
+        List<JsonNode> cloudCanvasList = new ArrayList<>();
         try {
             JsonNode cloudCanvases = client.listCanvases(cloudProjectId);
             if (cloudCanvases != null && cloudCanvases.isArray()) {
                 for (JsonNode item : cloudCanvases) {
                     cloudCanvasIds.put(item.path("name").asText(""), item.path("id").asLong());
+                    cloudCanvasList.add(item);
                 }
             }
         } catch (Exception ex) {
             throw new BizException(ErrorCode.BAD_REQUEST, "读取云端画布列表失败: " + ex.getMessage());
+        }
+
+        // 加入协作时本地项目是刚建的、一张画布都没有：按云端画布列表补齐本地画布，
+        // 否则 bind 的循环体不执行，也就拉不到对方的任何内容。
+        if (canvasesOf(project.getId()).isEmpty() && !cloudCanvasList.isEmpty()) {
+            int sort = 0;
+            for (JsonNode item : cloudCanvasList) {
+                Canvas canvas = new Canvas();
+                canvas.setProjectId(project.getId());
+                canvas.setName(item.path("name").asText("画布 " + (sort + 1)));
+                canvas.setSort(sort++);
+                canvas.setViewport("{\"x\":0,\"y\":0,\"zoom\":1}");
+                canvas.setVersion(1);
+                canvas.setCloudCanvasId(item.path("id").asLong());
+                canvasMapper.insert(canvas);
+            }
         }
 
         List<Map<String, Object>> result = new ArrayList<>();
@@ -379,11 +460,14 @@ public class CloudBindController {
         project.setCloudProjectId(cloudProjectId);
         projectMapper.updateById(project);
 
-        // 绑定完成：立即推初始快照 + 拉起实时桥接（失败不回滚绑定，桥接会自动重连）
+        // 绑定完成：先看云端有没有内容——有就拉下来覆盖本地（加入方场景），
+        // 没有才把本地推上去。否则加入方的空画布会把邀请方的数据覆盖掉。
         for (Map<String, Object> cv : result) {
             long canvasId = ((Number) cv.get("canvasId")).longValue();
             long cloudCanvasId = ((Number) cv.get("cloudCanvasId")).longValue();
-            syncService.pushImmediately(canvasId);
+            if (!pullFromCloud(project, canvasId, cloudCanvasId)) {
+                syncService.pushImmediately(canvasId);
+            }
             bridgeService.startBridge(canvasId, cloudCanvasId);
         }
 
@@ -394,6 +478,54 @@ public class CloudBindController {
         out.put("cloudProjectId", cloudProjectId);
         out.put("canvases", result);
         return ApiResponse.ok(out);
+    }
+
+    /**
+     * 把云端最新快照拉到本地画布。
+     *
+     * @return true = 云端有内容且已覆盖本地；false = 云端空快照，调用方应改走「推送」
+     */
+    private boolean pullFromCloud(Project project, long canvasId, long cloudCanvasId) {
+        JsonNode snapshot;
+        try {
+            snapshot = client.latestSnapshot(cloudCanvasId);
+        } catch (Exception ex) {
+            log.warn("读取云端快照失败 cloudCanvasId={}，退回推送本地: {}", cloudCanvasId, ex.getMessage());
+            return false;
+        }
+        if (snapshot == null) {
+            return false;
+        }
+        JsonNode payload = snapshot.path("payload");
+        try {
+            if (payload.isTextual() && !payload.asText().isBlank()) {
+                payload = objectMapper.readTree(payload.asText());
+            }
+        } catch (Exception ex) {
+            log.warn("云端快照 payload 解析失败 cloudCanvasId={}: {}", cloudCanvasId, ex.getMessage());
+            return false;
+        }
+        JsonNode nodesNode = payload.path("nodes");
+        if (!nodesNode.isArray() || nodesNode.isEmpty()) {
+            return false;
+        }
+        try {
+            List<ProjectDtos.NodeView> nodes = objectMapper.convertValue(
+                    nodesNode, new TypeReference<List<ProjectDtos.NodeView>>() { });
+            List<ProjectDtos.EdgeView> edges = objectMapper.convertValue(
+                    payload.path("edges"), new TypeReference<List<ProjectDtos.EdgeView>>() { });
+            JsonNode viewportNode = payload.path("viewport");
+            String viewport = viewportNode.isMissingNode() || viewportNode.isNull() ? null
+                    : (viewportNode.isValueNode() ? viewportNode.asText() : objectMapper.writeValueAsString(viewportNode));
+            // 初始化拉取不做冲突检测：baseVersion 传 null
+            projectService.saveGraph(project.getUserId(), canvasId,
+                    new ProjectDtos.SaveGraphRequest(nodes, edges, viewport, null));
+            log.info("已从云端拉取画布 {}：{} 个节点", canvasId, nodes.size());
+            return true;
+        } catch (Exception ex) {
+            log.warn("云端快照写入本地失败 canvasId={}: {}", canvasId, ex.getMessage());
+            return false;
+        }
     }
 
     /** 解绑：清掉映射、停掉桥接。云端项目与快照保留不动。 */

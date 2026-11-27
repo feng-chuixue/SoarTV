@@ -24,6 +24,10 @@
           <el-icon><FolderOpened /></el-icon>
           {{ importing ? '导入中…' : '导入画布包' }}
         </button>
+        <button class="btn-ghost" :disabled="joining" @click="openJoinDialog">
+          <el-icon><Link /></el-icon>
+          {{ joining ? '加入中…' : '加入协作' }}
+        </button>
         <button class="btn-primary" :disabled="creating" @click="createProject">
           <el-icon><Plus /></el-icon>
           {{ creating ? '创建中…' : '新建项目' }}
@@ -60,6 +64,9 @@
         <button class="btn-ghost" :disabled="importing" @click="pickImportBundle">
           {{ importing ? '导入中…' : '导入画布包' }}
         </button>
+        <button class="btn-ghost" :disabled="joining" @click="openJoinDialog">
+          {{ joining ? '加入中…' : '加入协作' }}
+        </button>
         <button class="btn-primary" :disabled="creating" @click="createProject">
           {{ creating ? '创建中…' : '新建项目' }}
         </button>
@@ -93,6 +100,33 @@
       </article>
     </div>
 
+    <el-dialog
+      v-model="joinOpen"
+      title="加入协作"
+      width="min(92vw, 460px)"
+      :close-on-click-modal="!joining"
+      class="join-collab-dialog"
+    >
+      <p class="join-tip">输入同事发给你的邀请码，加入后会自动把对方的项目内容同步到本机。</p>
+      <el-input
+        v-model="joinCode"
+        placeholder="例如 7K3M9QXZ"
+        maxlength="32"
+        size="large"
+        :disabled="joining"
+        @keyup.enter="doJoin"
+      />
+      <p v-if="joinError" class="join-error">{{ joinError }}</p>
+      <template #footer>
+        <div class="join-foot">
+          <button class="btn-ghost" :disabled="joining" @click="joinOpen = false">取消</button>
+          <button class="btn-primary" :disabled="joining || !joinCode.trim()" @click="doJoin">
+            {{ joining ? '加入中…' : '加入' }}
+          </button>
+        </div>
+      </template>
+    </el-dialog>
+
     <div v-if="total > size" class="pager">
       <el-pagination
         layout="prev, pager, next"
@@ -110,11 +144,11 @@
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElLoading, ElMessage, ElMessageBox } from 'element-plus'
-import { Delete, FolderOpened, Plus, Search, Upload } from '@element-plus/icons-vue'
+import { Delete, FolderOpened, Link, Plus, Search, Upload } from '@element-plus/icons-vue'
 import dayjs from 'dayjs'
 import relativeTime from 'dayjs/plugin/relativeTime'
 import 'dayjs/locale/zh-cn'
-import { projectApi } from '@/api'
+import { desktopApi, projectApi } from '@/api'
 import { apiErrorMessage } from '@/api/http'
 import type { ProjectView } from '@/api/types'
 import { importCanvasFromFile, importInfiniteCanvasBundle } from '@/utils/canvasFile'
@@ -131,6 +165,10 @@ const size = ref(12)
 const total = ref(0)
 
 const creating = ref(false)
+const joinOpen = ref(false)
+const joinCode = ref('')
+const joinError = ref('')
+const joining = ref(false)
 const importing = ref(false)
 const importInput = ref<HTMLInputElement | null>(null)
 const bundleInput = ref<HTMLInputElement | null>(null)
@@ -207,6 +245,38 @@ async function createProject() {
     ElMessage.error(apiErrorMessage(e))
   } finally {
     creating.value = false
+  }
+}
+
+function openJoinDialog() {
+  joinCode.value = ''
+  joinError.value = ''
+  joinOpen.value = true
+}
+
+async function doJoin() {
+  const code = joinCode.value.trim()
+  if (!code || joining.value) {
+    return
+  }
+  joining.value = true
+  joinError.value = ''
+  try {
+    // projectId 传 null：后端凭码拉取云端项目，并自动建一个本地承接项目
+    const result = await desktopApi.cloudJoinInvite({ code, projectId: null })
+    joinOpen.value = false
+    ElMessage.success(`已加入「${result.cloudProjectName || '协作项目'}」`)
+    await reload()
+    if (result.projectId != null) {
+      const canvases = await projectApi.canvases(result.projectId)
+      if (canvases.length > 0) {
+        router.push(`/canvas/${canvases[0].id}`)
+      }
+    }
+  } catch (e) {
+    joinError.value = apiErrorMessage(e)
+  } finally {
+    joining.value = false
   }
 }
 
@@ -457,5 +527,25 @@ async function removeProject(project: ProjectView) {
   display: flex;
   justify-content: center;
   margin-top: 28px;
+}
+</style>
+
+<style>
+.join-collab-dialog .join-tip {
+  margin: 0 0 14px;
+  font-size: 13px;
+  color: var(--muted, #8a8f9c);
+}
+
+.join-collab-dialog .join-error {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+  color: var(--danger, #e5484d);
+}
+
+.join-collab-dialog .join-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
 }
 </style>
