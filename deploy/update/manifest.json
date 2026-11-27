@@ -1,5 +1,5 @@
 {
-  "version": "1.2.0",
-  "notes": "云端协同改为邀请码模式：创建协作生成邀请码，加入协作凭码进同一项目",
+  "version": "1.2.1",
+  "notes": "协作说明弹窗合并云端协同为一条，不再拆分创建/加入",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }

@@ -767,7 +767,7 @@ const joinCollabOpen = ref(false)
 const joinCode = ref('')
 
 /** 协作说明提示：首次点击弹出说明，之后直接进入方式选择 */
-const COLLAB_TIP_KEY = 'soartv.collab.tip.v3.seen'
+const COLLAB_TIP_KEY = 'soartv.collab.tip.v4.seen'
 function openMembers() {
   let seen = false
   try {
@@ -780,10 +780,9 @@ function openMembers() {
     return
   }
   ElMessageBox.confirm(
-    '协作让多人实时编辑同一张画布，有三种方式：<br><br>' +
+    '协作让多人实时编辑同一张画布，有两种方式：<br><br>' +
       '<b>局域网共享</b>：同一 Wi-Fi / 网线下，开启共享后把地址发给同事即可一起改。<br>' +
-      '<b>云端协同 · 创建协作</b>：不在同一网络时用这个。自动连接云端、同步当前项目，并生成一个邀请码发给同事。<br>' +
-      '<b>云端协同 · 加入协作</b>：收到同事的邀请码后，输入即可加入同一项目一起改。<br><br>' +
+      '<b>云端协同</b>：不在同一网络时用这个。发起方创建一个邀请码发给同事，同事输入邀请码即可进入同一个项目一起改。<br><br>' +
       '云端协同时每人用自己的账号，靠邀请码进入同一个项目；项目内容自动同步，视频等素材走云存储。',
     '协作说明',
     {
