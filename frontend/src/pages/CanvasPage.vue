@@ -1325,6 +1325,8 @@ function defaultData(type: string): CanvasNodeData {
     quality: type === 'VIDEO' ? '720P' : type === 'AUDIO' ? '标准' : '2K',
     count: '1',
     referenceMode: 'all',
+    // 生成音频默认开启（只有显式关掉才是 'off'）
+    generateAudio: 'on',
     references: []
   }
   if (type === 'SCRIPT') {
@@ -3035,8 +3037,8 @@ function buildParams(data: CanvasNodeData) {
         size: data.size ?? '1280x720',
         duration: String(data.duration ?? '5'),
         ratio: (data.ratio as string) || ratioForPixels(data.size) || '16:9',
-        // libTV 式「生成音频」开关：关掉就不要求上游出音轨
-        audio: data.generateAudio === 'on'
+        // libTV 式「生成音频」开关：默认开启，只有显式关掉才是 false
+        audio: data.generateAudio !== 'off'
       }
     case 'AUDIO':
       return { ...common, voice: data.voice ?? 'alloy', format: data.format ?? 'mp3' }

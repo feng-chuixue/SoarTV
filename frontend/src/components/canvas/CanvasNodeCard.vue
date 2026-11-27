@@ -318,7 +318,7 @@
       type="target"
       :position="Position.Left"
       class="cv-port left"
-      :class="{ on: portsActive || selected, aside: portsActive && portSide !== 'left' }"
+      :class="{ on: portsActive || selected, aside: portSide !== 'left' }"
       :style="portStyle"
       title="拖出连线，或接收上游"
     >
@@ -332,7 +332,7 @@
       type="source"
       :position="Position.Right"
       class="cv-port right"
-      :class="{ on: portsActive || selected, aside: portsActive && portSide !== 'right' }"
+      :class="{ on: portsActive || selected, aside: portSide !== 'right' }"
       :style="portStyle"
       title="拖出连线到图片、视频或生成节点"
     >

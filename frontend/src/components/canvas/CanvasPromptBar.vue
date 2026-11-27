@@ -128,6 +128,7 @@
       <span class="ref-tip">共 {{ displayRefs.length }} 个 · 提示词里可用 @ 引用</span>
     </div>
 
+    <div class="pb-input-wrap">
     <div
       ref="editorBoxRef"
       class="pb-input rich-input"
@@ -175,20 +176,63 @@
         <p v-if="!mentionFlat.length" class="pm-empty">没有匹配的素材</p>
       </div>
     </div>
+    </div>
 
     <div class="pb-grip" title="上下拖动调整输入框高度" @pointerdown.prevent="startResize"><i /></div>
 
     <!-- 配置项全部平铺：模型、画幅、清晰度、数量、时长、音色、格式 -->
     <div class="pb-config">
       <div class="cfg-line">
-        <label class="cfg model-cfg" title="本次生成使用的模型">
-          <el-icon :size="13"><Histogram /></el-icon>
-          <select v-model="data.modelKey" :disabled="!models.length" @change="actions.commit()">
-            <option value="">{{ models.length ? `默认模型 · ${defaultModelLabel}` : '未配置模型' }}</option>
-            <option v-for="item in models" :key="item.id" :value="item.modelKey">{{ modelLabel(item) }}</option>
-          </select>
-          <el-icon :size="10" class="caret"><ArrowDown /></el-icon>
-        </label>
+        <div class="model-pick">
+          <button
+            type="button"
+            class="cfg model-btn"
+            :class="{ open: modelOpen }"
+            :disabled="!models.length"
+            title="本次生成使用的模型"
+            @click.stop="toggleModelPanel"
+          >
+            <el-icon :size="13"><Histogram /></el-icon>
+            <span class="model-name">{{ modelButtonLabel }}</span>
+            <el-icon :size="10" class="caret"><ArrowDown /></el-icon>
+          </button>
+
+          <div v-if="modelOpen" class="model-pop" @pointerdown.stop>
+            <button type="button" class="mp-head" @click="modelGroupMode = !modelGroupMode">
+              <span>{{ modelGroupMode ? '默认供应商' : '供应商' }}</span>
+              <span class="mp-head-right">
+                {{ modelGroupMode ? '' : activeGroupName }}
+                <el-icon :size="11"><ArrowRight /></el-icon>
+              </span>
+            </button>
+
+            <div v-if="modelGroupMode" class="mp-list">
+              <button
+                v-for="group in modelGroups"
+                :key="group.name"
+                type="button"
+                :class="{ on: group.name === activeGroupName }"
+                @click="pickGroup(group.name)"
+              >
+                <span>{{ group.name }}</span>
+                <span class="mp-count">{{ group.items.length }}</span>
+              </button>
+            </div>
+            <div v-else class="mp-list">
+              <button
+                v-for="item in activeGroupModels"
+                :key="item.id"
+                type="button"
+                :class="{ on: item.modelKey === data.modelKey }"
+                @click="pickModel(item)"
+              >
+                <span class="mp-name">{{ splitModel(item).name }}</span>
+                <el-icon v-if="item.modelKey === data.modelKey" :size="12"><Check /></el-icon>
+              </button>
+              <p v-if="!activeGroupModels.length" class="mp-empty">这个供应商下还没有可用模型</p>
+            </div>
+          </div>
+        </div>
 
         <label v-if="data.type === 'VIDEO'" class="cfg" title="参考素材的介入方式">
           <el-icon :size="12"><Collection /></el-icon>
@@ -201,42 +245,86 @@
           <el-icon :size="10" class="caret"><ArrowDown /></el-icon>
         </label>
 
-        <label v-if="ratioOptions.length" class="cfg" title="画幅 / 输出尺寸">
-          <el-icon :size="12"><Monitor /></el-icon>
-          <select :value="sizeValue" @change="setSize($event)">
-            <option v-for="item in ratioOptions" :key="item.value" :value="item.value">{{ item.label }}</option>
-          </select>
-          <el-icon :size="10" class="caret"><ArrowDown /></el-icon>
-        </label>
+        <div class="cfg-pill-wrap">
+          <button
+            type="button"
+            class="cfg-pill"
+            :class="{ open: cfgOpen }"
+            title="生成参数"
+            @click.stop="cfgOpen = !cfgOpen"
+          >
+            <span class="pill-shape" :style="shapeStyle(ratioLabel)" />
+            <span>{{ ratioLabel }}</span>
+            <i class="pill-sep" />
+            <span>{{ qualityLabel }}</span>
+            <template v-if="data.type === 'VIDEO'">
+              <i class="pill-sep" />
+              <span>{{ durationNumber }}s</span>
+            </template>
+            <i class="pill-sep" />
+            <span>{{ countLabel }}</span>
+            <el-icon :size="10" class="caret"><ArrowDown /></el-icon>
+          </button>
 
-        <label v-if="qualityOptions.length" class="cfg" title="清晰度">
-          <span class="cfg-text">清晰</span>
-          <select :value="qualityValue" @change="setQuality($event)">
-            <option v-for="item in qualityOptions" :key="item.value" :value="item.value">{{ item.label }}</option>
-          </select>
-          <el-icon :size="10" class="caret"><ArrowDown /></el-icon>
-        </label>
+          <div v-if="cfgOpen" class="cfg-pop" @pointerdown.stop>
+            <p class="cfp-label">比例</p>
+            <div class="cfp-ratios">
+              <button
+                v-for="item in ratioOptions"
+                :key="item.value"
+                type="button"
+                :class="{ on: sizeValue === item.value }"
+                @click="pickRatio(item.value)"
+              >
+                <span class="cfp-shape" :style="shapeStyle(item.label)" />
+                <em>{{ item.label }}</em>
+              </button>
+            </div>
 
-        <label v-if="data.type === 'VIDEO'" class="cfg duration-cfg" title="视频时长">
-          <el-icon :size="12"><VideoPlay /></el-icon>
-          <input
-            class="duration-range"
-            type="range"
-            :min="durationRange.min"
-            :max="durationRange.max"
-            step="1"
-            :value="durationNumber"
-            @input="setDurationNumber"
-          />
-          <span class="duration-val">{{ durationNumber }}s</span>
-        </label>
+            <p class="cfp-label">清晰度</p>
+            <div class="cfp-grid two">
+              <button
+                v-for="item in qualityOptions"
+                :key="item.value"
+                type="button"
+                :class="{ on: qualityValue === item.value }"
+                @click="pickQuality(item.value)"
+              >
+                {{ item.label }}
+              </button>
+            </div>
 
-        <div v-if="data.type === 'VIDEO'" class="cfg audio-cfg" title="生成视频时是否连带生成音轨">
-          <el-icon :size="12"><Microphone /></el-icon>
-          <span class="cfg-text">生成音频</span>
-          <div class="seg">
-            <button type="button" :class="{ on: data.generateAudio === 'on' }" @click="setGenerateAudio('on')">开</button>
-            <button type="button" :class="{ on: data.generateAudio !== 'on' }" @click="setGenerateAudio('off')">关</button>
+            <template v-if="data.type === 'VIDEO'">
+              <p class="cfp-label">视频时长 <em>{{ durationNumber }}s</em></p>
+              <input
+                class="cfp-range"
+                type="range"
+                :min="durationRange.min"
+                :max="durationRange.max"
+                step="1"
+                :value="durationNumber"
+                @input="setDurationNumber"
+              />
+
+              <p class="cfp-label">生成音频</p>
+              <div class="cfp-grid two">
+                <button type="button" :class="{ on: data.generateAudio !== 'off' }" @click="setGenerateAudio('on')">开启</button>
+                <button type="button" :class="{ on: data.generateAudio === 'off' }" @click="setGenerateAudio('off')">关闭</button>
+              </div>
+            </template>
+
+            <p class="cfp-label">生成数量</p>
+            <div class="cfp-grid three">
+              <button
+                v-for="item in [1, 2, 4]"
+                :key="item"
+                type="button"
+                :class="{ on: Number(data.count || 1) === item }"
+                @click="setCount(item)"
+              >
+                {{ item }}{{ countUnit }}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -261,21 +349,6 @@
           <el-icon :size="10" class="caret"><ArrowDown /></el-icon>
         </label>
 
-        <div class="cfg count-cfg" title="生成数量">
-          <span class="cfg-text">数量</span>
-          <div class="seg">
-            <button
-              v-for="item in [1, 2, 4]"
-              :key="item"
-              type="button"
-              :class="{ on: Number(data.count || 1) === item }"
-              @click="setCount(item)"
-            >
-              {{ item }}{{ countUnit }}
-            </button>
-          </div>
-        </div>
-
         <button
           type="button"
           class="send"
@@ -299,6 +372,7 @@ import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } fr
 import {
   Aim,
   ArrowDown,
+  Check,
   Close,
   Collection,
   Document,
@@ -317,7 +391,7 @@ import {
   VideoPlay
 } from '@element-plus/icons-vue'
 import { assetApi, modelApi, settingApi } from '@/api'
-import type { ModelOptionItem, ModelOptions } from '@/api/types'
+import type { ModelOptionItem, ModelOptions, ModelView } from '@/api/types'
 import { DEFAULT_COMMON_PROMPTS, promptsForCapability, type CommonPromptItem, type CommonPromptMap } from '@/components/canvas/commonPrompts'
 import { previewUrl } from './mediaThumb'
 import { CANVAS_ACTIONS, ratioForPixels, type CanvasNodeData } from './actions'
@@ -648,7 +722,18 @@ watch(editorText, () => {
 
 onMounted(() => {
   nextTick(() => renderRich())
+  window.addEventListener('pointerdown', onDocPointerDown, true)
 })
+
+function onDocPointerDown(event: PointerEvent) {
+  const target = event.target as HTMLElement | null
+  if (cfgOpen.value && !target?.closest('.cfg-pill-wrap')) {
+    cfgOpen.value = false
+  }
+  if (modelOpen.value && !target?.closest('.model-pick')) {
+    modelOpen.value = false
+  }
+}
 
 function onRichPaste(event: ClipboardEvent) {
   document.execCommand('insertText', false, event.clipboardData?.getData('text/plain') ?? '')
@@ -821,6 +906,70 @@ function modelLabel(item: { displayName: string; channelName?: string | null }) 
 }
 
 const defaultModelLabel = computed(() => (defaultModel.value ? modelLabel(defaultModel.value) : ''))
+
+/** 模型面板：按供应商分组（label 是「供应商 · 模型名」，聚创 / BeefTV / DMC 各自一组）。 */
+const modelOpen = ref(false)
+/** true 显示供应商列表，false 显示当前供应商的模型列表。 */
+const modelGroupMode = ref(false)
+const modelGroup = ref('')
+
+function splitModel(item: { displayName: string; channelName?: string | null }) {
+  const label = modelLabel(item)
+  const index = label.indexOf(' · ')
+  return index > 0
+    ? { group: label.slice(0, index), name: label.slice(index + 3) }
+    : { group: '默认', name: label }
+}
+
+const modelGroups = computed(() => {
+  const map = new Map<string, ModelView[]>()
+  for (const item of models.value) {
+    const { group } = splitModel(item)
+    const list = map.get(group) ?? []
+    list.push(item)
+    map.set(group, list)
+  }
+  return [...map.entries()].map(([name, items]) => ({ name, items }))
+})
+
+const activeGroupName = computed(() => {
+  if (modelGroup.value) {
+    return modelGroup.value
+  }
+  const current = models.value.find((item) => item.modelKey === props.data.modelKey)
+  return current ? splitModel(current).group : modelGroups.value[0]?.name ?? ''
+})
+
+const activeGroupModels = computed(
+  () => modelGroups.value.find((group) => group.name === activeGroupName.value)?.items ?? []
+)
+
+const modelButtonLabel = computed(() => {
+  const current = models.value.find((item) => item.modelKey === props.data.modelKey)
+  if (current) {
+    return splitModel(current).name
+  }
+  return models.value.length ? `默认模型 · ${defaultModelLabel.value}` : '未配置模型'
+})
+
+function toggleModelPanel() {
+  modelOpen.value = !modelOpen.value
+  if (modelOpen.value) {
+    modelGroup.value = ''
+    modelGroupMode.value = false
+  }
+}
+
+function pickGroup(name: string) {
+  modelGroup.value = name
+  modelGroupMode.value = false
+}
+
+function pickModel(item: ModelView) {
+  props.data.modelKey = item.modelKey
+  actions.commit()
+  modelOpen.value = false
+}
 const effectiveModelKey = computed(() =>
   props.data.modelKey?.trim() || defaultModel.value?.modelKey || '')
 const running = computed(() => props.data.status === 'RUNNING')
@@ -974,8 +1123,7 @@ const sizeValue = computed(() => {
   return ratioOptions.value.some((item) => item.value === current) ? current : ratioOptions.value[0]?.value ?? ''
 })
 
-function setSize(event: Event) {
-  const size = (event.target as HTMLSelectElement).value
+function setSizeValue(size: string) {
   if (size === 'auto') {
     // Auto：比例交给模型，像素尺寸用一个安全的默认值兜底
     props.data.size = props.data.type === 'VIDEO' ? '1280x720' : '1792x1024'
@@ -1036,6 +1184,43 @@ function setDurationNumber(event: Event) {
     ? values.reduce((best, item) => (Math.abs(item - raw) < Math.abs(best - raw) ? item : best), values[0])
     : Math.round(raw)
   props.data.duration = String(value)
+  actions.commit()
+}
+
+/** 配置胶囊：一个按钮汇总比例 / 清晰度 / 时长 / 数量，点开才是 libTV 那种面板。 */
+const cfgOpen = ref(false)
+
+const ratioLabel = computed(
+  () => ratioOptions.value.find((item) => item.value === sizeValue.value)?.label ?? 'Auto'
+)
+
+const qualityLabel = computed(
+  () => qualityOptions.value.find((item) => item.value === qualityValue.value)?.label ?? '—'
+)
+
+const countLabel = computed(() => `${Number(props.data.count || 1)}${countUnit.value}`)
+
+/** 按比例标签画一个小框，九宫格里一眼能认。 */
+function shapeStyle(label: string): Record<string, string> {
+  const [w, h] = String(label)
+    .split(':')
+    .map((part) => Number(part))
+  if (!w || !h) {
+    return { width: '16px', height: '12px' }
+  }
+  const scale = 18 / Math.max(w, h)
+  return {
+    width: `${Math.max(6, Math.round(w * scale))}px`,
+    height: `${Math.max(6, Math.round(h * scale))}px`
+  }
+}
+
+function pickRatio(value: string) {
+  setSizeValue(value)
+}
+
+function pickQuality(value: string) {
+  props.data.quality = value
   actions.commit()
 }
 
@@ -1176,6 +1361,11 @@ function run() {
   background: rgba(0, 0, 0, 0.52);
 }
 
+.prompt-bar.as-dialog .pb-mention {
+  bottom: auto;
+  top: calc(100% + 6px);
+}
+
 .prompt-bar.as-dialog {
   position: fixed;
   z-index: 41;
@@ -1183,7 +1373,8 @@ function run() {
   top: 50%;
   width: min(94vw, 880px);
   max-height: 88vh;
-  overflow: auto;
+  /* 配置面板向上弹出，不能被滚动容器裁掉 */
+  overflow: visible;
   padding: 14px 16px 16px;
   transform: translate(-50%, -50%);
   box-shadow: 0 32px 80px rgba(0, 0, 0, 0.6);
@@ -1682,11 +1873,15 @@ function run() {
 }
 
 /* @ 引用面板 */
+.pb-input-wrap {
+  position: relative;
+}
+
 .pb-mention {
   position: absolute;
   z-index: 40;
-  left: 8px;
-  right: 8px;
+  left: 0;
+  right: 0;
   bottom: calc(100% + 6px);
   max-height: 340px;
   overflow: hidden;
@@ -1962,6 +2157,250 @@ function run() {
   background: var(--cv-surface);
   color: var(--cv-text);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+/* 模型选择：按供应商分组的弹层（替代原生 select） */
+.model-pick {
+  position: relative;
+}
+
+.model-btn {
+  max-width: 240px;
+}
+
+.model-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-btn.open {
+  border-color: var(--cv-accent-line);
+}
+
+.model-pop {
+  position: absolute;
+  z-index: 62;
+  bottom: calc(100% + 8px);
+  left: 0;
+  width: 312px;
+  max-height: 56vh;
+  overflow: auto;
+  padding: 6px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 12px;
+  background: var(--cv-popover);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5);
+}
+
+.mp-head {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--cv-divider);
+  background: transparent;
+  color: var(--cv-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.mp-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.mp-list {
+  display: flex;
+  flex-direction: column;
+  padding-top: 4px;
+}
+
+.mp-list button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--cv-text);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mp-list button:hover {
+  background: var(--cv-surface-3);
+}
+
+.mp-list button.on {
+  background: var(--cv-surface-3);
+}
+
+.mp-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mp-count {
+  color: var(--cv-faint);
+  font-size: 10.5px;
+}
+
+.mp-empty {
+  padding: 14px 10px;
+  color: var(--cv-faint);
+  font-size: 11.5px;
+  text-align: center;
+}
+
+/* 配置胶囊：9:16 | 480P | 5s | 1个 ⌄ */
+.cfg-pill-wrap {
+  position: relative;
+}
+
+.cfg-pill {
+  display: inline-flex;
+  height: 28px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 11px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 999px;
+  background: var(--cv-surface);
+  color: var(--cv-text);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.cfg-pill:hover,
+.cfg-pill.open {
+  border-color: var(--cv-accent-line);
+}
+
+.cfg-pill .caret {
+  margin-left: 1px;
+  opacity: 0.6;
+}
+
+.pill-sep {
+  width: 1px;
+  height: 11px;
+  background: var(--cv-divider);
+}
+
+.pill-shape,
+.cfp-shape {
+  display: inline-block;
+  border: 1.2px solid currentColor;
+  border-radius: 2px;
+  opacity: 0.85;
+}
+
+/* 配置面板：向上弹出 */
+.cfg-pop {
+  position: absolute;
+  z-index: 60;
+  bottom: calc(100% + 8px);
+  left: 0;
+  width: 304px;
+  max-height: 60vh;
+  overflow: auto;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 12px;
+  background: var(--cv-popover);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5);
+}
+
+.cfp-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 9px 2px 6px;
+  color: var(--cv-muted);
+  font-size: 11px;
+}
+
+.cfp-label:first-child {
+  margin-top: 0;
+}
+
+.cfp-label em {
+  color: var(--cv-text);
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.cfp-ratios {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.cfp-ratios button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 2px 5px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--cv-muted);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.cfp-ratios button em {
+  font-style: normal;
+}
+
+.cfp-ratios button.on {
+  border-color: var(--cv-accent-line);
+  background: var(--cv-surface-3);
+  color: var(--cv-text);
+}
+
+.cfp-grid {
+  display: grid;
+  gap: 6px;
+}
+
+.cfp-grid.two {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.cfp-grid.three {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.cfp-grid button {
+  height: 28px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--cv-muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.cfp-grid button.on {
+  border-color: var(--cv-accent-line);
+  background: var(--cv-surface-3);
+  color: var(--cv-text);
+}
+
+.cfp-range {
+  width: 100%;
+  accent-color: var(--cv-accent);
 }
 
 .cfg-text {
