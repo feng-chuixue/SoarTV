@@ -1,7 +1,7 @@
 <template>
   <div
     class="prompt-bar"
-    :class="{ expanded, running }"
+    :class="{ running }"
     :style="{ left: `${left}px`, top: `${top}px`, width: `${width}px` }"
     @pointerdown.stop
     @wheel.stop
@@ -75,8 +75,8 @@
           <b>{{ fontSize }}</b>
           <button type="button" @click="stepFont(1)">+</button>
         </div>
-        <button type="button" class="ghost icon" :title="expanded ? '收起面板' : '放大编辑'" @click="$emit('toggle-expand')">
-          <el-icon :size="13"><component :is="expanded ? Close : FullScreen" /></el-icon>
+        <button type="button" class="ghost icon" title="放大编辑（弹窗）" @click="openEditor">
+          <el-icon :size="13"><FullScreen /></el-icon>
         </button>
         <button type="button" class="ghost icon" title="关闭（Esc）" @click="$emit('close')">
           <el-icon :size="13"><Close /></el-icon>
@@ -227,6 +227,95 @@
         </button>
       </div>
     </div>
+
+    <!-- 放大编辑：独立弹窗，避免在小浮条里挤着写长提示词 -->
+    <el-dialog
+      :model-value="editorOpen ?? false"
+      class="prompt-editor-dialog"
+      width="min(94vw, 880px)"
+      top="6vh"
+      :show-close="false"
+      append-to-body
+      destroy-on-close
+      @update:model-value="(v: boolean) => emit('update:editorOpen', v)"
+      @opened="focusEditor"
+    >
+      <template #header>
+        <div class="pe-head">
+          <span class="pe-title">
+            <el-icon :size="14"><EditPen /></el-icon>
+            {{ spec.label }} · {{ data.type === 'TEXT' ? '文本内容' : '提示词' }}
+          </span>
+          <div class="pe-head-right">
+            <div class="font-ctl" title="编辑区字号">
+              <button type="button" @click="stepFont(-1)">−</button>
+              <b>{{ fontSize }}</b>
+              <button type="button" @click="stepFont(1)">+</button>
+            </div>
+            <button type="button" class="ghost icon" title="关闭（Esc）" @click="closeEditor">
+              <el-icon :size="14"><Close /></el-icon>
+            </button>
+          </div>
+        </div>
+      </template>
+
+      <div class="pe-body">
+        <textarea
+          ref="editorEl"
+          v-model="editorText"
+          class="pe-input"
+          :style="{ fontSize: `${editorFontSize}px` }"
+          :placeholder="placeholder"
+          @change="actions.commit()"
+          @keydown.stop="onEditorKeydown"
+        />
+
+        <!-- 常用提示词：弹窗里也能直接用，不用退出去点浮条 -->
+        <div class="pe-quick">
+          <span class="pe-quick-label">通用提示词</span>
+          <button
+            v-for="item in commonPrompts"
+            :key="item.label"
+            type="button"
+            class="pe-chip"
+            @click="prependCommon(item.text)"
+          >
+            {{ item.label }}
+          </button>
+          <button
+            v-for="item in PRESETS"
+            :key="item.label"
+            type="button"
+            class="pe-chip preset"
+            @click="appendPreset(item.text)"
+          >
+            {{ item.label }}
+          </button>
+        </div>
+      </div>
+
+      <template #footer>
+        <div class="pe-foot">
+          <span class="pe-hint">{{ canGenerate ? '⌘↵ 生成 · Esc 关闭' : 'Esc 关闭' }}</span>
+          <button
+            v-if="canGenerate"
+            type="button"
+            class="pe-send"
+            :class="{ stop: running }"
+            :disabled="!running && !canRun"
+            :title="running ? '取消生成' : '生成（⌘↵）'"
+            @click="runInEditor"
+          >
+            <el-icon :size="13"><component :is="running ? Close : MagicStick" /></el-icon>
+            <span>{{ running ? '取消' : '生成' }}</span>
+            <em>⚡ {{ costText }}</em>
+          </button>
+          <button v-else type="button" class="pe-send" @click="closeEditor">
+            <span>完成</span>
+          </button>
+        </div>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -238,6 +327,7 @@ import {
   Close,
   Collection,
   Document,
+  EditPen,
   FullScreen,
   Headset,
   Histogram,
@@ -276,7 +366,8 @@ const props = defineProps<{
   left: number
   top: number
   width: number
-  expanded?: boolean
+  /** 放大编辑弹窗是否打开（由画布统一管理，便于暂停画布快捷键） */
+  editorOpen?: boolean
   pickConnect?: boolean
   mediaNodes?: MediaOption[]
   /** 连线连接到当前节点的上游媒体，展示为「关联资产」 */
@@ -285,8 +376,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'close'): void
-  (e: 'toggle-expand'): void
   (e: 'toggle-pick'): void
+  (e: 'update:editorOpen', value: boolean): void
 }>()
 
 const actions = inject(CANVAS_ACTIONS)!
@@ -301,6 +392,67 @@ watch(boxHeight, (value) => localStorage.setItem(HEIGHT_KEY, String(value)))
 const menu = ref<'canvas' | 'preset' | 'common' | null>(null)
 const mediaNodes = computed(() => props.mediaNodes ?? [])
 const linked = computed(() => props.linkedAssets ?? [])
+
+/** 放大编辑弹窗：独立大输入区，不再把画布上的小浮条撑高。 */
+const editorEl = ref<HTMLTextAreaElement | null>(null)
+/** 弹窗里字大一点更好读，跟浮条字号联动但放大 3px。 */
+const editorFontSize = computed(() => Math.min(24, fontSize.value + 3))
+/**
+ * 弹窗编辑的字段随节点类型走：TEXT 节点编辑正文（data.text），
+ * 其余节点编辑提示词（data.prompt）。两者共用同一个弹窗。
+ */
+const editorText = computed({
+  get: () =>
+    props.data.type === 'TEXT'
+      ? props.data.text ?? ''
+      : props.data.prompt ?? '',
+  set: (value: string) => {
+    if (props.data.type === 'TEXT') {
+      props.data.text = value
+    } else {
+      props.data.prompt = value
+    }
+  }
+})
+
+function openEditor() {
+  emit('update:editorOpen', true)
+}
+
+function closeEditor() {
+  emit('update:editorOpen', false)
+}
+
+/** 弹窗输入区：Esc 关闭、⌘↵ 生成。父级画布有全局快捷键，这里必须自己拦。 */
+function onEditorKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    closeEditor()
+    return
+  }
+  if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+    if (!canGenerate.value) return
+    event.preventDefault()
+    event.stopPropagation()
+    runInEditor()
+  }
+}
+
+function focusEditor() {
+  editorEl.value?.focus()
+  const len = editorEl.value?.value.length ?? 0
+  editorEl.value?.setSelectionRange(len, len)
+}
+
+/** 弹窗里点生成：先落库再触发生成，然后关掉弹窗看画布。 */
+function runInEditor() {
+  actions.commit()
+  if (!running.value) {
+    closeEditor()
+  }
+  run()
+}
 
 const PRESETS = [
   { label: '电影感', text: '电影级光影，浅景深，35mm 镜头，细腻胶片颗粒' },
@@ -361,6 +513,8 @@ const effectiveModelKey = computed(() =>
   props.data.modelKey?.trim() || defaultModel.value?.modelKey || '')
 const running = computed(() => props.data.status === 'RUNNING')
 const canRun = computed(() => !!props.data.prompt.trim() || !!props.data.text?.trim())
+/** 纯文本节点没有生成动作，弹窗里只做编辑保存。 */
+const canGenerate = computed(() => props.data.type !== 'TEXT')
 /** 参考素材条：数据挂在节点上，随画布一起保存。 */
 const refs = computed<ReferenceItem[]>(() => {
   if (!Array.isArray(props.data.references)) {
@@ -639,6 +793,8 @@ const placeholder = computed(() => {
       return '写下要配音的台词或旁白'
     case 'SCRIPT':
       return '写整体要求：题材、人物、集数、每镜时长'
+    case 'TEXT':
+      return spec.value.placeholder || '写下文本内容'
     default:
       return spec.value.placeholder || '描述你想生成的内容'
   }
@@ -1267,8 +1423,215 @@ function run() {
   background: var(--cv-surface-3);
   color: var(--cv-text);
 }
+</style>
 
-.prompt-bar.expanded .pb-input {
-  height: 260px !important;
+<style>
+/* 提示词放大编辑弹窗：挂到 body 上，不能用 scoped。 */
+.prompt-editor-dialog {
+  border-radius: 14px;
+}
+
+.prompt-editor-dialog .el-dialog__header {
+  margin: 0;
+  padding: 14px 18px 10px;
+  border-bottom: 1px solid var(--cv-divider);
+}
+
+.prompt-editor-dialog .el-dialog__body {
+  padding: 14px 18px 6px;
+}
+
+.prompt-editor-dialog .el-dialog__footer {
+  padding: 0 18px 14px;
+}
+
+.pe-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pe-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--cv-text);
+}
+
+.pe-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pe-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pe-input {
+  width: 100%;
+  min-height: 46vh;
+  padding: 14px 16px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 10px;
+  background: var(--cv-surface-2);
+  color: var(--cv-text);
+  line-height: 1.7;
+  font-family: inherit;
+  resize: vertical;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.pe-input:focus {
+  border-color: var(--cv-accent);
+  box-shadow: 0 0 0 3px var(--cv-accent-soft, rgba(139, 124, 246, 0.16));
+}
+
+.pe-input::placeholder {
+  color: var(--cv-faint);
+}
+
+.pe-quick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.pe-quick-label {
+  font-size: 11.5px;
+  color: var(--cv-faint);
+  margin-right: 2px;
+}
+
+.pe-chip {
+  padding: 4px 10px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 999px;
+  background: var(--cv-surface-2);
+  color: var(--cv-text-dim, var(--cv-text));
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease, color 0.12s ease;
+}
+
+.pe-chip:hover {
+  border-color: var(--cv-accent-line);
+  background: var(--cv-surface-3);
+  color: var(--cv-text);
+}
+
+.pe-chip.preset {
+  opacity: 0.82;
+}
+
+.pe-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pe-hint {
+  font-size: 11.5px;
+  color: var(--cv-faint);
+}
+
+.pe-send {
+  display: inline-flex;
+  height: 34px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--cv-accent);
+  color: #fff;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pe-send em {
+  padding-left: 6px;
+  border-left: 1px solid rgba(255, 255, 255, 0.28);
+  font-size: 11px;
+  font-style: normal;
+}
+
+.pe-send:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.pe-send:disabled {
+  background: var(--cv-surface-3);
+  color: var(--cv-faint);
+  cursor: not-allowed;
+}
+
+.pe-send.stop {
+  background: var(--cv-surface-3);
+  color: var(--cv-text);
+}
+
+/* 弹窗 header 里的字号控件沿用浮条样式（同在 body 上，需补一份） */
+.prompt-editor-dialog .font-ctl {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 26px;
+  padding: 0 4px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 7px;
+  background: var(--cv-surface-2);
+}
+
+.prompt-editor-dialog .font-ctl button {
+  width: 18px;
+  height: 20px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--cv-text-dim, var(--cv-text));
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.prompt-editor-dialog .font-ctl button:hover {
+  background: var(--cv-surface-3);
+  color: var(--cv-text);
+}
+
+.prompt-editor-dialog .font-ctl b {
+  min-width: 18px;
+  color: var(--cv-text-dim, var(--cv-text));
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.prompt-editor-dialog .ghost.icon {
+  display: inline-grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--cv-text-dim, var(--cv-text));
+  cursor: pointer;
+}
+
+.prompt-editor-dialog .ghost.icon:hover {
+  background: var(--cv-surface-3);
+  color: var(--cv-text);
 }
 </style>

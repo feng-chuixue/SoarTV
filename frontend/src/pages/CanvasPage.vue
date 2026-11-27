@@ -349,13 +349,13 @@
         :left="promptBarBox.left"
         :top="promptBarBox.top"
         :width="promptBarBox.width"
-        :expanded="promptExpanded"
+        :editor-open="promptEditorOpen"
         :pick-connect="pickConnectFor === promptNode.id"
         :media-nodes="promptMediaNodes"
         :linked-assets="promptLinkedAssets"
         @close="closePrompt"
-        @toggle-expand="promptExpanded = !promptExpanded"
         @toggle-pick="togglePickConnect"
+        @update:editor-open="promptEditorOpen = $event"
       />
 
       <CanvasTrimBar
@@ -943,11 +943,12 @@ const connectMenu = ref<{
 
 /** 画布视口，用于把节点坐标换算成屏幕坐标（浮动提示词条要贴着节点下方）。 */
 const vp = ref({ x: 0, y: 0, zoom: 1 })
-const promptExpanded = ref(false)
+/** 提示词放大编辑弹窗：打开时暂停画布快捷键，避免 Delete/Esc 误触发。 */
+const promptEditorOpen = ref(false)
 const pickConnectFor = ref<string | null>(null)
 function closePrompt() {
+  promptEditorOpen.value = false
   pickConnectFor.value = null
-  promptExpanded.value = false
   nodes.value.forEach((node) => {
     node.selected = false
   })
@@ -994,10 +995,9 @@ function promptBarLayout(node: Node) {
   const viewportWidth = window.innerWidth
   const viewportHeight = window.innerHeight
   const available = Math.max(320, viewportWidth - 80)
-  const barWidth = promptExpanded.value
-    ? Math.min(1200, available)
-    : Math.round(Math.min(960, Math.max(820, width * scale * 1.5), available))
-  const barHeight = promptExpanded.value ? 500 : 340
+  // 放大编辑已改为独立弹窗，浮条不再需要「展开」态，固定按常规宽度排布。
+  const barWidth = Math.round(Math.min(960, Math.max(820, width * scale * 1.5), available))
+  const barHeight = 340
   const nodeBottom = view.y + (node.position.y + height) * scale
   return { view, scale, width, height, viewportWidth, viewportHeight, barWidth, barHeight, nodeBottom }
 }
@@ -1040,12 +1040,6 @@ watch(
     }
   }
 )
-
-watch(promptExpanded, (expanded) => {
-  if (expanded && promptNode.value) {
-    void nextTick(ensurePromptBarBelow)
-  }
-})
 
 const promptMediaNodes = computed(() =>
   nodes.value
@@ -4492,6 +4486,12 @@ function onKeydown(event: KeyboardEvent) {
   const target = event.target as HTMLElement | null
   const editing = !!target?.closest('input, textarea, select, [contenteditable="true"]')
   const meta = event.metaKey || event.ctrlKey
+
+  // 提示词放大编辑弹窗打开时，画布快捷键（Delete / Esc / 各种组合键）一律让位，
+  // 否则在弹窗里按 Delete 会把画布节点删掉。
+  if (promptEditorOpen.value) {
+    return
+  }
 
   if (event.key === 'Escape') {
     addOpen.value = false
