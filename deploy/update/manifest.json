@@ -1,5 +1,5 @@
 {
-  "version": "1.2.12",
-  "notes": "移除参考同时断开画布连线",
+  "version": "1.2.13",
+  "notes": "视频时长按模型实际区间限制",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
