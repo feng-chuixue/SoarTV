@@ -149,7 +149,13 @@
     />
 
     <!-- @ 引用：优先列已连接的资产，没有连接时列画布上的节点 -->
-    <div v-if="mentionOpen && mentionWhere === 'bar'" class="pb-mention" @pointerdown.stop.prevent @wheel.stop>
+    <div
+      v-if="mentionOpen && mentionWhere === 'bar'"
+      class="pb-mention"
+      :style="editorOpen && mentionPos ? { left: `${mentionPos.left}px`, top: `${mentionPos.top}px`, maxHeight: `${mentionPos.maxHeight}px` } : undefined"
+      @pointerdown.stop.prevent
+      @wheel.stop
+    >
       <div class="pm-search">
         <el-icon :size="13"><Search /></el-icon>
         <input v-model="mentionQuery" placeholder="搜索节点、素材" @input="mentionIndex = 0" />
@@ -682,6 +688,38 @@ function syncFromDom() {
   })
 }
 
+/** 放大态下 @ 面板跟随光标：算出光标相对输入框的位置，空间不够就往上翻。 */
+const mentionPos = ref<{ left: number; top: number; maxHeight: number } | null>(null)
+
+function updateMentionPos() {
+  const el = editorBoxRef.value
+  const wrap = el?.parentElement
+  const sel = window.getSelection()
+  if (!el || !wrap || !sel || !sel.rangeCount) {
+    mentionPos.value = null
+    return
+  }
+  const range = sel.getRangeAt(0).cloneRange()
+  range.collapse(true)
+  const rects = range.getClientRects()
+  const caret = rects.length ? rects[0] : range.getBoundingClientRect()
+  const box = wrap.getBoundingClientRect()
+  if (!caret || (!caret.width && !caret.height && !caret.top)) {
+    mentionPos.value = null
+    return
+  }
+  const left = Math.max(8, Math.min(caret.left - box.left, box.width - 320))
+  const spaceBelow = box.height - (caret.bottom - box.top) - 12
+  const spaceAbove = caret.top - box.top - 12
+  const placeAbove = spaceBelow < 200 && spaceAbove > spaceBelow
+  const maxHeight = Math.max(120, Math.min(340, placeAbove ? spaceAbove : spaceBelow))
+  mentionPos.value = {
+    left,
+    top: placeAbove ? Math.max(8, caret.top - box.top - maxHeight - 6) : caret.bottom - box.top + 6,
+    maxHeight
+  }
+}
+
 function onRichInput() {
   syncFromDom()
   const before = textBeforeCaret()
@@ -694,6 +732,7 @@ function onRichInput() {
   mentionQuery.value = match[2]
   mentionIndex.value = 0
   mentionOpen.value = true
+  nextTick(() => updateMentionPos())
 }
 
 /** 点面板按钮已经 preventDefault 阻止失焦；这里是点到别处时的兜底。 */
@@ -1362,8 +1401,13 @@ function run() {
 }
 
 .prompt-bar.as-dialog .pb-mention {
+  /* 放大态浮在输入框内部左上角：贴着 @ 的位置，不会跑出面板底部 */
   bottom: auto;
-  top: calc(100% + 6px);
+  top: 10px;
+  left: 10px;
+  right: auto;
+  width: min(420px, calc(100% - 20px));
+  max-height: calc(100% - 20px);
 }
 
 .prompt-bar.as-dialog {
