@@ -194,9 +194,12 @@ async function applyUpdate() {
       }
       const url = new URL(window.location.href)
       url.searchParams.set('_v', String(Date.now()))
+      // 直接跳到带时间戳的地址：换成 location.href 而不是 reload，
+      // reload 会命中 webview 缓存的旧 index.html，等于白刷。
       window.location.replace(url.toString())
-      // webview 偶尔吞掉 replace：2 秒后兜底再刷一次
-      window.setTimeout(() => window.location.reload(), 2000)
+      window.setTimeout(() => {
+        window.location.href = url.toString()
+      }, 1500)
     } else {
       updateState.value = 'ready'
       ElMessage.warning('更新未生效，请重试')
