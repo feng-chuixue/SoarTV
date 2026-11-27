@@ -58,7 +58,9 @@ public class AgentService {
             3. 新增节点后要连到相关的上游/下游用 canvas_connect_nodes，一次调用只连一条线。
             4. 一次最多 20 个动作；用户要的就是做完，不要停在中间问「要不要继续」，也不要说「先做第一步、等你确认」。动作接近上限时把剩下的留在下一轮，但默认一次做完。
             5. 生成图片/视频/音频前，节点必须已经有 prompt；没有就先用 canvas_update_node 写上。
-            6. 完成后用简体中文简短说明做了什么（不要复述工具参数），不要输出 JSON。
+            6. 只有真正调用工具才会改动画布。这一轮如果没能调用任何工具，就如实说「这轮没有改动画布」，
+               绝对不要用「已修改」「已更新」「改好了」这类说法糊弄用户。
+            7. 完成后用简体中文简短说明做了什么（不要复述工具参数），不要输出 JSON 代码块。
             """;
 
     private final ModelChannelMapper channelMapper;
@@ -130,6 +132,11 @@ public class AgentService {
                     reply = text.trim();
                 }
             }
+        }
+        // 模型声称改完了但一个工具都没调：直接纠正，避免用户以为画布已经变了
+        if (actions.isEmpty() && claimsDone(reply)) {
+            reply = "这轮没有产生任何画布操作（当前文本模型可能不支持工具调用）。"
+                    + "换个支持 function calling 的文本模型，或者直接点名「把哪几个节点改成什么」，我再执行。";
         }
         if (reply.isBlank()) {
             reply = actions.isEmpty() ? "我没找到要改的地方，可以再说得具体一点。" : summarize(actions);
@@ -279,6 +286,16 @@ public class AgentService {
             return (before + "\n" + after).trim();
         }
         return text.replace("```json", "").replace("```", "").trim();
+    }
+
+    /** 回复里出现「已修改 / 已完成」这类说法，但本轮没有任何工具调用。 */
+    private boolean claimsDone(String reply) {
+        if (reply == null || reply.isBlank()) {
+            return false;
+        }
+        String text = reply.replace(" ", "");
+        return text.contains("已修改") || text.contains("已更新") || text.contains("已完成")
+                || text.contains("改好了") || text.contains("已调整") || text.contains("已处理");
     }
 
     private String summarize(List<Map<String, Object>> actions) {

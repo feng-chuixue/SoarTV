@@ -72,6 +72,7 @@
             </div>
             <p v-if="turn.status === 'loading'" class="ag-run"><i />思考中…</p>
             <p v-else-if="turn.status === 'running'" class="ag-run"><i />正在改画布…</p>
+            <p v-if="turn.status === 'done' && !turn.actions?.length" class="ag-noop">本轮没有产生画布修改</p>
             <p v-if="turn.result" class="ag-result">{{ turn.result }}</p>
             <p v-if="turn.error" class="ag-error">{{ turn.error }}</p>
           </div>
@@ -679,8 +680,8 @@ defineExpose({ send })
   flex: 0 0 auto;
   padding: 0 6px;
   border-radius: 4px;
-  background: rgba(56, 189, 193, 0.16);
-  color: #4fd1d6;
+  background: rgba(127, 127, 127, 0.16);
+  color: var(--cv-text, inherit);
   line-height: 17px;
 }
 
@@ -715,7 +716,13 @@ defineExpose({ send })
 
 .ag-result {
   margin-top: 6px;
-  color: #4fd1d6;
+  color: var(--cv-muted);
+  font-size: 11px;
+}
+
+.ag-noop {
+  margin-top: 6px;
+  color: #e0a03a;
   font-size: 11px;
 }
 
