@@ -1,5 +1,5 @@
 {
-  "version": "1.2.23",
-  "notes": "插件中心改为一个渠道一个插件",
+  "version": "1.2.24",
+  "notes": "加入协作免本地项目、先拉后推",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
