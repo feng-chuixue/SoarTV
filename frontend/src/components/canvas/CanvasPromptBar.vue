@@ -1206,7 +1206,12 @@ const qualityOptions = computed<SelectOption[]>(() => {
 /** 时长滑块：官方给了档位就吸附到最近的合法值，否则 1~15s 任选。 */
 const durationNumber = computed(() => {
   const value = Number(props.data.duration)
-  return Number.isFinite(value) && value > 0 ? value : 5
+  const range = durationRange.value
+  // 旧数据可能是 30，但当前模型只到 15：显示时夹到模型允许的区间
+  if (!Number.isFinite(value) || value <= 0) {
+    return range.min
+  }
+  return Math.min(range.max, Math.max(range.min, value))
 })
 
 const durationRange = computed(() => {
@@ -1217,6 +1222,15 @@ const durationRange = computed(() => {
     return { min: Math.min(...values), max: Math.max(...values) }
   }
   return { min: 1, max: 15 }
+})
+
+// 模型档位加载完（或旧数据超范围）后把节点上的时长收敛回合法值
+watch(durationNumber, (value) => {
+  const raw = Number(props.data.duration)
+  if (Number.isFinite(raw) && Math.abs(raw - value) > 0.001) {
+    props.data.duration = String(value)
+    actions.commit()
+  }
 })
 
 function setDurationNumber(event: Event) {

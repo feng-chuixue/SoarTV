@@ -56,7 +56,7 @@ public class ModelOptionsService {
         List<ModelDtos.OptionItem> qualities = "IMAGE".equals(cap)
                 ? optionsOf(schema, "size", "image_size", "quality")
                 : optionsOf(schema, "resolution", "quality");
-        List<ModelDtos.OptionItem> durations = optionsOf(schema, "duration");
+        List<ModelDtos.OptionItem> durations = durationOptions(schema);
         return new ModelDtos.ModelOptions(key, "provider", ratios, qualities, durations);
     }
 
@@ -96,6 +96,45 @@ public class ModelOptionsService {
             out.put(entry.getKey(), spec);
         });
         return out;
+    }
+
+    /**
+     * 视频时长档位。
+     *
+     * <p>目录里 duration 的 enum 常给到 30（"部分线路支持到 30 秒"），但多数线路只到 15。
+     * 参数描述里写了主区间（如「4~15 秒任意整数，部分线路支持到 30 秒」）时，按主区间裁剪，
+     * 免得界面把 30 当成默认能力，用户选了上游直接报错。
+     */
+    private List<ModelDtos.OptionItem> durationOptions(JsonNode schema) {
+        List<ModelDtos.OptionItem> all = optionsOf(schema, "duration");
+        if (all.isEmpty()) {
+            return all;
+        }
+        JsonNode param = schema.path("duration");
+        String description = param.path("description").asText("");
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("(\\d+)\\s*[~～-]\\s*(\\d+)\\s*秒")
+                .matcher(description);
+        if (!matcher.find()) {
+            return all;
+        }
+        int min = Integer.parseInt(matcher.group(1));
+        int max = Integer.parseInt(matcher.group(2));
+        if (max <= min) {
+            return all;
+        }
+        List<ModelDtos.OptionItem> clipped = new ArrayList<>();
+        for (ModelDtos.OptionItem item : all) {
+            try {
+                int value = Integer.parseInt(item.value().trim());
+                if (value >= min && value <= max) {
+                    clipped.add(item);
+                }
+            } catch (NumberFormatException e) {
+                clipped.add(item);
+            }
+        }
+        return clipped.isEmpty() ? all : clipped;
     }
 
     /** 按优先级取第一个存在的参数选项；label 用中文，缺省用 value 本身。 */
