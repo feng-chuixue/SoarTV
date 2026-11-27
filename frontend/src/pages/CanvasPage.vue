@@ -1,6 +1,7 @@
 <template>
   <div
     class="canvas-root"
+    :class="{ 'is-dragging': nodeDragging }"
     :data-theme="appearance.theme"
     @contextmenu.prevent
     @dragover.prevent="dragging = true"
@@ -1822,7 +1823,7 @@ const structureKey = computed(() => {
   return JSON.stringify({ brief, links })
 })
 
-watch(structureKey, () => {
+const historyWatcher = watch(structureKey, () => {
   // 远端改动不该进本地撤销栈，否则 ⌘Z 会把别人的操作一起撤掉
   if (suppressHistory || applyingHistory || !hydrated || remoteDepth > 0) {
     return
@@ -1830,7 +1831,7 @@ watch(structureKey, () => {
   scheduleHistory()
 })
 
-watch(
+const graphWatcher = watch(
   () => [nodes.value, edges.value],
   () => {
     if (!hydrated) {
@@ -2282,6 +2283,10 @@ const SNAP_DISTANCE = 8
 
 function onNodeDragStart() {
   nodeDragging.value = true
+  // 拖动一次会有几十帧：这两处 watch 每帧都会整图 stringify / deep 遍历，
+  // 资产越多越重。拖动期间暂停，松手时统一补算一次即可。
+  historyWatcher.pause()
+  graphWatcher.pause()
 }
 
 /** 节点绝对坐标：挂组的成员按父背板位置换算。 */
@@ -2329,6 +2334,10 @@ function onNodeDrag({ node, nodes: draggedNodes }: { node: Node; nodes: Node[] }
 /** 在其余节点中找最近的边/中心对齐线，返回吸附位移与参照线位置。 */
 function computeSnap(node: Node): { dx: number; dy: number; gx: number | null; gy: number | null } {
   const self = nodeAlignLines(node)
+  const selfMinX = Math.min(...self.xs)
+  const selfMaxX = Math.max(...self.xs)
+  const selfMinY = Math.min(...self.ys)
+  const selfMaxY = Math.max(...self.ys)
   let bestX: { delta: number; at: number } | null = null
   let bestY: { delta: number; at: number } | null = null
   for (const other of nodes.value) {
@@ -2336,19 +2345,31 @@ function computeSnap(node: Node): { dx: number; dy: number; gx: number | null; g
       continue
     }
     const otherLines = nodeAlignLines(other)
-    for (const x of self.xs) {
-      for (const cx of otherLines.xs) {
-        const d = cx - x
-        if (Math.abs(d) <= SNAP_DISTANCE && (!bestX || Math.abs(d) < Math.abs(bestX.delta))) {
-          bestX = { delta: d, at: cx }
+    // 先按对齐线整体范围粗筛：离得远的节点不可能吸附，跳过 3×3 内层循环。
+    const nearX = Math.max(...otherLines.xs) >= selfMinX - SNAP_DISTANCE
+      && Math.min(...otherLines.xs) <= selfMaxX + SNAP_DISTANCE
+    const nearY = Math.max(...otherLines.ys) >= selfMinY - SNAP_DISTANCE
+      && Math.min(...otherLines.ys) <= selfMaxY + SNAP_DISTANCE
+    if (!nearX && !nearY) {
+      continue
+    }
+    if (nearX) {
+      for (const x of self.xs) {
+        for (const cx of otherLines.xs) {
+          const d = cx - x
+          if (Math.abs(d) <= SNAP_DISTANCE && (!bestX || Math.abs(d) < Math.abs(bestX.delta))) {
+            bestX = { delta: d, at: cx }
+          }
         }
       }
     }
-    for (const y of self.ys) {
-      for (const cy of otherLines.ys) {
-        const d = cy - y
-        if (Math.abs(d) <= SNAP_DISTANCE && (!bestY || Math.abs(d) < Math.abs(bestY.delta))) {
-          bestY = { delta: d, at: cy }
+    if (nearY) {
+      for (const y of self.ys) {
+        for (const cy of otherLines.ys) {
+          const d = cy - y
+          if (Math.abs(d) <= SNAP_DISTANCE && (!bestY || Math.abs(d) < Math.abs(bestY.delta))) {
+            bestY = { delta: d, at: cy }
+          }
         }
       }
     }
@@ -2378,6 +2399,11 @@ function onNodeDragStop(payload: { node: Node; nodes: Node[] }) {
   if (payload.nodes.length <= 1) {
     applySelection([payload.node.id])
   }
+  // 恢复拖动期间暂停的两处全图 watch，并补一次协作差异。
+  // resume 后 watch 内部的调度可能自己补一帧，这里的显式调用由 60ms 定时器合并，不会重复发。
+  historyWatcher.resume()
+  graphWatcher.resume()
+  scheduleCollabFlush()
   commit()
 }
 
@@ -2441,6 +2467,14 @@ watch([selectedIds, nodeDragging], () => {
   groupMenuOpen.value = false
   if (batchConnectActive.value && selectedIds.value.length < 2) {
     batchConnectActive.value = false
+  }
+})
+
+// 兜底：拖动被异常中断（例如 Esc 取消）时也要放开 watcher，避免保存/协作永久停摆。
+watch(nodeDragging, (dragging, wasDragging) => {
+  if (wasDragging && !dragging) {
+    historyWatcher.resume()
+    graphWatcher.resume()
   }
 })
 
@@ -5663,6 +5697,13 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
 </style>
 
 <style>
+/* 拖动期间关掉节点卡片的过渡与毛玻璃：资产多时这两项会让每帧重绘成倍放大。 */
+.canvas-root.is-dragging .cv-node,
+.canvas-root.is-dragging .node-tools {
+  transition: none !important;
+  backdrop-filter: none !important;
+}
+
 /* 节点预览 / 信息弹窗：dialog 挂到 body，故用全局样式。 */
 .node-preview-dialog,
 .node-info-dialog {
