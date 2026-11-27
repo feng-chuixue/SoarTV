@@ -173,18 +173,24 @@
                   <el-form-item label="接口格式">
                     <el-select v-model="advForm.protocol" filterable clearable style="width: 100%" placeholder="按渠道协议自动（内置实现）">
                       <el-option label="按渠道协议自动（内置实现）" value="" />
-                      <el-option
-                        v-for="item in orderedProtocolOptions"
-                        :key="item.value"
-                        :label="`${item.label} · ${item.request}`"
-                        :value="item.value"
+                      <el-option-group
+                        v-for="group in protocolGroups"
+                        :key="group.name"
+                        :label="group.name"
                       >
-                        <span>{{ item.label }} · {{ item.request }}</span>
-                        <span
-                          v-if="item.recommended"
-                          style="float: right; margin-left: 12px; color: var(--accent); font-size: 11px"
-                        >当前服务商推荐</span>
-                      </el-option>
+                        <el-option
+                          v-for="item in group.items"
+                          :key="item.value"
+                          :label="`${item.label} · ${item.request}`"
+                          :value="item.value"
+                        >
+                          <span>{{ item.label }} · {{ item.request }}</span>
+                          <span
+                            v-if="item.recommended"
+                            style="float: right; margin-left: 12px; color: var(--accent); font-size: 11px"
+                          >当前服务商推荐</span>
+                        </el-option>
+                      </el-option-group>
                     </el-select>
                     <p class="proto-hint">{{ selectedProtocolHint }}</p>
                   </el-form-item>
@@ -582,6 +588,28 @@ const orderedProtocolOptions = computed(() => {
     .map((item) => ({ ...item, recommended: false }))
   return hit ? [{ ...hit, recommended: true }, ...rest] : rest
 })
+/** 69 个接口按厂商分组，避免在一长串里找；当前服务商的接口单独置顶。 */
+const protocolGroups = computed(() => {
+  const recommended = orderedProtocolOptions.value.filter((item) => item.recommended)
+  const groups = new Map<string, typeof orderedProtocolOptions.value>()
+  for (const item of orderedProtocolOptions.value) {
+    if (item.recommended) {
+      continue
+    }
+    const key = (item.label.split(/[\s·\-]/)[0] || '其它').trim()
+    const list = groups.get(key) ?? []
+    list.push(item)
+    groups.set(key, list)
+  }
+  const out = [...groups.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0], 'zh-Hans-CN'))
+    .map(([name, items]) => ({ name, items }))
+  if (recommended.length) {
+    out.unshift({ name: '当前服务商推荐', items: recommended })
+  }
+  return out
+})
+
 const selectedProtocolHint = computed(() => {
   const base = selectedProtocol.value
     ? `${selectedProtocol.value.label} · ${selectedProtocol.value.request} · ${selectedProtocol.value.builtin ? '内置接口' : '插件中心安装'}；生成时按这份清单拼装请求。`
