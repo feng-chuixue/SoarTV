@@ -8,7 +8,13 @@
     @dragleave.self="dragging = false"
     @drop.prevent="onDrop"
   >
-    <div ref="stageRef" class="stage" @pointermove="onStagePointerMove" @pointerleave="onStageLeave">
+    <div
+      ref="stageRef"
+      class="stage"
+      @pointermove="onStagePointerMove"
+      @pointerleave="onStageLeave"
+      @contextmenu.capture="onStageContextMenuCapture"
+    >
       <!-- selection-mode 用 Full：Partial 会让 Vue Flow 每次平移/缩放都遍历全部节点算相交，
            500 节点实测滚轮 P95 从 16.7ms 劣化到 50ms -->
       <VueFlow
@@ -102,6 +108,9 @@
         </button>
         <button type="button" class="cap-btn" @click.stop="saveSelectionToAssets">
           <el-icon :size="13"><FolderAdd /></el-icon> 保存到资产
+        </button>
+        <button type="button" class="cap-btn danger" title="删除选中的节点（Delete）" @click.stop="deleteSelection">
+          <el-icon :size="13"><Delete /></el-icon> 删除
         </button>
       </div>
       <!-- 选框右侧批量关联 -->
@@ -1122,6 +1131,19 @@ const menuItems = computed<ContextItem[]>(() => {
   if (menu.value.nodeId) {
     const node = nodeMenu.value
     const items: ContextItem[] = []
+    // 右键的节点在选区里且选区不止一个时，菜单按「整批」给操作（复制 / 下载 / 删除）。
+    const batchSize = selectedIds.value.includes(menu.value.nodeId) ? selectedIds.value.length : 1
+    if (batchSize > 1) {
+      items.push({ section: `已选 ${batchSize} 个节点` })
+      items.push({ id: 'duplicate', label: `复制 ${batchSize} 个节点`, icon: CopyDocument, shortcut: '⌘D' })
+      const downloadable = nodes.value.filter((n) => selectedIds.value.includes(n.id) && n.data.url).length
+      if (downloadable > 1) {
+        items.push({ id: 'download', label: `下载 ${downloadable} 个结果`, icon: Download })
+      }
+      items.push({ divider: true } as ContextItem)
+      items.push({ id: 'delete', label: `删除 ${batchSize} 个节点`, icon: Delete, danger: true, shortcut: 'Delete' })
+      return items
+    }
     if (node && specOf(node.data.type).capability) {
       items.push({ id: 'generate', label: node.data.status === 'ERROR' ? '重新生成' : '生成', icon: MagicStick, shortcut: '⌘↵' })
       items.push({ id: 'duplicate', label: '复制节点', icon: CopyDocument, shortcut: '⌘D' })
@@ -4056,7 +4078,11 @@ function closeFloating(event: PointerEvent) {
 function onNodeContextMenu(payload: { event: MouseEvent | TouchEvent; node: Node }) {
   const event = payload.event as MouseEvent
   event.preventDefault()
-  selectedIds.value = [payload.node.id]
+  // 右键落在已选中的节点上时要保留整个选区：多选后右键是为了一整套批量操作，
+  // 不能一右键就把选区缩成单选（原来就是这样，导致多选后没有「删除选中的」）。
+  if (!selectedIds.value.includes(payload.node.id)) {
+    selectedIds.value = [payload.node.id]
+  }
   menu.value = {
     open: true,
     x: event.clientX,
@@ -4066,8 +4092,47 @@ function onNodeContextMenu(payload: { event: MouseEvent | TouchEvent; node: Node
   }
 }
 
+/** 鼠标位置命中的节点 key（按 DOM 层叠顺序从后往前找，后面的节点压在上面）。 */
+function nodeKeyAtPoint(x: number, y: number): string | null {
+  const elements = document.querySelectorAll<HTMLElement>('.vue-flow__node')
+  for (let i = elements.length - 1; i >= 0; i--) {
+    const rect = elements[i].getBoundingClientRect()
+    if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
+      return elements[i].getAttribute('data-id')
+    }
+  }
+  return null
+}
+
+/**
+ * 框选之后，`.vue-flow__nodesselection-rect` 会盖在选区上方（它是「拖动整组」的抓手），
+ * 右键就落在它身上，Vue Flow 的 node-context-menu 永远收不到——表现就是「框选一堆节点
+ * 再右键，菜单不出来，更没有删除」。这里在捕获阶段兜住：自己算命中节点，按节点菜单处理。
+ */
+function onStageContextMenuCapture(event: MouseEvent) {
+  const target = event.target as HTMLElement | null
+  if (!target?.classList?.contains('vue-flow__nodesselection-rect')) {
+    return
+  }
+  event.preventDefault()
+  event.stopPropagation()
+  const key = nodeKeyAtPoint(event.clientX, event.clientY)
+  const node = key ? findNode(key) : null
+  if (node) {
+    onNodeContextMenu({ event, node: node as unknown as Node })
+    return
+  }
+  onPaneContextMenu(event)
+}
+
 function onPaneContextMenu(event: MouseEvent) {
   event.preventDefault()
+  // 右键落在节点上时 Vue Flow 可能同时发 node-context-menu 和 pane-context-menu，
+  // 后者会把刚选中的节点清掉（菜单还在，删除却只删了一个）。用坐标命中兜住，
+  // 因为 pane 事件里的 target 不一定还是节点内的元素。
+  if (nodeKeyAtPoint(event.clientX, event.clientY)) {
+    return
+  }
   selectedIds.value = []
   menu.value = {
     open: true,
@@ -4089,6 +4154,8 @@ function runMenuCommand(id: string) {
     }
     return
   }
+  // 右键落在多选里时，复制 / 下载 / 删除都按整批执行（与菜单文案一致）
+  const batch = !!nodeId && selectedIds.value.length > 1 && selectedIds.value.includes(nodeId)
   switch (id) {
     case 'generate':
       if (nodeId) {
@@ -4096,7 +4163,9 @@ function runMenuCommand(id: string) {
       }
       break
     case 'duplicate':
-      if (nodeId) {
+      if (batch) {
+        duplicateSelection()
+      } else if (nodeId) {
         duplicateNode(nodeId)
       }
       break
@@ -4109,12 +4178,16 @@ function runMenuCommand(id: string) {
       break
     }
     case 'download':
-      if (nodeId) {
+      if (batch) {
+        downloadSelection()
+      } else if (nodeId) {
         downloadNode(nodeId)
       }
       break
     case 'delete':
-      if (nodeId) {
+      if (batch) {
+        deleteSelection()
+      } else if (nodeId) {
         removeNode(nodeId)
       }
       break
@@ -4784,6 +4857,16 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
 .cap-btn.strong {
   color: var(--cv-accent);
   font-weight: 600;
+}
+
+/* 删除是破坏性操作：悬停才点亮成红色，平时不抢视线 */
+.cap-btn.danger {
+  color: var(--cv-text-faint, var(--cv-dashed));
+}
+
+.cap-btn.danger:hover {
+  background: rgba(239, 68, 68, 0.16);
+  color: #f87171;
 }
 
 .cap-caret {
