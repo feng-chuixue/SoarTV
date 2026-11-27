@@ -165,11 +165,16 @@
           title="点击播放"
           @click.stop="toggleVideoPlay"
         >
-          <img v-if="posterUrl" :src="posterUrl" alt="" class="video-poster" />
-          <template v-else>
-            <el-icon :size="30"><VideoCamera /></el-icon>
-            <span>点击播放</span>
-          </template>
+          <video
+            v-if="!posterUrl"
+            :src="`${data.url}#t=0.1`"
+            class="video-poster"
+            muted
+            playsinline
+            preload="metadata"
+          />
+          <img v-else :src="posterUrl" alt="" class="video-poster" />
+          <span class="video-play-tip">点击播放</span>
         </div>
         <div v-else class="media-empty">
           <el-icon :size="24"><VideoCamera /></el-icon>
@@ -608,17 +613,19 @@ function capturePoster(url: string) {
   const video = document.createElement('video')
   video.muted = true
   video.playsInline = true
-  video.preload = 'metadata'
+  // 要拿到首帧必须真正加载数据，metadata 模式不会触发 loadeddata
+  video.preload = 'auto'
   video.crossOrigin = 'anonymous'
+  let captured = false
   const cleanup = () => {
     video.removeAttribute('src')
     video.load()
   }
-  video.onloadeddata = () => {
-    // 0.1s 处比第 0 帧更稳，避免开头黑场
-    video.currentTime = 0.1
-  }
-  video.onseeked = () => {
+  const grab = () => {
+    if (captured) {
+      return
+    }
+    captured = true
     try {
       const canvas = document.createElement('canvas')
       canvas.width = video.videoWidth
@@ -626,11 +633,21 @@ function capturePoster(url: string) {
       canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height)
       posterUrl.value = canvas.toDataURL('image/jpeg', 0.72)
     } catch {
-      // 跨域视频会污染 canvas，拿不到就继续用图标占位
+      // 跨域视频会污染 canvas，拿不到就继续用静音 video 当封面
     } finally {
       cleanup()
     }
   }
+  video.onloadeddata = () => {
+    // 0.1s 处比第 0 帧更稳，避免开头黑场；seek 不来也要在 800ms 后硬截
+    try {
+      video.currentTime = 0.1
+    } catch {
+      grab()
+    }
+    window.setTimeout(grab, 800)
+  }
+  video.onseeked = grab
   video.onerror = cleanup
   video.src = url
 }
@@ -1375,6 +1392,19 @@ watch(toolsEl, (el) => {
   height: 100%;
   border-radius: 8px;
   object-fit: cover;
+}
+
+.video-play-tip {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(10, 11, 14, 0.62);
+  color: #fff;
+  font-size: 10.5px;
+  pointer-events: none;
+  transform: translateX(-50%);
 }
 
 .media-video-poster span {
