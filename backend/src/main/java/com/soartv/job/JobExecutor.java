@@ -252,10 +252,53 @@ public class JobExecutor {
     }
 
     private void runVideo(GenerationJob job, ModelChannel channel, String apiKey, Map<String, Object> params) {
+        // 内置视频 Provider 之前完全没处理参考素材：画布上的 @ 资产其实没提交。
+        // 这里把本地素材转成 data URL 塞进 images，网关认不认字段名另说，至少不再丢资产。
+        attachReferenceImages(params);
         VideoProvider provider = resolveVideoProvider(channel.getProtocol());
         ProviderRequest request = buildRequest(job, channel, apiKey, params);
         MediaResult result = provider.generate(request);
         storeMedia(job, result, "VIDEO", "生成的视频 #" + job.getId(), "video/mp4");
+    }
+
+    /**
+     * 把 params.references 里的素材换成网关能读的图片数组（images）。
+     * 本地 /files/ 相对地址读文件转 Base64；公网 http(s) 原样保留。
+     */
+    private void attachReferenceImages(Map<String, Object> params) {
+        Object raw = params.get("references");
+        if (!(raw instanceof java.util.Collection<?> items) || items.isEmpty()) {
+            return;
+        }
+        List<String> images = new java.util.ArrayList<>();
+        java.nio.file.Path root = storageService.root();
+        for (Object item : items) {
+            String url = item instanceof Map<?, ?> map ? String.valueOf(map.get("url")) : String.valueOf(item);
+            if (url == null || url.isBlank()) {
+                continue;
+            }
+            if (url.startsWith("/files/")) {
+                java.nio.file.Path file = root.resolve(url.substring("/files/".length())).normalize();
+                if (!file.startsWith(root) || !java.nio.file.Files.isRegularFile(file)) {
+                    continue;
+                }
+                try {
+                    byte[] bytes = java.nio.file.Files.readAllBytes(file);
+                    if (bytes.length > 40L * 1024 * 1024) {
+                        continue;
+                    }
+                    String mime = url.toLowerCase(Locale.ROOT).endsWith(".png") ? "image/png" : "image/jpeg";
+                    images.add("data:" + mime + ";base64," + java.util.Base64.getEncoder().encodeToString(bytes));
+                } catch (Exception e) {
+                    log.warn("参考素材读取失败 {}: {}", url, e.getMessage());
+                }
+            } else if (url.startsWith("http://") || url.startsWith("https://")) {
+                images.add(url);
+            }
+        }
+        if (!images.isEmpty()) {
+            params.put("images", images);
+        }
     }
 
     /** 未绑插件时按能力走内置 Provider。 */

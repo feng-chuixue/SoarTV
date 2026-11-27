@@ -34,6 +34,11 @@ public class OpenAiVideoProvider implements VideoProvider {
         body.put("prompt", request.prompt() == null ? "" : request.prompt());
         body.put("size", request.stringParam("size", "1280x720"));
         body.put("seconds", request.stringParam("duration", "8"));
+        // 参考素材：内置视频链路此前完全没传，画布上的 @ 资产等于白选
+        Object images = request.params().get("images");
+        if (images instanceof java.util.List<?> list && !list.isEmpty()) {
+            body.put("images", list);
+        }
 
         JsonNode created = http.post(request.channel(), request.apiKey(), "/videos", body);
         String taskId = created.path("id").asText(null);
