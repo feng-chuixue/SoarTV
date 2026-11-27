@@ -397,14 +397,63 @@
               <small>同一 Wi-Fi / 网线下，开启共享把地址发给同事，即可一起编辑。无需联网账号。</small>
             </span>
           </button>
-          <button type="button" class="collab-mode" :disabled="cloudConnecting" @click="chooseCloudCollab">
+          <button type="button" class="collab-mode" :disabled="cloudConnecting" @click="startCloudCollab">
             <span class="cm-ico">☁️</span>
             <span class="cm-body">
-              <strong>云端协同</strong>
-              <small>不在同一网络也能用。应用自动连接云端、同步当前项目，之后所有改动自动上传。首次会自动创建云端账号，无需注册。</small>
+              <strong>云端协同 · 创建协作</strong>
+              <small>不在同一网络也能用。自动创建你的云端账号、同步当前项目，并生成一个邀请码。把邀请码发给同事，对方即可加入同一项目一起编辑。</small>
+            </span>
+          </button>
+          <button type="button" class="collab-mode" :disabled="cloudConnecting" @click="openJoinCollab">
+            <span class="cm-ico">🔗</span>
+            <span class="cm-body">
+              <strong>云端协同 · 加入协作</strong>
+              <small>同事把邀请码发给你时，输入邀请码即可加入对方的项目，之后你的改动会自动同步。</small>
             </span>
           </button>
         </div>
+      </el-dialog>
+
+      <!-- 创建协作成功：展示邀请码 -->
+      <el-dialog
+        v-model="inviteResultOpen"
+        title="协作已创建"
+        width="min(92vw, 460px)"
+        class="collab-mode-dialog"
+        append-to-body
+      >
+        <div class="invite-result">
+          <p>把下面的邀请码发给同事，对方在「协作 → 云端协同 · 加入协作」里输入即可加入同一项目：</p>
+          <div class="invite-code">{{ inviteCode }}</div>
+          <button type="button" class="invite-copy" @click="copyInviteCode">复制邀请码</button>
+          <p class="invite-note">项目内容会自动同步到云端；视频等素材走云存储，只同步画布快照。</p>
+        </div>
+      </el-dialog>
+
+      <!-- 加入协作：输入邀请码 -->
+      <el-dialog
+        v-model="joinCollabOpen"
+        title="加入云端协作"
+        width="min(92vw, 460px)"
+        class="collab-mode-dialog"
+        append-to-body
+      >
+        <div class="invite-result">
+          <p>输入同事发来的邀请码，加入对方的云端项目：</p>
+          <input
+            v-model="joinCode"
+            type="text"
+            class="invite-input"
+            placeholder="输入邀请码"
+            maxlength="32"
+            @keydown.enter.prevent="doJoinCollab"
+          />
+        </div>
+        <template #footer>
+          <button type="button" class="invite-copy" :disabled="cloudConnecting || !joinCode.trim()" @click="doJoinCollab">
+            加入协作
+          </button>
+        </template>
       </el-dialog>
 
       <CanvasAgentPanel
@@ -709,9 +758,13 @@ const historyOpen = ref(false)
 const assetsVisible = ref(false)
 const membersOpen = ref(false)
 
-/** 协作方式选择：局域网共享 / 云端协同 */
+/** 协作方式选择：局域网共享 / 云端创建 / 云端加入 */
 const collabModeOpen = ref(false)
 const cloudConnecting = ref(false)
+const inviteResultOpen = ref(false)
+const inviteCode = ref('')
+const joinCollabOpen = ref(false)
+const joinCode = ref('')
 
 /** 协作说明提示：首次点击弹出说明，之后直接进入方式选择 */
 const COLLAB_TIP_KEY = 'soartv.collab.tip.v3.seen'
@@ -727,10 +780,11 @@ function openMembers() {
     return
   }
   ElMessageBox.confirm(
-    '协作让多人实时编辑同一张画布，有两种方式：<br><br>' +
+    '协作让多人实时编辑同一张画布，有三种方式：<br><br>' +
       '<b>局域网共享</b>：同一 Wi-Fi / 网线下，开启共享后把地址发给同事即可一起改。<br>' +
-      '<b>云端协同</b>：不在同一网络时，应用会用你的账号自动连接云端、把当前项目同步上去，跨地点也能一起改。<br><br>' +
-      '无论哪种，都可以把同事添加为成员并设好权限，对方登录后即可一起编辑。',
+      '<b>云端协同 · 创建协作</b>：不在同一网络时用这个。自动连接云端、同步当前项目，并生成一个邀请码发给同事。<br>' +
+      '<b>云端协同 · 加入协作</b>：收到同事的邀请码后，输入即可加入同一项目一起改。<br><br>' +
+      '云端协同时每人用自己的账号，靠邀请码进入同一个项目；项目内容自动同步，视频等素材走云存储。',
     '协作说明',
     {
       dangerouslyUseHTMLString: true,
@@ -756,16 +810,51 @@ function chooseLocalCollab() {
   membersOpen.value = true
 }
 
-/** 云端协同：静默注册/登录云端并同步当前项目，成功后打开成员面板加同事 */
-async function chooseCloudCollab() {
+/** 云端创建协作：同步当前项目到云端并生成邀请码 */
+async function startCloudCollab() {
   if (cloudConnecting.value) return
   cloudConnecting.value = true
-  const loading = ElLoading.service({ text: '正在连接云端并同步项目…', background: 'rgba(0,0,0,.35)' })
+  const loading = ElLoading.service({ text: '正在同步项目到云端…', background: 'rgba(0,0,0,.35)' })
   try {
-    const r = await desktopApi.cloudQuickConnect({ projectId: projectId.value })
+    const r = await desktopApi.cloudStartInvite({ projectId: projectId.value })
     collabModeOpen.value = false
-    ElMessage.success(`已连接云端（账号 ${r.cloudUsername}），当前项目已同步，改动会自动上传`)
-    membersOpen.value = true
+    inviteCode.value = r.code || ''
+    inviteResultOpen.value = true
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  } finally {
+    loading.close()
+    cloudConnecting.value = false
+  }
+}
+
+/** 复制邀请码 */
+async function copyInviteCode() {
+  if (!inviteCode.value) return
+  try {
+    await navigator.clipboard.writeText(inviteCode.value)
+    ElMessage.success('邀请码已复制')
+  } catch {
+    ElMessage.info(`邀请码：${inviteCode.value}`)
+  }
+}
+
+/** 打开加入协作弹窗 */
+function openJoinCollab() {
+  collabModeOpen.value = false
+  joinCode.value = ''
+  joinCollabOpen.value = true
+}
+
+/** 凭邀请码加入对方的云端项目并绑定本地项目 */
+async function doJoinCollab() {
+  if (cloudConnecting.value || !joinCode.value.trim()) return
+  cloudConnecting.value = true
+  const loading = ElLoading.service({ text: '正在加入协作…', background: 'rgba(0,0,0,.35)' })
+  try {
+    const r = await desktopApi.cloudJoinInvite({ code: joinCode.value.trim(), projectId: projectId.value })
+    joinCollabOpen.value = false
+    ElMessage.success(`已加入「${r.cloudProjectName || '云端项目'}」，该项目改动会自动同步`)
   } catch (e) {
     ElMessage.error(apiErrorMessage(e))
   } finally {
@@ -5637,6 +5726,72 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   color: var(--muted);
   font-size: 11.5px;
   line-height: 1.6;
+}
+
+.invite-result {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 2px;
+}
+
+.invite-result p {
+  margin: 0;
+  color: var(--cv-text);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+.invite-result .invite-note {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.invite-code {
+  padding: 16px;
+  border: 1px dashed var(--cv-accent-line);
+  border-radius: 10px;
+  background: var(--cv-surface-2);
+  color: var(--cv-accent);
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 6px;
+  text-align: center;
+  user-select: all;
+}
+
+.invite-input {
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 9px;
+  background: var(--cv-surface);
+  color: var(--cv-text);
+  font-size: 15px;
+  letter-spacing: 3px;
+  outline: none;
+  text-transform: uppercase;
+}
+
+.invite-input:focus {
+  border-color: var(--cv-accent-line);
+}
+
+.invite-copy {
+  align-self: flex-start;
+  height: 34px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--cv-primary);
+  color: var(--cv-primary-text);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.invite-copy:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .np-head {

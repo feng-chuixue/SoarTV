@@ -469,12 +469,22 @@ export interface CloudConfig {
   username: string
 }
 
-/** 一键云端协同结果。 */
-export interface CloudQuickConnect {
+/** 创建云端协作结果：含邀请码，发给别人即可加入同一项目。 */
+export interface CloudStartInvite {
+  code: string
+  cloudProjectId: number
+  cloudUsername: string
+  projectId: number
+}
+
+/** 加入云端协作结果。 */
+export interface CloudJoinInvite {
   configured: boolean
   cloudUsername: string
-  projectId: number | null
-  cloudProjectId?: number
+  cloudProjectName: string
+  role: string
+  cloudProjectId: number
+  projectId: number
   canvases?: CloudBoundCanvas[]
 }
 

@@ -1,5 +1,5 @@
 {
-  "version": "1.1.9",
-  "notes": "协作改为共享/云端二选一，云端一键自动注册并同步项目",
+  "version": "1.2.0",
+  "notes": "云端协同改为邀请码模式：创建协作生成邀请码，加入协作凭码进同一项目",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }

@@ -14,8 +14,9 @@ import type {
   ChannelView,
   CloudBinding,
   CloudConfig,
-  CloudQuickConnect,
+  CloudJoinInvite,
   CloudRemoteProject,
+  CloudStartInvite,
   CollabTicket,
   DesktopInfo,
   DesktopRelayState,
@@ -168,9 +169,12 @@ export const desktopApi = {
   cloudBind: (payload: { projectId: number; cloudProjectId?: number | null }) =>
     unwrap<Record<string, unknown>>(http.post('/cloud/bind', payload)),
   cloudUnbind: (payload: { projectId: number }) => http.post('/cloud/unbind', payload),
-  /** 一键云端协同：本地用户名静默注册/登录云端并绑定当前项目，无需手动配置。 */
-  cloudQuickConnect: (payload: { projectId: number | null; url?: string }) =>
-    unwrap<CloudQuickConnect>(http.post('/cloud/quick-connect', payload)),
+  /** 创建云端协作：静默注册独立云端账号、同步当前项目并生成邀请码。 */
+  cloudStartInvite: (payload: { projectId: number | null; url?: string }) =>
+    unwrap<CloudStartInvite>(http.post('/cloud/start-invite', payload)),
+  /** 加入云端协作：用自己的云端账号凭邀请码加入对方项目并绑定。 */
+  cloudJoinInvite: (payload: { code: string; projectId: number | null; url?: string }) =>
+    unwrap<CloudJoinInvite>(http.post('/cloud/join-invite', payload)),
   /** 当前生效的前端版本（热更新用）。 */
   updateCurrent: () => unwrap<UpdateCurrent>(http.get('/desktop/update/current')),
   /** 拉取更新清单并比较版本；远端不可达会抛错。 */

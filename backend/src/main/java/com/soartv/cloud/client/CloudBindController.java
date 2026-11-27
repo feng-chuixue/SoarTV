@@ -73,16 +73,12 @@ public class CloudBindController {
     public record CloudConfigRequest(String url, String username, String password) {
     }
 
-    public record QuickConnectRequest(Long projectId, String url) {
-    }
-
     /** 默认云端地址：用户已部署的官方云端，前端可不传 url。 */
     private static final String DEFAULT_CLOUD_URL = "https://soarapi.nmhmt.com";
 
     /**
-     * 为「本地用户名」派生一个稳定的云端密码：同一用户名在任意机器上都得到同一密码，
-     * 使得两台机器用同一本地账号即可自动登录同一云端账号、进入同一项目（无需邀请码）。
-     * 仅用于云端静默建号，不是高安全场景；用户也可在设置页改成自己的账号密码。
+     * 为云端账号派生一个稳定的密码：同一账号在任意机器上都得到同一密码，
+     * 使得本机重启后仍能登录自己之前静默注册的云端账号。仅用于云端静默建号，不是高安全场景。
      */
     private static String derivedPassword(String username) {
         try {
@@ -141,73 +137,136 @@ public class CloudBindController {
     }
 
     /**
-     * 一键云端协同：用本地用户名静默注册/登录云端，保存连接配置，并把当前项目同步到云端。
+     * 确保本机有一个可用的云端账号（各机器各自独立，不共用）。
      *
-     * <p>账号规则：云端用户名 = 本地用户名，密码由用户名派生（见 {@link #derivedPassword}）。
-     * 因此两台机器用同一本地账号即可落到同一云端账号，看到同一批云端项目，同名画布按名称对齐后
-     * 自动桥接——用户全程不用注册、不用填账号密码、不用邀请码。
+     * <p>账号规则：若本机已配置云端账号则直接复用；否则静默生成一个唯一账号
+     * {@code stv_<本地用户名>_<随机码>}（随机码持久存在本机 cloud-sync.json），密码由账号派生。
+     * 这样即使两台机器的本地用户名相同也不会撞号——不同账号靠「邀请码」加入同一个云端项目协同。
+     * 用户全程不用注册、不用填账号密码。
      */
-    @PostMapping("/quick-connect")
-    public ApiResponse<Map<String, Object>> quickConnect(@RequestBody QuickConnectRequest req) {
+    private String ensureCloudAccount(String url) {
         String localUsername = SecurityUtils.currentUser().username();
         if (localUsername == null || localUsername.isBlank()) {
-            throw new BizException(ErrorCode.BAD_REQUEST, "本地账号无用户名，无法启用云端协同");
+            localUsername = "user";
         }
-        String url = (req.url() == null || req.url().isBlank()) ? DEFAULT_CLOUD_URL : req.url().trim();
-        String cloudPassword = derivedPassword(localUsername);
-
-        // 先把配置切到目标账号（清掉旧 token），随后验证账号是否可用
+        // 已配置账号：切到目标 url 后直接验证；能用就复用
+        if (settings.username() != null && !settings.username().isBlank() && settings.password() != null) {
+            if (url.equals(settings.url())) {
+                if (client.canLogin()) {
+                    return settings.username();
+                }
+            }
+        }
+        // 未配置或账号失效：生成新的独立账号
+        String suffix = java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String account = "stv_" + localUsername + "_" + suffix;
+        String password = derivedPassword(account);
         try {
-            settings.update(url, localUsername, cloudPassword);
+            settings.update(url, account, password);
         } catch (Exception ex) {
             throw new BizException(ErrorCode.BAD_REQUEST, "保存云端连接失败：" + ex.getMessage());
         }
-
         if (!client.canLogin()) {
-            // 登录不上：可能是没注册，也可能是同名账号用了别的密码。先尝试静默注册
             try {
-                client.register(localUsername, cloudPassword, localUsername);
+                client.register(account, password, localUsername);
             } catch (Exception regEx) {
-                throw new BizException(ErrorCode.BAD_REQUEST,
-                        "云端账号「" + localUsername + "」已存在但密码不匹配，无法自动接入。"
-                                + "请先在云端用该账号登录确认，或联系管理员。详情：" + regEx.getMessage());
+                throw new BizException(ErrorCode.BAD_REQUEST, "云端账号注册失败：" + regEx.getMessage());
             }
             if (!client.canLogin()) {
                 throw new BizException(ErrorCode.BAD_REQUEST, "云端账号注册成功但登录失败，请稍后重试");
             }
         }
+        return account;
+    }
 
-        // 账号就绪：绑定当前项目（内部会建云端项目/画布、推首版快照、拉起实时桥接）
+    public record StartInviteRequest(Long projectId, String url) {
+    }
+
+    public record JoinInviteRequest(String code, Long projectId, String url) {
+    }
+
+    /**
+     * 创建协作：确保本机云端账号 → 把当前项目同步到云端（建自己的云端项目）→ 生成邀请码。
+     * 邀请码锁定这个云端项目；把码发给别人，别人用各自的云端账号凭码即可加入。
+     */
+    @PostMapping("/start-invite")
+    public ApiResponse<Map<String, Object>> startInvite(@RequestBody StartInviteRequest req) {
+        String url = (req.url() == null || req.url().isBlank()) ? DEFAULT_CLOUD_URL : req.url().trim();
+        String account = ensureCloudAccount(url);
         if (req.projectId() == null) {
-            Map<String, Object> out = new LinkedHashMap<>();
-            out.put("configured", true);
-            out.put("cloudUsername", localUsername);
-            out.put("projectId", null);
-            return ApiResponse.ok(out);
+            throw BizException.badRequest("请先打开一个项目再创建协作");
         }
         Project localProject = projectMapper.selectById(req.projectId());
         if (localProject == null) {
             throw BizException.notFound("项目");
         }
-        // 复用云端同名项目：第二台机器用同账号进来时，落到同一个云端项目，同名画布才能桥接
-        Long cloudProjectId = null;
+        // 已绑定过云端项目：复用它出码（重进协作面板不用重复建项目）
+        Long cloudProjectId = localProject.getCloudProjectId();
+        if (cloudProjectId == null || cloudProjectId <= 0) {
+            Map<String, Object> bound = bind(new BindRequest(req.projectId(), null)).data();
+            cloudProjectId = ((Number) bound.get("cloudProjectId")).longValue();
+        } else {
+            // 项目已绑定：确保桥接仍在（重启等场景）
+            resumeBridgesOnBoot();
+        }
+        // 生成邀请码（已有则复用）
+        String code = null;
         try {
-            JsonNode projects = client.listProjects();
-            if (projects != null && projects.path("records").isArray()) {
-                for (JsonNode item : projects.path("records")) {
-                    if (localProject.getName().equals(item.path("name").asText())) {
-                        cloudProjectId = item.path("id").asLong();
-                        break;
-                    }
-                }
+            JsonNode inv = client.createInvite(cloudProjectId, "EDITOR", false);
+            if (inv != null && inv.hasNonNull("code")) {
+                code = inv.path("code").asText();
             }
         } catch (Exception ex) {
-            log.warn("查询云端同名项目失败，将新建: {}", ex.getMessage());
+            throw new BizException(ErrorCode.BAD_REQUEST, "生成邀请码失败：" + ex.getMessage());
         }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("code", code);
+        out.put("cloudProjectId", cloudProjectId);
+        out.put("cloudUsername", account);
+        out.put("projectId", req.projectId());
+        return ApiResponse.ok(out);
+    }
+
+    /**
+     * 加入协作：确保本机云端账号 → 凭邀请码加入对方的云端项目 → 把本地当前项目绑定到该项目，
+     * 之后同名画布自动桥接、改动自动同步。
+     */
+    @PostMapping("/join-invite")
+    public ApiResponse<Map<String, Object>> joinInvite(@RequestBody JoinInviteRequest req) {
+        if (req.code() == null || req.code().isBlank()) {
+            throw BizException.badRequest("邀请码不能为空");
+        }
+        String url = (req.url() == null || req.url().isBlank()) ? DEFAULT_CLOUD_URL : req.url().trim();
+        String account = ensureCloudAccount(url);
+        if (req.projectId() == null) {
+            throw BizException.badRequest("请先打开一个项目再加入协作");
+        }
+        Project localProject = projectMapper.selectById(req.projectId());
+        if (localProject == null) {
+            throw BizException.notFound("项目");
+        }
+        // 凭码加入云端项目（成为成员），拿到对方云端项目 id
+        long cloudProjectId;
+        String remoteName;
+        String role;
+        try {
+            JsonNode joined = client.joinInvite(req.code().trim());
+            if (joined == null || !joined.hasNonNull("projectId")) {
+                throw new IllegalStateException("云端未返回项目信息");
+            }
+            cloudProjectId = joined.path("projectId").asLong();
+            remoteName = joined.path("projectName").asText("云端项目");
+            role = joined.path("role").asText("EDITOR");
+        } catch (Exception ex) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "加入失败：" + ex.getMessage());
+        }
+        // 绑定本地项目到该云端项目（画布按名称对齐、推首版快照、拉起桥接）
         Map<String, Object> bound = bind(new BindRequest(req.projectId(), cloudProjectId)).data();
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("configured", true);
-        out.put("cloudUsername", localUsername);
+        out.put("cloudUsername", account);
+        out.put("cloudProjectName", remoteName);
+        out.put("role", role);
         out.putAll(bound);
         return ApiResponse.ok(out);
     }

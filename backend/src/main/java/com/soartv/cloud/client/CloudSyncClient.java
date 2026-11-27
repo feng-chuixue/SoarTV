@@ -149,6 +149,26 @@ public class CloudSyncClient {
         return call("GET", "/api/projects/" + cloudProjectId + "/canvases", null);
     }
 
+    /** 项目所有者生成/重置邀请码（云端 /api/invites/create）。 */
+    public JsonNode createInvite(long cloudProjectId, String role, boolean reset) throws Exception {
+        String body = objectMapper.writeValueAsString(java.util.Map.of(
+                "projectId", cloudProjectId,
+                "role", role == null ? "EDITOR" : role,
+                "reset", reset));
+        return call("POST", "/api/invites/create", body);
+    }
+
+    /** 查询项目当前邀请码（云端 /api/invites/current），没有返回 null。 */
+    public JsonNode currentInvite(long cloudProjectId) throws Exception {
+        return call("GET", "/api/invites/current?projectId=" + cloudProjectId, null);
+    }
+
+    /** 用自己的云端账号凭邀请码加入项目（云端 /api/invites/join）。 */
+    public JsonNode joinInvite(String code) throws Exception {
+        String body = objectMapper.writeValueAsString(java.util.Map.of("code", code));
+        return call("POST", "/api/invites/join", body);
+    }
+
     /** 云端协同票据（桥接 WS 握手用），绑定了 canvasId 的短时 token。 */
     public JsonNode collabTicket(long cloudCanvasId) throws Exception {
         JsonNode data = call("POST", "/api/canvases/" + cloudCanvasId + "/collab-ticket", "{}");
