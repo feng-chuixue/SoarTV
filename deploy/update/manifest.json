@@ -1,5 +1,5 @@
 {
-  "version": "1.2.14",
-  "notes": "热更后强制刷新生效",
+  "version": "1.2.15",
+  "notes": "接口格式下拉按厂商分组",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
