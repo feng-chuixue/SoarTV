@@ -1,9 +1,15 @@
 package com.soartv.config;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -26,6 +32,9 @@ import java.util.List;
 @Component
 public class UiAssetLocator {
 
+    private static final Logger log = LoggerFactory.getLogger(UiAssetLocator.class);
+    private static final Pattern BUILT_AT = Pattern.compile("\"builtAt\"\\s*:\\s*\"([^\"]+)\"");
+
     /** 指针文件名：内容是 ui-update/ 下某个版本目录名。 */
     public static final String POINTER_FILE = "current.txt";
 
@@ -38,7 +47,15 @@ public class UiAssetLocator {
     public UiAssetLocator(@Value("${app.ui.dir:}") String configured) {
         this.bundledDir = resolveBundled(configured);
         this.overrideRoot = resolveOverrideRoot();
-        this.current = firstValid(overrideDir(), bundledDir);
+        Path override = overrideDir();
+        // 覆盖安装后，数据目录里的旧热更新版本不能盖掉新 dmg 自带的前端。
+        // 两边都有 version.json 时按 builtAt 取新；任一边没有就维持原来的「热更新优先」。
+        if (isNewer(bundledDir, override)) {
+            this.current = bundledDir;
+            log.info("包内前端比热更新版本更新，已忽略旧覆盖目录：{} > {}", bundledDir, override);
+        } else {
+            this.current = firstValid(override, bundledDir);
+        }
     }
 
     /** 当前生效的含 index.html 的目录；没找到时为 null。 */
@@ -135,6 +152,29 @@ public class UiAssetLocator {
             dataDir = Paths.get(System.getProperty("user.home"), ".soartv").toString();
         }
         return Paths.get(dataDir, "ui-update");
+    }
+
+    /** candidate 的 version.json.builtAt 明显晚于 baseline 时才返回 true。 */
+    private static boolean isNewer(Path candidate, Path baseline) {
+        if (candidate == null || baseline == null) {
+            return false;
+        }
+        Instant a = builtAt(candidate);
+        Instant b = builtAt(baseline);
+        return a != null && b != null && a.isAfter(b);
+    }
+
+    private static Instant builtAt(Path dir) {
+        Path versionFile = dir.resolve("version.json");
+        if (!Files.isRegularFile(versionFile)) {
+            return null;
+        }
+        try {
+            Matcher matcher = BUILT_AT.matcher(Files.readString(versionFile, StandardCharsets.UTF_8));
+            return matcher.find() ? Instant.parse(matcher.group(1)) : null;
+        } catch (DateTimeParseException | java.io.IOException e) {
+            return null;
+        }
     }
 
     private static Path firstValid(Path a, Path b) {
