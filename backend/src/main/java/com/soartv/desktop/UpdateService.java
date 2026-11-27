@@ -49,7 +49,11 @@ public class UpdateService {
     private static final long MAX_TOTAL_BYTES = 300L * 1024 * 1024;
     private static final int MAX_FILES = 20000;
     /** 保留最近 N 个版本目录，更旧的自动清理。 */
-    private static final int KEEP_VERSION_DIRS = 2;
+    /**
+     * 保留最近若干个版本目录。不能太少：webview 可能缓存旧 index.html 并引用旧 hash 资源，
+     * 清理过早会导致这些资源 404 白屏。多留几份（每份约 600KB）作为缓存缓冲，代价可忽略。
+     */
+    private static final int KEEP_VERSION_DIRS = 8;
 
     private final RestClient rest;
     private final UiAssetLocator ui;
