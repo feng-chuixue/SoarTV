@@ -1,10 +1,12 @@
 <template>
+  <div v-if="editorOpen" class="pb-backdrop" @click="closeEditor" />
   <div
     class="prompt-bar"
-    :class="{ running }"
-    :style="{ left: `${left}px`, top: `${top}px`, width: `${width}px` }"
+    :class="{ running, 'as-dialog': editorOpen }"
+    :style="editorOpen ? undefined : { left: `${left}px`, top: `${top}px`, width: `${width}px` }"
     @pointerdown.stop
     @wheel.stop
+    @keydown.esc.stop="onEditorEscape"
   >
     <!-- 第一排：像 libTV 一样把素材入口全部摊开，不再折叠到右侧面板 -->
     <div class="pb-head">
@@ -75,63 +77,104 @@
           <b>{{ fontSize }}</b>
           <button type="button" @click="stepFont(1)">+</button>
         </div>
-        <button type="button" class="ghost icon" title="放大编辑（弹窗）" @click="openEditor">
+        <button
+          type="button"
+          class="ghost icon"
+          :title="editorOpen ? '收起为浮条' : '放大编辑'"
+          @click="toggleEditor"
+        >
           <el-icon :size="13"><FullScreen /></el-icon>
         </button>
-        <button type="button" class="ghost icon" title="关闭（Esc）" @click="$emit('close')">
+        <button
+          type="button"
+          class="ghost icon"
+          :title="editorOpen ? '关闭（Esc）' : '关闭（Esc）'"
+          @click="editorOpen ? closeEditor() : $emit('close')"
+        >
           <el-icon :size="13"><Close /></el-icon>
         </button>
       </div>
     </div>
 
-    <!-- 关联资产：和当前节点连线进来的素材，自动带进生成参考 -->
-    <div v-if="linked.length > 0" class="pb-linked">
-      <span class="linked-tip">
-        <el-icon :size="12"><Link /></el-icon>
-        关联资产 <em>{{ linked.length }}</em>
-      </span>
-      <div class="linked-list">
-        <button
-          v-for="item in linked"
-          :key="item.id"
-          type="button"
-          class="linked-chip"
-          :title="`${item.title || '未命名素材'} · 点击定位节点`"
-          @click="actions.focus(item.id)"
-        >
-          <img v-if="item.type === 'IMAGE'" :src="previewUrl(item.url, 128)" alt="" />
-          <video v-else-if="item.type === 'VIDEO'" :src="item.url" preload="metadata" />
-          <span v-else class="linked-ph"><el-icon :size="13"><Headset /></el-icon></span>
-          <span class="linked-name">{{ item.title || mediaLabel(item.type) }}</span>
-        </button>
-      </div>
-      <button type="button" class="linked-add" title="把这些关联资产复制到参考素材" @click="addLinkedToReferences">
-        加入参考
-      </button>
-    </div>
-
     <!-- 参考素材条：有参考时才出现，没有连接/引用时不占位 -->
-    <div v-if="refs.length > 0" class="pb-refs">
-      <article v-for="(item, index) in refs" :key="`${item.id}-${index}`" class="ref-chip" :title="item.name">
-        <img v-if="item.type === 'IMAGE'" :src="previewUrl(item.url, 128)" alt="" />
+    <div v-if="displayRefs.length > 0" class="pb-refs">
+      <article
+        v-for="(item, index) in displayRefs"
+        :key="`${item.id}-${index}`"
+        class="ref-chip"
+        :title="item.name || '点击放大查看'"
+      >
+        <img
+          v-if="item.type === 'IMAGE'"
+          :src="previewUrl(item.url, 128)"
+          alt=""
+          class="zoomable"
+          @click.stop="emit('preview', item)"
+        />
         <video v-else-if="item.type === 'VIDEO'" :src="item.url" preload="metadata" />
         <span v-else class="ref-ph"><el-icon :size="16"><Headset /></el-icon></span>
         <em>{{ index + 1 }}</em>
+        <span v-if="item.linked" class="ref-linked-tag">关联</span>
         <span class="ref-kind">{{ mediaLabel(item.type) }}</span>
-        <button type="button" title="移除参考" @click="removeReference(index)"><el-icon :size="10"><Close /></el-icon></button>
+        <button
+          v-if="!item.linked"
+          type="button"
+          title="移除参考"
+          @click.stop="removeReference(item.refIndex)"
+        >
+          <el-icon :size="10"><Close /></el-icon>
+        </button>
       </article>
-      <span class="ref-tip">图片 {{ refs.length }} · 提示词里可用 @ 引用</span>
+      <span class="ref-tip">共 {{ displayRefs.length }} 个 · 提示词里可用 @ 引用</span>
     </div>
 
-    <textarea
-      v-model="data.prompt"
-      class="pb-input"
-      :style="{ fontSize: `${fontSize}px`, height: `${boxHeight}px` }"
-      :placeholder="placeholder"
-      @change="actions.commit()"
+    <div
+      ref="editorBoxRef"
+      class="pb-input rich-input"
+      contenteditable="true"
+      spellcheck="false"
+      :data-placeholder="placeholder"
+      :style="
+        editorOpen
+          ? { fontSize: `${editorFontSize}px`, height: '46vh' }
+          : { fontSize: `${fontSize}px`, height: `${boxHeight}px` }
+      "
+      @input="onRichInput"
+      @blur="onPromptBlur"
+      @keydown="onRichKeydown"
+      @keydown.esc.stop="onEditorEscape"
       @keydown.stop
-      @keydown.meta.enter.prevent="run"
+      @paste.prevent="onRichPaste"
     />
+
+    <!-- @ 引用：优先列已连接的资产，没有连接时列画布上的节点 -->
+    <div v-if="mentionOpen && mentionWhere === 'bar'" class="pb-mention" @pointerdown.stop.prevent @wheel.stop>
+      <div class="pm-search">
+        <el-icon :size="13"><Search /></el-icon>
+        <input v-model="mentionQuery" placeholder="搜索节点、素材" @input="mentionIndex = 0" />
+      </div>
+      <div class="pm-list">
+        <template v-for="group in mentionGroups" :key="group.label">
+          <p class="pm-group">{{ group.label }} <em>{{ group.items.length }}</em></p>
+          <button
+            v-for="item in group.items"
+            :key="item.id"
+            type="button"
+            class="pm-item"
+            :class="{ on: mentionFlat.indexOf(item) === mentionIndex }"
+            @click="pickMention(item)"
+          >
+            <img v-if="item.type === 'IMAGE'" :src="previewUrl(item.url, 128)" alt="" />
+            <span v-else class="pm-ph">
+              <el-icon :size="13"><component :is="item.type === 'VIDEO' ? VideoCamera : Headset" /></el-icon>
+            </span>
+            <span class="pm-name">{{ item.title || '未命名素材' }}</span>
+            <span v-if="group.label === '已连接'" class="pm-tag">已连接</span>
+          </button>
+        </template>
+        <p v-if="!mentionFlat.length" class="pm-empty">没有匹配的素材</p>
+      </div>
+    </div>
 
     <div class="pb-grip" title="上下拖动调整输入框高度" @pointerdown.prevent="startResize"><i /></div>
 
@@ -174,13 +217,28 @@
           <el-icon :size="10" class="caret"><ArrowDown /></el-icon>
         </label>
 
-        <label v-if="data.type === 'VIDEO' && durationOptions.length" class="cfg" title="时长">
+        <label v-if="data.type === 'VIDEO'" class="cfg duration-cfg" title="视频时长">
           <el-icon :size="12"><VideoPlay /></el-icon>
-          <select :value="durationValue" @change="setDuration($event)">
-            <option v-for="item in durationOptions" :key="item.value" :value="item.value">{{ item.label }}</option>
-          </select>
-          <el-icon :size="10" class="caret"><ArrowDown /></el-icon>
+          <input
+            class="duration-range"
+            type="range"
+            :min="durationRange.min"
+            :max="durationRange.max"
+            step="1"
+            :value="durationNumber"
+            @input="setDurationNumber"
+          />
+          <span class="duration-val">{{ durationNumber }}s</span>
         </label>
+
+        <div v-if="data.type === 'VIDEO'" class="cfg audio-cfg" title="生成视频时是否连带生成音轨">
+          <el-icon :size="12"><Microphone /></el-icon>
+          <span class="cfg-text">生成音频</span>
+          <div class="seg">
+            <button type="button" :class="{ on: data.generateAudio === 'on' }" @click="setGenerateAudio('on')">开</button>
+            <button type="button" :class="{ on: data.generateAudio !== 'on' }" @click="setGenerateAudio('off')">关</button>
+          </div>
+        </div>
 
         <label v-if="data.type === 'AUDIO'" class="cfg" title="音色">
           <el-icon :size="12"><Microphone /></el-icon>
@@ -203,15 +261,20 @@
           <el-icon :size="10" class="caret"><ArrowDown /></el-icon>
         </label>
 
-        <label class="cfg" title="生成数量">
+        <div class="cfg count-cfg" title="生成数量">
           <span class="cfg-text">数量</span>
-          <select v-model="data.count" @change="actions.commit()">
-            <option value="1">1 {{ countUnit }}</option>
-            <option value="2">2 {{ countUnit }}</option>
-            <option value="4">4 {{ countUnit }}</option>
-          </select>
-          <el-icon :size="10" class="caret"><ArrowDown /></el-icon>
-        </label>
+          <div class="seg">
+            <button
+              v-for="item in [1, 2, 4]"
+              :key="item"
+              type="button"
+              :class="{ on: Number(data.count || 1) === item }"
+              @click="setCount(item)"
+            >
+              {{ item }}{{ countUnit }}
+            </button>
+          </div>
+        </div>
 
         <button
           type="button"
@@ -228,99 +291,11 @@
       </div>
     </div>
 
-    <!-- 放大编辑：独立弹窗，避免在小浮条里挤着写长提示词 -->
-    <el-dialog
-      :model-value="editorOpen ?? false"
-      class="prompt-editor-dialog"
-      width="min(94vw, 880px)"
-      top="6vh"
-      :show-close="false"
-      append-to-body
-      destroy-on-close
-      @update:model-value="(v: boolean) => emit('update:editorOpen', v)"
-      @opened="focusEditor"
-    >
-      <template #header>
-        <div class="pe-head">
-          <span class="pe-title">
-            <el-icon :size="14"><EditPen /></el-icon>
-            {{ spec.label }} · {{ data.type === 'TEXT' ? '文本内容' : '提示词' }}
-          </span>
-          <div class="pe-head-right">
-            <div class="font-ctl" title="编辑区字号">
-              <button type="button" @click="stepFont(-1)">−</button>
-              <b>{{ fontSize }}</b>
-              <button type="button" @click="stepFont(1)">+</button>
-            </div>
-            <button type="button" class="ghost icon" title="关闭（Esc）" @click="closeEditor">
-              <el-icon :size="14"><Close /></el-icon>
-            </button>
-          </div>
-        </div>
-      </template>
-
-      <div class="pe-body">
-        <textarea
-          ref="editorEl"
-          v-model="editorText"
-          class="pe-input"
-          :style="{ fontSize: `${editorFontSize}px` }"
-          :placeholder="placeholder"
-          @change="actions.commit()"
-          @keydown.stop="onEditorKeydown"
-        />
-
-        <!-- 常用提示词：弹窗里也能直接用，不用退出去点浮条 -->
-        <div class="pe-quick">
-          <span class="pe-quick-label">通用提示词</span>
-          <button
-            v-for="item in commonPrompts"
-            :key="item.label"
-            type="button"
-            class="pe-chip"
-            @click="prependCommon(item.text)"
-          >
-            {{ item.label }}
-          </button>
-          <button
-            v-for="item in PRESETS"
-            :key="item.label"
-            type="button"
-            class="pe-chip preset"
-            @click="appendPreset(item.text)"
-          >
-            {{ item.label }}
-          </button>
-        </div>
-      </div>
-
-      <template #footer>
-        <div class="pe-foot">
-          <span class="pe-hint">{{ canGenerate ? '⌘↵ 生成 · Esc 关闭' : 'Esc 关闭' }}</span>
-          <button
-            v-if="canGenerate"
-            type="button"
-            class="pe-send"
-            :class="{ stop: running }"
-            :disabled="!running && !canRun"
-            :title="running ? '取消生成' : '生成（⌘↵）'"
-            @click="runInEditor"
-          >
-            <el-icon :size="13"><component :is="running ? Close : MagicStick" /></el-icon>
-            <span>{{ running ? '取消' : '生成' }}</span>
-            <em>⚡ {{ costText }}</em>
-          </button>
-          <button v-else type="button" class="pe-send" @click="closeEditor">
-            <span>完成</span>
-          </button>
-        </div>
-      </template>
-    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   Aim,
   ArrowDown,
@@ -336,6 +311,7 @@ import {
   Microphone,
   Monitor,
   Plus,
+  Search,
   Tickets,
   VideoCamera,
   VideoPlay
@@ -379,6 +355,7 @@ const emit = defineEmits<{
   (e: 'close'): void
   (e: 'toggle-pick'): void
   (e: 'update:editorOpen', value: boolean): void
+  (e: 'preview', item: { id: string; type: string; url: string; name?: string }): void
 }>()
 
 const actions = inject(CANVAS_ACTIONS)!
@@ -395,7 +372,6 @@ const mediaNodes = computed(() => props.mediaNodes ?? [])
 const linked = computed(() => props.linkedAssets ?? [])
 
 /** 放大编辑弹窗：独立大输入区，不再把画布上的小浮条撑高。 */
-const editorEl = ref<HTMLTextAreaElement | null>(null)
 /** 弹窗里字大一点更好读，跟浮条字号联动但放大 3px。 */
 const editorFontSize = computed(() => Math.min(24, fontSize.value + 3))
 /**
@@ -417,42 +393,46 @@ const editorText = computed({
 })
 
 function openEditor() {
+  // 放大后不再需要浮条上的下拉状态
+  menu.value = null
   emit('update:editorOpen', true)
+  nextTick(() => focusEditor())
+}
+
+function toggleEditor() {
+  if (props.editorOpen) {
+    closeEditor()
+  } else {
+    openEditor()
+  }
+}
+
+/** 放大态按 Esc 收回浮条，不冒泡到画布（否则会顺手清掉选区）。 */
+function onEditorEscape(event: KeyboardEvent) {
+  if (!props.editorOpen) {
+    return
+  }
+  event.preventDefault()
+  event.stopPropagation()
+  closeEditor()
 }
 
 function closeEditor() {
   emit('update:editorOpen', false)
 }
 
-/** 弹窗输入区：Esc 关闭、⌘↵ 生成。父级画布有全局快捷键，这里必须自己拦。 */
-function onEditorKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape') {
-    event.preventDefault()
-    event.stopPropagation()
-    closeEditor()
+function focusEditor() {
+  const el = editorBoxRef.value
+  if (!el) {
     return
   }
-  if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-    if (!canGenerate.value) return
-    event.preventDefault()
-    event.stopPropagation()
-    runInEditor()
-  }
-}
-
-function focusEditor() {
-  editorEl.value?.focus()
-  const len = editorEl.value?.value.length ?? 0
-  editorEl.value?.setSelectionRange(len, len)
-}
-
-/** 弹窗里点生成：先落库再触发生成，然后关掉弹窗看画布。 */
-function runInEditor() {
-  actions.commit()
-  if (!running.value) {
-    closeEditor()
-  }
-  run()
+  el.focus()
+  const range = document.createRange()
+  range.selectNodeContents(el)
+  range.collapse(false)
+  const sel = window.getSelection()
+  sel?.removeAllRanges()
+  sel?.addRange(range)
 }
 
 const PRESETS = [
@@ -479,6 +459,337 @@ watch(() => props.data.type, () => void loadCommonPrompts(), { immediate: true }
 
 function toggleMenu(next: 'canvas' | 'preset' | 'common') {
   menu.value = menu.value === next ? null : next
+}
+
+/* ---------- @ 引用面板：已连接优先，其次画布节点 ---------- */
+const mentionOpen = ref(false)
+const mentionQuery = ref('')
+const mentionIndex = ref(0)
+const mentionWhere = ref<'bar' | 'editor'>('bar')
+
+const mentionGroups = computed(() => {
+  const query = mentionQuery.value.trim().toLowerCase()
+  const linkedIds = new Set(linked.value.map((item) => item.id))
+  const hit = (item: MediaOption) => !query || (item.title || '').toLowerCase().includes(query)
+  const connected = linked.value.filter(hit)
+  const rest = mediaNodes.value.filter((item) => !linkedIds.has(item.id) && hit(item))
+  return [
+    { label: '已连接', items: connected },
+    { label: '画布节点', items: rest }
+  ].filter((group) => group.items.length > 0)
+})
+
+/** 键盘上下移动用的扁平列表（跨分组）。 */
+const mentionFlat = computed(() => mentionGroups.value.flatMap((group) => group.items))
+
+/* ---------- 富文本输入：@素材渲染成带缩略图的 chip ---------- */
+const editorBoxRef = ref<HTMLElement | null>(null)
+/** DOM 内部回写数据时不要再重建一次，否则光标会跳。 */
+let internalEdit = false
+
+/** 标题 → 素材，用来把纯文本里的 @标题 还原成 chip。 */
+const titleIndex = computed(() => {
+  const map = new Map<string, MediaOption>()
+  const push = (item: { id: string; type: string; url: string; title?: string; name?: string }) => {
+    const title = String(item.title ?? item.name ?? '').trim()
+    if (title && item.url) {
+      map.set(title, { id: item.id, type: item.type, url: item.url, title })
+    }
+  }
+  refs.value.forEach((item) => push({ id: item.id, type: item.type, url: item.url, name: item.name }))
+  linked.value.forEach(push)
+  mediaNodes.value.forEach(push)
+  return map
+})
+
+function makeChip(title: string, url?: string): HTMLElement {
+  const chip = document.createElement('span')
+  chip.className = 'mention-chip'
+  chip.contentEditable = 'false'
+  chip.dataset.mention = title
+  if (url) {
+    const img = document.createElement('img')
+    img.src = previewUrl(url, 64)
+    img.alt = ''
+    img.draggable = false
+    chip.appendChild(img)
+  }
+  const label = document.createElement('span')
+  label.className = 'mention-label'
+  label.textContent = title
+  chip.appendChild(label)
+  return chip
+}
+
+/** 纯文本 → 「文本 + chip」结构。 */
+function renderRich() {
+  const el = editorBoxRef.value
+  if (!el) {
+    return
+  }
+  const text = editorText.value
+  el.innerHTML = ''
+  const regex = /@([^\n@]+)/g
+  let last = 0
+  let match: RegExpExecArray | null
+  while ((match = regex.exec(text))) {
+    if (match.index > last) {
+      el.appendChild(document.createTextNode(text.slice(last, match.index)))
+    }
+    const title = match[1].trim()
+    el.appendChild(makeChip(title, titleIndex.value.get(title)?.url))
+    last = match.index + match[0].length
+  }
+  if (last < text.length) {
+    el.appendChild(document.createTextNode(text.slice(last)))
+  }
+}
+
+/** DOM → 纯文本：chip 还原成 @标题，<br> 还原成换行。 */
+function serializeRich(): string {
+  const el = editorBoxRef.value
+  if (!el) {
+    return ''
+  }
+  let out = ''
+  const walk = (node: Node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      out += node.textContent ?? ''
+      return
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) {
+      return
+    }
+    const element = node as HTMLElement
+    const mention = element.dataset.mention
+    if (mention) {
+      out += `@${mention}`
+      return
+    }
+    if (element.tagName === 'BR') {
+      out += '\n'
+      return
+    }
+    const block = element.tagName === 'DIV' || element.tagName === 'P'
+    if (block && out && !out.endsWith('\n')) {
+      out += '\n'
+    }
+    element.childNodes.forEach(walk)
+    if (block && !out.endsWith('\n')) {
+      out += '\n'
+    }
+  }
+  el.childNodes.forEach(walk)
+  return out.replace(/\u00a0/g, ' ').replace(/\n+$/, '')
+}
+
+/** 光标之前的纯文本（@ 检测用）。 */
+function textBeforeCaret(): string {
+  const el = editorBoxRef.value
+  const sel = window.getSelection()
+  if (!el || !sel || !sel.rangeCount) {
+    return ''
+  }
+  const range = sel.getRangeAt(0)
+  if (!el.contains(range.startContainer)) {
+    return ''
+  }
+  const before = range.cloneRange()
+  before.selectNodeContents(el)
+  before.setEnd(range.startContainer, range.startOffset)
+  return before.toString()
+}
+
+function syncFromDom() {
+  internalEdit = true
+  editorText.value = serializeRich()
+  nextTick(() => {
+    internalEdit = false
+  })
+}
+
+function onRichInput() {
+  syncFromDom()
+  const before = textBeforeCaret()
+  const match = /(^|\s)@([^\s@]*)$/.exec(before)
+  mentionWhere.value = 'bar'
+  if (!match) {
+    mentionOpen.value = false
+    return
+  }
+  mentionQuery.value = match[2]
+  mentionIndex.value = 0
+  mentionOpen.value = true
+}
+
+/** 点面板按钮已经 preventDefault 阻止失焦；这里是点到别处时的兜底。 */
+function onPromptBlur() {
+  actions.commit()
+  window.setTimeout(() => {
+    if (mentionOpen.value) {
+      closeMention()
+    }
+  }, 140)
+}
+
+function closeMention() {
+  mentionOpen.value = false
+  mentionQuery.value = ''
+  mentionIndex.value = 0
+}
+
+// 外部改数据（切节点 / 切版本 / 程序写入）时重建 chip；自己输入触发的回写不重建
+watch(editorText, () => {
+  if (internalEdit) {
+    return
+  }
+  nextTick(() => renderRich())
+})
+
+onMounted(() => {
+  nextTick(() => renderRich())
+})
+
+function onRichPaste(event: ClipboardEvent) {
+  document.execCommand('insertText', false, event.clipboardData?.getData('text/plain') ?? '')
+}
+
+/** 删除 chip 时同步移除参考，并断开画布上的关联线。 */
+function removeChip(chip: HTMLElement) {
+  const title = chip.dataset.mention || ''
+  const media = titleIndex.value.get(title)
+  chip.remove()
+  syncFromDom()
+  if (!media) {
+    return
+  }
+  const index = refs.value.findIndex((item) => item.url === media.url)
+  if (index >= 0) {
+    refs.value.splice(index, 1)
+  }
+  if (mediaNodes.value.some((node) => node.id === media.id)) {
+    actions.cutLink(media.id, props.nodeKey)
+  }
+  actions.commit()
+  actions.notify('已移除参考', 'info')
+}
+
+/** 光标紧挨着的 chip（Backspace 看前一个，Delete 看后一个）。 */
+function chipNearCaret(backward: boolean): HTMLElement | null {
+  const sel = window.getSelection()
+  if (!sel || !sel.rangeCount || !sel.isCollapsed) {
+    return null
+  }
+  const range = sel.getRangeAt(0)
+  const container = range.startContainer
+  if (container.nodeType === Node.TEXT_NODE) {
+    const text = container.textContent ?? ''
+    const offset = range.startOffset
+    if (backward ? offset > 0 : offset < text.length) {
+      return null
+    }
+    const sibling = backward ? container.previousSibling : container.nextSibling
+    return sibling instanceof HTMLElement && sibling.dataset.mention ? sibling : null
+  }
+  if (container instanceof HTMLElement) {
+    const children = Array.from(container.childNodes)
+    const candidate = backward ? children[range.startOffset - 1] : children[range.startOffset]
+    return candidate instanceof HTMLElement && candidate.dataset.mention ? candidate : null
+  }
+  return null
+}
+
+function onRichKeydown(event: KeyboardEvent) {
+  if (onMentionKeydown(event)) {
+    return
+  }
+  if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+    event.preventDefault()
+    run()
+    return
+  }
+  if ((event.key === 'Backspace' || event.key === 'Delete') && !event.isComposing) {
+    const chip = chipNearCaret(event.key === 'Backspace')
+    if (chip) {
+      event.preventDefault()
+      removeChip(chip)
+      return
+    }
+  }
+  if (event.key === 'Enter') {
+    // 统一换成 <br>，避免浏览器塞进嵌套 div 影响序列化
+    event.preventDefault()
+    document.execCommand('insertLineBreak')
+  }
+}
+
+/** 点面板选一条：就地替换 @查询 成 chip，并加入参考。 */
+function pickMention(item: MediaOption) {
+  const el = editorBoxRef.value
+  const title = item.title || '素材'
+  const sel = window.getSelection()
+  if (el && sel && sel.rangeCount) {
+    const range = sel.getRangeAt(0)
+    if (el.contains(range.startContainer)) {
+      if (range.startContainer.nodeType === Node.TEXT_NODE) {
+        const text = range.startContainer.textContent ?? ''
+        const before = text.slice(0, range.startOffset)
+        const match = /@([^\s@]*)$/.exec(before)
+        if (match) {
+          range.setStart(range.startContainer, before.length - match[0].length)
+        }
+      }
+      range.deleteContents()
+      const chip = makeChip(title, item.url)
+      range.insertNode(chip)
+      const after = document.createRange()
+      after.setStartAfter(chip)
+      after.collapse(true)
+      sel.removeAllRanges()
+      sel.addRange(after)
+      syncFromDom()
+      addReference(item)
+      closeMention()
+      return
+    }
+  }
+  // 拿不到光标时退回纯文本追加，至少不会丢操作
+  const value = editorText.value
+  editorText.value = `${value}${value ? ' ' : ''}@${title}`
+  nextTick(() => renderRich())
+  addReference(item)
+  closeMention()
+}
+
+/** 面板打开时接管方向键 / 回车 / Esc；返回 true 表示已处理。 */
+function onMentionKeydown(event: KeyboardEvent): boolean {
+  if (!mentionOpen.value || event.isComposing) {
+    return false
+  }
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    closeMention()
+    return true
+  }
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    const list = mentionFlat.value
+    if (!list.length) {
+      return false
+    }
+    const step = event.key === 'ArrowDown' ? 1 : -1
+    mentionIndex.value = (mentionIndex.value + step + list.length) % list.length
+    event.preventDefault()
+    return true
+  }
+  if (event.key === 'Enter' && !event.shiftKey) {
+    const picked = mentionFlat.value[mentionIndex.value]
+    if (picked) {
+      event.preventDefault()
+      pickMention(picked)
+      return true
+    }
+  }
+  return false
 }
 
 function stepFont(delta: number) {
@@ -517,6 +828,23 @@ const canRun = computed(() => !!props.data.prompt.trim() || !!props.data.text?.t
 /** 纯文本节点没有生成动作，弹窗里只做编辑保存。 */
 const canGenerate = computed(() => props.data.type !== 'TEXT')
 /** 参考素材条：数据挂在节点上，随画布一起保存。 */
+/** 参考列表展示用：手动加的参考在前，连线带来的资产并进同一个列表（标记「关联」）。 */
+const displayRefs = computed<Array<ReferenceItem & { linked: boolean; refIndex: number }>>(() => {
+  const seen = new Set(refs.value.map((item) => item.url))
+  const base = refs.value.map((item, index) => ({ ...item, linked: false, refIndex: index }))
+  const extra = linked.value
+    .filter((item) => item.url && !seen.has(item.url))
+    .map((item) => ({
+      id: item.id,
+      type: item.type,
+      url: item.url,
+      name: item.title || '',
+      linked: true,
+      refIndex: -1
+    }))
+  return [...base, ...extra]
+})
+
 const refs = computed<ReferenceItem[]>(() => {
   if (!Array.isArray(props.data.references)) {
     props.data.references = []
@@ -534,6 +862,10 @@ function addReference(item: MediaOption) {
     return
   }
   refs.value.push({ id: item.id, type: item.type, url: item.url, name: item.title || '画布素材' })
+  // 画布里的素材要补一条上游连线：参考栏和画布上的关联线必须对得上
+  if (mediaNodes.value.some((node) => node.id === item.id)) {
+    actions.ensureLink(item.id, props.nodeKey)
+  }
   menu.value = null
   actions.commit()
   actions.notify('已加入参考素材', 'success')
@@ -542,24 +874,6 @@ function addReference(item: MediaOption) {
 function removeReference(index: number) {
   refs.value.splice(index, 1)
   actions.commit()
-}
-
-/** 把连线带来的关联资产一次性塞进参考素材，方便手动调顺序 / 删除。 */
-function addLinkedToReferences() {
-  let added = 0
-  linked.value.forEach((item) => {
-    if (refs.value.some((ref) => ref.url === item.url)) {
-      return
-    }
-    refs.value.push({ id: item.id, type: item.type, url: item.url, name: item.title || '关联素材' })
-    added++
-  })
-  if (added > 0) {
-    actions.commit()
-    actions.notify(`已加入 ${added} 个关联资产`, 'success')
-  } else {
-    actions.notify('关联资产都已在参考里', 'info')
-  }
 }
 
 async function onUpload(event: Event) {
@@ -625,18 +939,16 @@ const ratioOptions = computed<SelectOption[]>(() => {
     // 官方给的是比例（如 16:9），节点 size 仍用像素值，映射常用比例到默认像素。
     return provider.map((item) => ({ value: pixelForRatio(item.value), label: item.label }))
   }
-  if (props.data.type === 'VIDEO') {
+  if (props.data.type === 'VIDEO' || props.data.type === 'IMAGE') {
+    // 对齐 libTV 的七档比例：Auto 表示交给模型自己定（仍带一个默认像素尺寸兜底）
     return [
-      { value: '1280x720', label: '16:9 · 720P' },
-      { value: '720x1280', label: '9:16 · 竖屏' },
-      { value: '1024x1024', label: '1:1 · 方形' }
-    ]
-  }
-  if (props.data.type === 'IMAGE') {
-    return [
-      { value: '1792x1024', label: '16:9 · 横版' },
-      { value: '1024x1792', label: '9:16 · 竖版' },
-      { value: '1024x1024', label: '1:1 · 方形' }
+      { value: 'auto', label: 'Auto' },
+      { value: pixelForRatio('16:9'), label: '16:9' },
+      { value: pixelForRatio('9:16'), label: '9:16' },
+      { value: pixelForRatio('4:3'), label: '4:3' },
+      { value: pixelForRatio('1:1'), label: '1:1' },
+      { value: pixelForRatio('3:4'), label: '3:4' },
+      { value: pixelForRatio('21:9'), label: '21:9' }
     ]
   }
   return []
@@ -655,12 +967,23 @@ function pixelForRatio(ratio: string): string {
 }
 
 const sizeValue = computed(() => {
+  if (String(props.data.ratio || '') === 'auto') {
+    return 'auto'
+  }
   const current = String(props.data.size || '')
   return ratioOptions.value.some((item) => item.value === current) ? current : ratioOptions.value[0]?.value ?? ''
 })
 
 function setSize(event: Event) {
   const size = (event.target as HTMLSelectElement).value
+  if (size === 'auto') {
+    // Auto：比例交给模型，像素尺寸用一个安全的默认值兜底
+    props.data.size = props.data.type === 'VIDEO' ? '1280x720' : '1792x1024'
+    props.data.ratio = 'auto'
+    actions.syncNodeRatio(props.nodeKey, props.data.size)
+    actions.commit()
+    return
+  }
   props.data.size = size
   props.data.ratio = ratioForPixels(size)
   actions.syncNodeRatio(props.nodeKey, size)
@@ -685,6 +1008,47 @@ const qualityOptions = computed<SelectOption[]>(() => {
   }
 })
 
+/** 时长滑块：官方给了档位就吸附到最近的合法值，否则 1~15s 任选。 */
+const durationNumber = computed(() => {
+  const value = Number(props.data.duration)
+  return Number.isFinite(value) && value > 0 ? value : 5
+})
+
+const durationRange = computed(() => {
+  const values = durationOptions.value
+    .map((item) => Number(item.value))
+    .filter((value) => Number.isFinite(value) && value > 0)
+  if (values.length) {
+    return { min: Math.min(...values), max: Math.max(...values) }
+  }
+  return { min: 1, max: 15 }
+})
+
+function setDurationNumber(event: Event) {
+  const raw = Number((event.target as HTMLInputElement).value)
+  if (!Number.isFinite(raw)) {
+    return
+  }
+  const values = durationOptions.value
+    .map((item) => Number(item.value))
+    .filter((value) => Number.isFinite(value) && value > 0)
+  const value = values.length
+    ? values.reduce((best, item) => (Math.abs(item - raw) < Math.abs(best - raw) ? item : best), values[0])
+    : Math.round(raw)
+  props.data.duration = String(value)
+  actions.commit()
+}
+
+function setCount(value: number) {
+  props.data.count = String(value)
+  actions.commit()
+}
+
+function setGenerateAudio(value: 'on' | 'off') {
+  props.data.generateAudio = value
+  actions.commit()
+}
+
 const qualityValue = computed(() => {
   const list = qualityOptions.value
   const current = String(props.data.quality ?? '')
@@ -704,17 +1068,6 @@ const durationOptions = computed<SelectOption[]>(() => {
   }
   return ['4', '5', '8', '10', '30'].map((v) => ({ value: v, label: `${v}s` }))
 })
-
-const durationValue = computed(() => {
-  const list = durationOptions.value
-  const current = String(props.data.duration ?? '')
-  return list.some((item) => item.value === current) ? current : list[0]?.value ?? ''
-})
-
-function setDuration(event: Event) {
-  props.data.duration = (event.target as HTMLSelectElement).value
-  actions.commit()
-}
 
 const countUnit = computed(() =>
   props.data.type === 'IMAGE' ? '张' : props.data.type === 'AUDIO' ? '条' : props.data.type === 'VIDEO' ? '个' : '次'
@@ -815,6 +1168,27 @@ function run() {
 </script>
 
 <style scoped>
+/* 放大编辑：同一个浮条撑成居中大面板，内容与浮条完全一致 */
+.pb-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(0, 0, 0, 0.52);
+}
+
+.prompt-bar.as-dialog {
+  position: fixed;
+  z-index: 41;
+  left: 50%;
+  top: 50%;
+  width: min(94vw, 880px);
+  max-height: 88vh;
+  overflow: auto;
+  padding: 14px 16px 16px;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 32px 80px rgba(0, 0, 0, 0.6);
+}
+
 .prompt-bar {
   position: absolute;
   z-index: 11;
@@ -1168,6 +1542,22 @@ function run() {
   padding-bottom: 2px;
 }
 
+.ref-chip img.zoomable {
+  cursor: zoom-in;
+}
+
+.ref-linked-tag {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--cv-accent-soft, rgba(167, 139, 250, 0.22));
+  color: var(--cv-accent);
+  font-size: 9px;
+  line-height: 14px;
+}
+
 .ref-chip {
   position: relative;
   width: 56px;
@@ -1291,6 +1681,165 @@ function run() {
   background: var(--cv-surface-2);
 }
 
+/* @ 引用面板 */
+.pb-mention {
+  position: absolute;
+  z-index: 40;
+  left: 8px;
+  right: 8px;
+  bottom: calc(100% + 6px);
+  max-height: 340px;
+  overflow: hidden;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 12px;
+  background: var(--cv-popover);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
+}
+
+.pm-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--cv-divider);
+  color: var(--cv-muted);
+}
+
+.pm-search input {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  color: var(--cv-text);
+  font-size: 12px;
+  outline: none;
+}
+
+.pm-list {
+  max-height: 290px;
+  overflow: auto;
+  padding: 4px 6px 8px;
+}
+
+.pm-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 4px;
+  padding: 0 6px;
+  color: var(--cv-faint);
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+}
+
+.pm-group em {
+  padding: 0 5px;
+  border-radius: 5px;
+  background: var(--cv-surface-3);
+  font-style: normal;
+}
+
+.pm-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--cv-text);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pm-item:hover,
+.pm-item.on {
+  background: var(--cv-surface-3);
+}
+
+.pm-item img,
+.pm-ph {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 auto;
+  border-radius: 6px;
+  object-fit: cover;
+}
+
+.pm-ph {
+  display: grid;
+  place-items: center;
+  background: var(--cv-surface-3);
+  color: var(--cv-muted);
+}
+
+.pm-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pm-tag {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--cv-accent-soft, rgba(167, 139, 250, 0.18));
+  color: var(--cv-accent);
+  font-size: 10px;
+}
+
+.pm-empty {
+  padding: 18px 8px;
+  color: var(--cv-faint);
+  font-size: 11.5px;
+  text-align: center;
+}
+
+/* 富文本输入：@素材显示成带缩略图的 chip，整块作为一个字符删除 */
+.rich-input {
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  cursor: text;
+}
+
+.rich-input:empty::before {
+  content: attr(data-placeholder);
+  color: var(--cv-faint);
+  pointer-events: none;
+}
+
+.mention-chip {
+  display: inline-flex;
+  max-width: 240px;
+  align-items: center;
+  gap: 5px;
+  margin: 0 2px;
+  padding: 1px 7px 1px 2px;
+  border-radius: 6px;
+  background: var(--cv-surface-3);
+  color: var(--cv-text);
+  font-size: 0.92em;
+  line-height: 1.5;
+  vertical-align: baseline;
+  user-select: none;
+}
+
+.mention-chip img {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  border-radius: 4px;
+  object-fit: cover;
+}
+
+.mention-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .pb-grip {
   display: grid;
   height: 9px;
@@ -1369,6 +1918,50 @@ function run() {
   flex: 0 0 auto;
   opacity: 0.5;
   pointer-events: none;
+}
+
+/* 时长滑块（libTV 的 1~15s） */
+.duration-cfg {
+  gap: 7px;
+}
+
+.duration-range {
+  width: 84px;
+  height: 4px;
+  accent-color: var(--cv-accent);
+  cursor: pointer;
+}
+
+.duration-val {
+  min-width: 28px;
+  color: var(--cv-text-dim, var(--cv-text));
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 分段按钮组：数量 1/2/4、生成音频 开/关 */
+.seg {
+  display: inline-flex;
+  padding: 1px;
+  border-radius: 7px;
+  background: var(--cv-surface-3);
+}
+
+.seg button {
+  min-width: 26px;
+  padding: 1px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--cv-muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.seg button.on {
+  background: var(--cv-surface);
+  color: var(--cv-text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
 }
 
 .cfg-text {
@@ -1496,6 +2089,180 @@ function run() {
 
 .pe-input::placeholder {
   color: var(--cv-faint);
+}
+
+/* @ 引用面板（弹窗内，append-to-body 所以单独写一份） */
+.prompt-editor-dialog .pe-input-wrap {
+  position: relative;
+}
+
+.prompt-editor-dialog .pe-mention {
+  position: absolute;
+  z-index: 70;
+  left: 0;
+  right: 0;
+  top: calc(100% + 6px);
+  max-height: 340px;
+  overflow: hidden;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 12px;
+  background: var(--cv-popover);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
+}
+
+.prompt-editor-dialog .pe-mention .pm-list {
+  max-height: 280px;
+}
+
+/* 弹窗里的素材入口：和浮条 pb-head 同一排功能（上传 / 画布参考 / 预设 / 通用 / 点选连线） */
+.prompt-editor-dialog .pe-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 10px;
+}
+
+.prompt-editor-dialog .pe-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.prompt-editor-dialog .pe-chip.up {
+  cursor: pointer;
+}
+
+.prompt-editor-dialog .pe-chip.on {
+  border-color: color-mix(in srgb, var(--cv-accent) 55%, transparent);
+  color: var(--cv-text);
+}
+
+.prompt-editor-dialog .pe-chip .caret {
+  opacity: 0.55;
+}
+
+.prompt-editor-dialog .pe-chip .dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--cv-accent);
+}
+
+.prompt-editor-dialog .pe-menu {
+  position: relative;
+}
+
+.prompt-editor-dialog .pe-pop {
+  position: absolute;
+  z-index: 60;
+  top: calc(100% + 6px);
+  left: 0;
+  width: 268px;
+  max-height: 250px;
+  overflow: auto;
+  padding: 7px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 11px;
+  background: var(--cv-popover);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
+}
+
+.prompt-editor-dialog .pe-pop.preset-pop {
+  width: 300px;
+}
+
+.prompt-editor-dialog .pe-pop.common-pop {
+  width: 340px;
+}
+
+.prompt-editor-dialog .pe-pop.common-pop .pop-item.col small {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.prompt-editor-dialog .pe-pop .pop-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px 7px;
+  color: var(--cv-faint);
+  font-size: 10.5px;
+}
+
+.prompt-editor-dialog .pe-pop .pop-title em {
+  padding: 0 5px;
+  border-radius: 5px;
+  background: var(--cv-surface-3);
+  font-style: normal;
+}
+
+.prompt-editor-dialog .pe-pop .pop-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 5px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--cv-text);
+  font-family: inherit;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.prompt-editor-dialog .pe-pop .pop-item:hover {
+  background: var(--cv-surface-3);
+}
+
+.prompt-editor-dialog .pe-pop .pop-item.col {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.prompt-editor-dialog .pe-pop .pop-item.col small {
+  color: var(--cv-faint);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.prompt-editor-dialog .pe-pop .pop-item img,
+.prompt-editor-dialog .pe-pop .pop-ph {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  border-radius: 5px;
+  object-fit: cover;
+}
+
+.prompt-editor-dialog .pe-pop .pop-ph {
+  display: grid;
+  place-items: center;
+  background: var(--cv-surface-3);
+  color: var(--cv-muted);
+}
+
+.prompt-editor-dialog .pe-pop .pop-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.prompt-editor-dialog .pe-pop .pop-type,
+.prompt-editor-dialog .pe-pop .pop-empty {
+  color: var(--cv-faint);
+  font-size: 10.5px;
+}
+
+.prompt-editor-dialog .pe-pop .pop-empty {
+  padding: 12px 6px;
+  text-align: center;
 }
 
 .pe-quick {
