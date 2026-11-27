@@ -27,13 +27,33 @@ public class OpenAiVideoProvider implements VideoProvider {
         return "OPENAI";
     }
 
+    /** duration 必须落在网关允许的 1~15 内，否则直接 400。 */
+    private int clampDuration(String raw) {
+        try {
+            int value = (int) Math.round(Double.parseDouble(raw));
+            return Math.min(15, Math.max(1, value));
+        } catch (Exception e) {
+            return 5;
+        }
+    }
+
     @Override
     public MediaResult generate(ProviderRequest request) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", request.modelKey());
         body.put("prompt", request.prompt() == null ? "" : request.prompt());
+        // 按 BeefAPI 文档（POST /v1/videos）提交：
+        // duration 整数 1~15（参考模式 1~10）、resolution 是 480p/720p/1080p 枚举、
+        // aspect_ratio 是 16:9 这类比例；seconds 只是 duration 的别名，保留做兼容。
+        int duration = clampDuration(request.stringParam("duration", "5"));
+        body.put("duration", duration);
+        body.put("seconds", duration);
+        body.put("resolution", request.stringParam("resolution", "720p").toLowerCase());
+        String ratio = request.stringParam("aspectRatio", "");
+        if (!ratio.isBlank()) {
+            body.put("aspect_ratio", ratio);
+        }
         body.put("size", request.stringParam("size", "1280x720"));
-        body.put("seconds", request.stringParam("duration", "8"));
         // 参考素材：内置视频链路此前完全没传，画布上的 @ 资产等于白选
         Object images = request.params().get("images");
         if (images instanceof java.util.List<?> list && !list.isEmpty()) {

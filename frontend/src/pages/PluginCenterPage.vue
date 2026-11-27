@@ -734,6 +734,11 @@ async function copyPreset(preset: PluginPresetView) {
   color: var(--muted);
   white-space: nowrap;
 }
+.plugin-card > .badge.origin {
+  align-self: flex-start;
+  white-space: nowrap;
+}
+
 .badge.origin.official { color: var(--lime); }
 .badge.origin.thirdParty { color: var(--warn); }
 .badge.builtin { color: var(--accent); background: var(--accent-soft); }

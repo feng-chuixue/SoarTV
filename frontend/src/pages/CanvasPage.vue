@@ -1453,7 +1453,8 @@ async function load() {
     setTimeout(() => {
       suppressHistory = false
     }, 500)
-    if (nodes.value.length > 0) {
+    // 有上次保存的视口就停在原位；只有空白/新画布才自动适应
+    if (nodes.value.length > 0 && !detail.canvas.viewport) {
       setTimeout(() => fitView({ padding: 0.16, duration: 280 }), 120)
     }
   } catch (e) {
@@ -3199,15 +3200,23 @@ function buildParams(data: CanvasNodeData) {
         // 比例字段单独提交：多数服务商文档要求 aspect_ratio 是 16:9 这类枚举，像素走 size。
         ratio: (data.ratio as string) || ratioForPixels(data.size) || '16:9'
       }
-    case 'VIDEO':
+    case 'VIDEO': {
+      // BeefTV / 聚创的 /v1/videos 只认整数 duration（1~15，参考模式 1~10），
+      // 超范围会直接 400「duration is outside the model's configured range」。
+      const duration = Math.min(15, Math.max(4, Math.round(Number(data.duration) || 5)))
+      const ratio = (data.ratio as string) || ratioForPixels(data.size) || '16:9'
       return {
         ...common,
         size: data.size ?? '1280x720',
-        duration: String(data.duration ?? '5'),
-        ratio: (data.ratio as string) || ratioForPixels(data.size) || '16:9',
+        duration: String(duration),
+        ratio,
+        // 网关的 resolution 是 480p/720p/1080p 这种枚举，不是像素 size
+        resolution: String(data.quality || '720P').toLowerCase(),
+        aspectRatio: ratio,
         // libTV 式「生成音频」开关：默认开启，只有显式关掉才是 false
         audio: data.generateAudio !== 'off'
       }
+    }
     case 'AUDIO':
       return { ...common, voice: data.voice ?? 'alloy', format: data.format ?? 'mp3' }
     default:

@@ -110,6 +110,9 @@ public class JobExecutor {
             }
             String apiKey = cryptoService.decrypt(channel.getApiKeyCipher());
             Map<String, Object> params = readParams(job.getParams());
+            // 视频时长在服务端统一兜底：历史节点可能存着 30，走插件时不会有人再夹一次，
+            // 网关会直接 400「duration is outside the model's configured range」。
+            normalizeVideoDuration(job.getCapability(), params);
 
             // 选了具体接口插件时按清单执行；没选就走原来的内置 Provider，老配置不受影响。
             String pluginProtocol = pluginResolver.resolve(job.getUserId(), channel, job.getModelKey());
@@ -310,6 +313,27 @@ public class JobExecutor {
             case "AUDIO" -> runAudio(job, channel, apiKey, params);
             default -> throw new BizException(ErrorCode.BAD_REQUEST,
                     "不支持的生成能力：" + job.getCapability());
+        }
+    }
+
+    /** 把视频时长夹到网关允许的 1~15 整数（参考模式 1~10 由网关再收一次）。 */
+    private void normalizeVideoDuration(String capability, Map<String, Object> params) {
+        if (!"VIDEO".equalsIgnoreCase(String.valueOf(capability))) {
+            return;
+        }
+        Object raw = params.get("duration");
+        double value;
+        try {
+            value = Double.parseDouble(String.valueOf(raw));
+        } catch (Exception e) {
+            value = 5;
+        }
+        int clamped = (int) Math.min(15, Math.max(1, Math.round(value)));
+        log.info("视频时长归一 jobId 由 {} → {}", raw, clamped);
+        params.put("duration", String.valueOf(clamped));
+        if (clamped > 10 && "first".equals(String.valueOf(params.get("referenceMode")))) {
+            // 参考模式（首帧/首尾帧）网关只允许 10 秒内
+            params.put("duration", "10");
         }
     }
 
