@@ -7,10 +7,47 @@
           <strong>Agent</strong>
           <small>{{ modelLabel }} · 直接操作节点</small>
         </div>
+        <button type="button" class="ag-icon" title="新建对话" @click="newSession">
+          <el-icon :size="13"><Plus /></el-icon>
+        </button>
+        <button
+          type="button"
+          class="ag-icon"
+          :class="{ on: historyOpen }"
+          title="对话记录"
+          @click="historyOpen = !historyOpen"
+        >
+          <el-icon :size="13"><Clock /></el-icon>
+        </button>
         <button type="button" class="ag-x" title="关闭" @click="$emit('close')">
           <el-icon :size="13"><Close /></el-icon>
         </button>
       </header>
+
+      <div v-if="historyOpen" class="ag-history">
+        <header class="ag-hist-head">
+          <span>对话记录</span>
+          <button type="button" class="ag-hist-close" @click="historyOpen = false">
+            <el-icon :size="11"><Close /></el-icon>
+          </button>
+        </header>
+        <div class="ag-hist-list">
+          <div
+            v-for="item in sessions"
+            :key="item.id"
+            class="ag-hist-row"
+            :class="{ on: item.id === activeId }"
+            @click="switchSession(item.id)"
+          >
+            <span class="ag-hist-title">{{ item.title || '新对话' }}</span>
+            <span class="ag-hist-time">{{ timeLabel(item.updatedAt) }}</span>
+            <button type="button" class="ag-hist-del" title="删除这条记录" @click.stop="removeSession(item.id)">
+              <el-icon :size="11"><Delete /></el-icon>
+            </button>
+          </div>
+        </div>
+        <p v-if="sessions.length === 0" class="ag-hist-empty">还没有对话记录</p>
+      </div>
 
       <div ref="logRef" class="ag-log">
         <div v-if="turns.length === 0" class="ag-empty">
@@ -65,8 +102,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, watch } from 'vue'
-import { Close, MagicStick, Promotion, VideoPause } from '@element-plus/icons-vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { Clock, Close, Delete, MagicStick, Plus, Promotion, VideoPause } from '@element-plus/icons-vue'
 import { agentApi } from '@/api'
 import { apiErrorMessage } from '@/api/http'
 import { ACTION_LABEL, actionDetail, AGENT_STARTERS, type AgentAction, type AgentTurn } from './agent'
@@ -88,10 +125,148 @@ const starters = AGENT_STARTERS
 const turns = ref<AgentTurn[]>([])
 const draft = ref('')
 const busy = ref(false)
+
+/* ---------- 多会话与本地记录 ---------- */
+interface AgentSession {
+  id: string
+  title: string
+  createdAt: number
+  updatedAt: number
+  turns: AgentTurn[]
+}
+
+const STORAGE_KEY = `soartv.agent.sessions.${props.canvasId}`
+const sessions = ref<AgentSession[]>([])
+const activeId = ref('')
+const historyOpen = ref(false)
+let persistTimer: ReturnType<typeof setTimeout> | null = null
+
+function uid() {
+  return `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+}
+
+function loadSessions(): AgentSession[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    const list = raw ? JSON.parse(raw) : []
+    return Array.isArray(list) ? (list as AgentSession[]) : []
+  } catch {
+    return []
+  }
+}
+
+function titleFromTurns(list: AgentTurn[]): string {
+  const first = list.find((turn) => turn.role === 'user' && turn.text.trim())
+  const text = first?.text.trim() ?? '新对话'
+  return text.length > 18 ? `${text.slice(0, 18)}…` : text
+}
+
+function persist() {
+  const current = sessions.value.find((item) => item.id === activeId.value)
+  if (current) {
+    current.turns = turns.value
+    current.updatedAt = Date.now()
+    if (!current.title || current.title === '新对话') {
+      current.title = titleFromTurns(turns.value)
+    }
+  }
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions.value))
+  } catch {
+    // 隐身模式忽略
+  }
+}
+
+function schedulePersist() {
+  if (persistTimer) {
+    clearTimeout(persistTimer)
+  }
+  persistTimer = setTimeout(persist, 400)
+}
+
+function newSession() {
+  persist()
+  const session: AgentSession = {
+    id: uid(),
+    title: '新对话',
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    turns: []
+  }
+  sessions.value.unshift(session)
+  activeId.value = session.id
+  turns.value = []
+  historyOpen.value = false
+  persist()
+}
+
+function switchSession(id: string) {
+  if (id === activeId.value) {
+    historyOpen.value = false
+    return
+  }
+  persist()
+  const session = sessions.value.find((item) => item.id === id)
+  if (!session) {
+    return
+  }
+  activeId.value = id
+  turns.value = JSON.parse(JSON.stringify(session.turns ?? [])) as AgentTurn[]
+  historyOpen.value = false
+  nextTick(scrollToBottom)
+}
+
+function removeSession(id: string) {
+  sessions.value = sessions.value.filter((item) => item.id !== id)
+  if (activeId.value === id) {
+    const next = sessions.value[0]
+    if (next) {
+      activeId.value = next.id
+      turns.value = JSON.parse(JSON.stringify(next.turns ?? [])) as AgentTurn[]
+    } else {
+      newSession()
+      return
+    }
+  }
+  persist()
+}
+
+function timeLabel(time: number) {
+  if (!time) {
+    return ''
+  }
+  const date = new Date(time)
+  const today = new Date()
+  const sameDay = date.toDateString() === today.toDateString()
+  return sameDay
+    ? `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+    : `${date.getMonth() + 1}/${date.getDate()}`
+}
+
+onMounted(() => {
+  sessions.value = loadSessions()
+  const first = sessions.value[0]
+  if (first) {
+    activeId.value = first.id
+    turns.value = JSON.parse(JSON.stringify(first.turns ?? [])) as AgentTurn[]
+    nextTick(scrollToBottom)
+  } else {
+    newSession()
+  }
+})
+
+onBeforeUnmount(() => {
+  if (persistTimer) {
+    clearTimeout(persistTimer)
+  }
+  persist()
+})
 const logRef = ref<HTMLElement | null>(null)
 const modelLabel = computed(() => props.model || '画布助手')
 let seq = 0
 let runToken = 0
+
+watch(turns, schedulePersist, { deep: true })
 
 watch(
   () => props.open,
@@ -190,6 +365,121 @@ defineExpose({ send })
 </script>
 
 <style scoped>
+/* 标题栏的系统按钮（新建 / 记录） */
+.ag-icon {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.ag-icon:hover,
+.ag-icon.on {
+  background: rgba(127, 127, 127, 0.14);
+  color: var(--text);
+}
+
+/* 对话记录 */
+.ag-history {
+  max-height: 46%;
+  overflow: auto;
+  padding: 8px 10px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2, rgba(127, 127, 127, 0.06));
+}
+
+.ag-hist-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 2px 8px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.ag-hist-close {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.ag-hist-close:hover {
+  background: rgba(127, 127, 127, 0.14);
+}
+
+.ag-hist-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ag-hist-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.ag-hist-row:hover,
+.ag-hist-row.on {
+  background: var(--surface-3, rgba(127, 127, 127, 0.12));
+}
+
+.ag-hist-title {
+  flex: 1;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ag-hist-time {
+  color: var(--faint, var(--muted));
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ag-hist-del {
+  display: grid;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.ag-hist-row:hover .ag-hist-del {
+  opacity: 1;
+}
+
+.ag-hist-del:hover {
+  color: #f87171;
+}
+
+.ag-hist-empty {
+  padding: 14px 4px;
+  color: var(--muted);
+  font-size: 11.5px;
+  text-align: center;
+}
+
 .agent-panel {
   position: absolute;
   z-index: 42;

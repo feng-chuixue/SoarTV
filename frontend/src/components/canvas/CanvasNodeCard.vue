@@ -1271,7 +1271,9 @@ watch(toolsEl, (el) => {
 .media video {
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  /* 铺满卡片：contain 会在比例不一致时留出空白缝（拖拽改过尺寸尤其明显） */
+  object-fit: cover;
+  display: block;
   border-radius: 8px;
   background: var(--cv-canvas-deep);
 }
