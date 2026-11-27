@@ -1,5 +1,5 @@
 {
-  "version": "1.2.5",
-  "notes": "双击预览与缩放、@ 引用素材、参考列表合并、生成进度、配置按 libTV",
+  "version": "1.2.6",
+  "notes": "配置胶囊与模型分组面板、端口单边、@ 面板定位、生成音频默认开启",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
