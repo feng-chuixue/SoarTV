@@ -8,7 +8,8 @@
       { selected, dragging, flat: hasMedia, 'head-out': headOutside, 'is-readonly': !actions.canEdit }
     ]"
     :style="{ '--node-accent': spec.color }"
-    @mouseenter="hovered = true"
+    @mouseenter="onRootPointerEnter"
+    @pointermove="onRootPointerMove"
     @mouseleave="hovered = false"
   >
     <div
@@ -152,10 +153,6 @@
             </button>
           </div>
         </div>
-        <div v-if="running" class="media-mask">
-          <span class="spinner" />
-          <b>{{ Math.max(data.progress || 8, 5) }}%</b>
-        </div>
       </div>
 
       <!-- 视频 -->
@@ -169,10 +166,6 @@
           <el-icon :size="24"><VideoCamera /></el-icon>
           <p>待生成视频</p>
           <span>{{ promptShort || '填写提示词后生成' }}</span>
-        </div>
-        <div v-if="running" class="media-mask">
-          <span class="spinner" />
-          <b>{{ Math.max(data.progress || 8, 5) }}%</b>
         </div>
       </div>
 
@@ -290,6 +283,30 @@
       </div>
     </div>
 
+    <!-- 生成中：环形进度 + 已用秒数 + 取消（对齐 libTV 的节点态） -->
+    <div v-if="running && isMediaType" class="run-overlay" @click.stop>
+      <div class="run-ring">
+        <svg viewBox="0 0 44 44" aria-hidden="true">
+          <circle class="run-track" cx="22" cy="22" r="18" />
+          <circle
+            class="run-bar"
+            cx="22"
+            cy="22"
+            r="18"
+            :stroke-dasharray="RUN_RING"
+            :stroke-dashoffset="RUN_RING * (1 - runPercent / 100)"
+          />
+        </svg>
+        <b>{{ runPercent }}%</b>
+      </div>
+      <span class="run-title">生成中</span>
+      <span class="run-elapsed">已用 {{ runElapsed }} 秒</span>
+      <div class="run-actions">
+        <button type="button" class="run-cancel nodrag" @click.stop="actions.info(id)">详情</button>
+        <button type="button" class="run-cancel nodrag" @click.stop="actions.cancel(id)">取消</button>
+      </div>
+    </div>
+
     <p v-if="data.error && statusKey === 'error'" class="node-error" :title="data.error">
       {{ data.error }}
     </p>
@@ -301,7 +318,8 @@
       type="target"
       :position="Position.Left"
       class="cv-port left"
-      :class="{ on: hovered || selected }"
+      :class="{ on: portsActive || selected, aside: portsActive && portSide !== 'left' }"
+      :style="portStyle"
       title="拖出连线，或接收上游"
     >
       <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -314,7 +332,8 @@
       type="source"
       :position="Position.Right"
       class="cv-port right"
-      :class="{ on: hovered || selected }"
+      :class="{ on: portsActive || selected, aside: portsActive && portSide !== 'right' }"
+      :style="portStyle"
       title="拖出连线到图片、视频或生成节点"
     >
       <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -384,7 +403,113 @@ const spec = computed(() => specOf(props.data.type))
 const typeKey = computed(() => props.data.type.toLowerCase())
 const statusKey = computed(() => (props.data.status || 'IDLE').toLowerCase())
 const running = computed(() => props.data.status === 'RUNNING')
+/** 图片/视频/音频节点才盖生成遮罩；文本与脚本节点没有产物进度可看。 */
+const isMediaType = computed(() => ['IMAGE', 'VIDEO', 'AUDIO'].includes(String(props.data.type)))
+/** 环形进度的周长（r=18）。 */
+const RUN_RING = 2 * Math.PI * 18
+const runPercent = computed(() => Math.min(100, Math.max(3, Math.round(Number(props.data.progress) || 8))))
+/** 已用时间：从这次进入 RUNNING 开始算，节点卸载或状态变化即停。 */
+const runElapsed = ref(0)
+let runTimer: ReturnType<typeof setInterval> | null = null
+let runStartedAt = 0
+watch(
+  running,
+  (on) => {
+    if (runTimer) {
+      clearInterval(runTimer)
+      runTimer = null
+    }
+    if (!on) {
+      runElapsed.value = 0
+      return
+    }
+    runStartedAt = Date.now()
+    runElapsed.value = 0
+    runTimer = setInterval(() => {
+      runElapsed.value = Math.floor((Date.now() - runStartedAt) / 1000)
+    }, 1000)
+  },
+  { immediate: true }
+)
 /** 有画面的图片 / 视频节点按 libTV 的形态渲染：标题浮在上方，素材本体当卡片。 */
+/**
+ * 连接端口跟随鼠标（对齐 libTV）：
+ * - 鼠标在节点上移动时，左右两个「+」贴在鼠标同一高度；
+ * - 鼠标离开节点后还留出 PORT_KEEP_DISTANCE 的感应区，超出去才隐藏，
+ *   这样想点端口时不必精确回到节点里。
+ */
+const portsActive = ref(false)
+const portFollowY = ref<number | null>(null)
+/** 鼠标在节点的哪一半：只有这一侧的「+」会显示（左半区→左端口，右半区→右端口）。 */
+const portSide = ref<'left' | 'right'>('right')
+/** 节点外的感应距离（屏幕 px）：端口本身在边缘外 12px，留 30px 够点。 */
+const PORT_KEEP_DISTANCE = 30
+
+const portStyle = computed(() =>
+  portFollowY.value == null ? undefined : { top: `${portFollowY.value.toFixed(1)}px` }
+)
+
+/** 鼠标高度换算成节点局部坐标（节点会被画布缩放，所以要除以 zoom）。 */
+function updatePortFollow(event: PointerEvent, el: HTMLElement) {
+  const rect = el.getBoundingClientRect()
+  const zoom = zoomLevel.value || 1
+  const height = rect.height / zoom
+  const y = (event.clientY - rect.top) / zoom
+  portFollowY.value = Math.min(Math.max(y, 16), Math.max(16, height - 16))
+  // 以节点垂直中线分左右半圆：鼠标在哪半边就只出哪一侧的「+」
+  portSide.value = event.clientX < rect.left + rect.width / 2 ? 'left' : 'right'
+}
+
+function outsideDistance(rect: DOMRect, x: number, y: number): number {
+  const dx = Math.max(rect.left - x, 0, x - rect.right)
+  const dy = Math.max(rect.top - y, 0, y - rect.bottom)
+  return Math.hypot(dx, dy)
+}
+
+function onWindowPointerMove(event: PointerEvent) {
+  const el = rootEl.value
+  if (!el) {
+    return
+  }
+  const rect = el.getBoundingClientRect()
+  if (outsideDistance(rect, event.clientX, event.clientY) > PORT_KEEP_DISTANCE) {
+    portsActive.value = false
+    portFollowY.value = null
+    window.removeEventListener('pointermove', onWindowPointerMove)
+    return
+  }
+  updatePortFollow(event, el)
+}
+
+function onRootPointerEnter(event: MouseEvent) {
+  hovered.value = true
+  const el = rootEl.value
+  if (!el) {
+    return
+  }
+  portsActive.value = true
+  updatePortFollow(event as PointerEvent, el)
+  window.addEventListener('pointermove', onWindowPointerMove, { passive: true })
+}
+
+function onRootPointerMove(event: PointerEvent) {
+  if (!portsActive.value) {
+    portsActive.value = true
+  }
+  const el = rootEl.value
+  if (el) {
+    updatePortFollow(event, el)
+  }
+}
+
+onBeforeUnmount(() => {
+  window.removeEventListener('pointermove', onWindowPointerMove)
+  if (runTimer) {
+    clearInterval(runTimer)
+    runTimer = null
+  }
+})
+
 const hasMedia = computed(() => !!props.data.url && (props.data.type === 'IMAGE' || props.data.type === 'VIDEO'))
 /**
  * 标题栏浮到卡片外侧，不占节点高度：
@@ -1283,6 +1408,88 @@ watch(toolsEl, (el) => {
   font-size: 10.5px;
 }
 
+/* 生成中的整卡遮罩：环形进度 + 已用秒数 + 取消 */
+.run-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border-radius: inherit;
+  background: rgba(10, 11, 14, 0.72);
+  backdrop-filter: blur(2px);
+}
+
+.run-ring {
+  position: relative;
+  width: 44px;
+  height: 44px;
+}
+
+.run-ring svg {
+  width: 44px;
+  height: 44px;
+  transform: rotate(-90deg);
+}
+
+.run-ring .run-track {
+  fill: none;
+  stroke: rgba(167, 139, 250, 0.18);
+  stroke-width: 3.5;
+}
+
+.run-ring .run-bar {
+  fill: none;
+  stroke: var(--cv-accent, #a78bfa);
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.4s ease;
+}
+
+.run-ring b {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--cv-text);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.run-title {
+  color: var(--cv-text);
+  font-size: 12px;
+}
+
+.run-elapsed {
+  color: var(--cv-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.run-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.run-cancel {
+  margin-top: 1px;
+  padding: 2px 12px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 7px;
+  background: var(--cv-surface-2);
+  color: var(--cv-text);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.run-cancel:hover {
+  border-color: var(--cv-accent-line);
+}
+
 .media-mask {
   position: absolute;
   inset: 0;
@@ -1669,7 +1876,8 @@ watch(toolsEl, (el) => {
   background: transparent;
   opacity: 0;
   cursor: crosshair;
-  transition: opacity 0.14s ease;
+  /* top 跟随鼠标高度，短过渡避免一格一格跳动 */
+  transition: opacity 0.14s ease, top 0.08s linear;
   z-index: 8;
 }
 
@@ -1689,6 +1897,12 @@ watch(toolsEl, (el) => {
 :deep(.cv-port.on),
 :deep(.cv-port:hover) {
   opacity: 1;
+}
+
+/* 鼠标在哪半边就只出那一侧的「+」：另一侧彻底让位，避免两个图标同时跟着鼠标跑 */
+:deep(.cv-port.aside) {
+  opacity: 0;
+  pointer-events: none;
 }
 
 :deep(.cv-port svg) {

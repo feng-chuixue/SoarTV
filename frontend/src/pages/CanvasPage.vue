@@ -55,6 +55,7 @@
         @node-context-menu="onNodeContextMenu"
         @pane-context-menu="onPaneContextMenu"
         @viewport-change="onViewportChange"
+        @edge-click="onEdgeClick"
       >
         <Background
           v-if="appearance.background !== 'blank'"
@@ -72,6 +73,19 @@
           class="cv-minimap"
         />
       </VueFlow>
+
+      <!-- 连线二次点击出现剪刀：点击即断开关联并从参考里移除 -->
+      <button
+        v-if="edgeScissor && edgeFocus"
+        type="button"
+        class="edge-scissor"
+        :style="{ left: `${edgeFocus.x}px`, top: `${edgeFocus.y}px` }"
+        title="取消关联（同时从参考里移除）"
+        @pointerdown.stop
+        @click.stop="cutEdge"
+      >
+        <el-icon :size="14"><Scissor /></el-icon>
+      </button>
 
       <!-- 拖动对齐参照线：与其他节点的边/中心对齐时吸附并显示 -->
       <div v-if="guides.x !== null" class="snap-guide v" :style="{ left: `${vp.x + guides.x * vp.zoom}px` }" />
@@ -366,6 +380,7 @@
         @close="closePrompt"
         @toggle-pick="togglePickConnect"
         @update:editor-open="promptEditorOpen = $event"
+        @preview="openMediaPreview"
       />
 
       <CanvasTrimBar
@@ -1000,6 +1015,10 @@ function togglePickConnect() {
   const node = promptNode.value
   if (!node) {
     return
+  }
+  // 点选连线要点画布上的节点，放大编辑弹窗必须先收起来，否则挡住画布点不到
+  if (pickConnectFor.value !== node.id) {
+    promptEditorOpen.value = false
   }
   pickConnectFor.value = pickConnectFor.value === node.id ? null : node.id
   notify(
@@ -2274,6 +2293,7 @@ watch(
 )
 
 function onNodeClick(payload: { node: Node; event: MouseEvent | TouchEvent }) {
+  clearEdgeFocus()
   // 批量关联：把选中的节点都连到点中的目标节点
   if (batchConnectActive.value) {
     if (payload.node.type === 'FRAME' || selectedIds.value.includes(payload.node.id)) {
@@ -2318,6 +2338,7 @@ function onNodeClick(payload: { node: Node; event: MouseEvent | TouchEvent }) {
 let lastPaneClick = 0
 
 function onPaneClick(event?: MouseEvent) {
+  clearEdgeFocus()
   applySelection([])
   closePanels()
   const now = Date.now()
@@ -2480,6 +2501,69 @@ function onNodeDragStop(payload: { node: Node; nodes: Node[] }) {
 const viewportMoving = ref(false)
 let viewportIdleTimer: ReturnType<typeof setTimeout> | null = null
 let viewportIdleRaf = 0
+
+/* ---------- 连线点击：高亮 → 剪刀 → 取消关联 ---------- */
+const edgeFocus = ref<{ id: string; x: number; y: number } | null>(null)
+const edgeScissor = ref(false)
+
+function paintEdge(edgeId: string, on: boolean) {
+  const edge = edges.value.find((item) => item.id === edgeId)
+  if (!edge) {
+    return
+  }
+  edge.style = on
+    ? { ...EDGE_STYLE.style, strokeWidth: 2.4, stroke: 'var(--cv-accent)' }
+    : { ...EDGE_STYLE.style }
+}
+
+function clearEdgeFocus() {
+  if (edgeFocus.value) {
+    paintEdge(edgeFocus.value.id, false)
+  }
+  edgeFocus.value = null
+  edgeScissor.value = false
+}
+
+function onEdgeClick(payload: { event: MouseEvent | TouchEvent; edge: { id: string } }) {
+  const id = payload.edge?.id
+  if (!id) {
+    return
+  }
+  const event = payload.event as MouseEvent
+  if (edgeFocus.value?.id === id) {
+    // 第二次点同一条线：在点击处给出剪刀
+    edgeScissor.value = true
+    edgeFocus.value = { id, x: event.clientX, y: event.clientY }
+    return
+  }
+  clearEdgeFocus()
+  edgeFocus.value = { id, x: event.clientX, y: event.clientY }
+  paintEdge(id, true)
+}
+
+/** 剪断连线：删边 + 把对应资产从目标节点的参考里移除。 */
+function cutEdge() {
+  const focus = edgeFocus.value
+  if (!focus) {
+    return
+  }
+  const edge = edges.value.find((item) => item.id === focus.id)
+  edgeFocus.value = null
+  edgeScissor.value = false
+  if (!edge) {
+    return
+  }
+  const source = findNode(edge.source)
+  const target = findNode(edge.target)
+  if (target && Array.isArray(target.data.references) && source?.data.url) {
+    target.data.references = target.data.references.filter(
+      (item: { url?: string }) => item?.url !== source.data.url
+    )
+  }
+  edges.value = edges.value.filter((item) => item.id !== edge.id)
+  commit()
+  notify('已取消关联，并从参考里移除', 'success')
+}
 
 function onViewportChange(viewport: { x: number; y: number; zoom: number }) {
   zoom.value = viewport.zoom
@@ -2950,7 +3034,9 @@ function buildParams(data: CanvasNodeData) {
         ...common,
         size: data.size ?? '1280x720',
         duration: String(data.duration ?? '5'),
-        ratio: (data.ratio as string) || ratioForPixels(data.size) || '16:9'
+        ratio: (data.ratio as string) || ratioForPixels(data.size) || '16:9',
+        // libTV 式「生成音频」开关：关掉就不要求上游出音轨
+        audio: data.generateAudio === 'on'
       }
     case 'AUDIO':
       return { ...common, voice: data.voice ?? 'alloy', format: data.format ?? 'mp3' }
@@ -3417,6 +3503,27 @@ function onPreviewPointerUp(event: PointerEvent) {
   } catch {
     // 指针已经释放，忽略
   }
+}
+
+/** 参考条里的图片点开放大：不依赖节点，直接给弹窗一份媒体描述。 */
+function openMediaPreview(item: { id: string; type: string; url: string; name?: string }) {
+  if (!item?.url) {
+    return
+  }
+  // 预览弹窗只读这几个字段，其余按节点数据的空值补齐，免得模板里取到 undefined
+  previewData.value = {
+    type: item.type || 'IMAGE',
+    url: item.url,
+    title: item.name || '素材预览',
+    status: 'IDLE',
+    prompt: '',
+    negativePrompt: '',
+    modelKey: '',
+    versions: [],
+    versionIndex: 0
+  } as unknown as CanvasNodeData
+  resetPreviewView()
+  previewOpen.value = true
 }
 
 function openPreview(nodeId: string) {
@@ -4820,6 +4927,32 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   fitMedia: fitNodeToMedia,
   focus: focusNode,
   useAsReference: () => notify('图生图参考还没接入，先在节点上挂素材', 'info'),
+  ensureLink: (sourceId: string, targetId: string) => {
+    if (!sourceId || !targetId || sourceId === targetId) {
+      return
+    }
+    if (edges.value.some((edge) => edge.source === sourceId && edge.target === targetId)) {
+      return
+    }
+    connectNodes(sourceId, targetId)
+  },
+  cutLink: (sourceId: string, targetId: string) => {
+    if (!sourceId || !targetId) {
+      return
+    }
+    const source = findNode(sourceId)
+    const target = findNode(targetId)
+    if (target && Array.isArray(target.data.references) && source?.data.url) {
+      target.data.references = target.data.references.filter(
+        (item: { url?: string }) => item?.url !== source.data.url
+      )
+    }
+    const before = edges.value.length
+    edges.value = edges.value.filter((edge) => !(edge.source === sourceId && edge.target === targetId))
+    if (edges.value.length !== before) {
+      commit()
+    }
+  },
   spawnFromShot,
   addShot,
   removeShot,
@@ -4918,6 +5051,28 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
 }
 
 /** 拖动对齐参照线：贯穿整个画布的细线，醒目但不拦截交互。 */
+/* 连线二次点击出现的剪刀：钉在点击位置，点一下断开关联 */
+.edge-scissor {
+  position: absolute;
+  z-index: 46;
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--cv-accent-line);
+  border-radius: 50%;
+  background: var(--cv-popover);
+  color: var(--cv-text);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
+
+.edge-scissor:hover {
+  background: rgba(239, 68, 68, 0.18);
+  color: #f87171;
+}
+
 .snap-guide {
   position: absolute;
   z-index: 30;

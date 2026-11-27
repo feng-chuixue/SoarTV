@@ -174,6 +174,8 @@ export interface CanvasNodeData {
   /** libTV 式提示词条：清晰度、数量、参考模式、负面词与参考素材 */
   quality?: string
   count?: string
+  /** 视频生成时是否连带生成音轨（libTV 的「生成音频」开关） */
+  generateAudio?: string
   referenceMode?: string
   references?: Array<{ id: string; type: string; url: string; name: string }>
   /** 图片/视频/音频节点的全部历史产物，url/assetId 始终指向 versionIndex 对应的当前版本 */
@@ -209,6 +211,10 @@ export interface CanvasActions {
   focus: (nodeId: string) => void
   /** 用某个节点的输出作为另一个节点的参考素材 */
   useAsReference: (sourceId: string, targetId: string) => void
+  /** 确保两个节点之间有一条连线（参考素材在画布上要能看到关联线） */
+  ensureLink: (sourceId: string, targetId: string) => void
+  /** 断开两个节点之间的连线，并把该资产从目标节点参考里移除（删 @ 时用） */
+  cutLink: (sourceId: string, targetId: string) => void
   spawnFromShot: (nodeId: string, shotIndex: number, kind: 'IMAGE' | 'VIDEO') => void
   addShot: (nodeId: string) => void
   removeShot: (nodeId: string, shotIndex: number) => void
