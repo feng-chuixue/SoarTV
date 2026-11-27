@@ -144,9 +144,22 @@ fn java_binary() -> &'static str {
 fn locate(resources: &Path, relative: &str) -> PathBuf {
     let bundled = resources.join(relative);
     if bundled.exists() {
-        return bundled;
+        return strip_verbatim(bundled);
     }
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(relative)
+}
+
+/// Tauri 在 Windows 上给出的资源路径带 `\\?\` 前缀，java 的 `-jar` 不认这种 verbatim 路径
+/// （会报“找不到主类”），传给子进程前统一去掉。
+fn strip_verbatim(path: PathBuf) -> PathBuf {
+    if cfg!(windows) {
+        if let Some(s) = path.to_str() {
+            if let Some(rest) = s.strip_prefix(r"\\?\") {
+                return PathBuf::from(rest);
+            }
+        }
+    }
+    path
 }
 
 fn free_port() -> u16 {
