@@ -1,5 +1,5 @@
 {
-  "version": "1.2.8",
-  "notes": "Agent 多对话与记录；图片节点铺满不留缝",
+  "version": "1.2.9",
+  "notes": "Agent 单轮 20 个动作，未完成自动继续",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
