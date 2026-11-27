@@ -1,5 +1,5 @@
 {
-  "version": "1.2.19",
-  "notes": "生成中可点开提示词；视频显示首帧封面",
+  "version": "1.2.20",
+  "notes": "视频点击播放；副本加后缀并保留关联",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
