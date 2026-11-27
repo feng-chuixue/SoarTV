@@ -480,6 +480,9 @@ interface VendorItem {
 /** 左栏的合作伙伴与直连项，跟 BeefTV 的「连接你的模型服务」一致。 */
 /** 地址取自 BeefTV 内置渠道插件的 DEFAULT_BASE_URL；接口格式统一走 OpenAI 兼容清单。 */
 const PARTNER_VENDORS: VendorItem[] = [
+  { id: 'beeftv', label: 'BeefTV', name: 'BeefTV 官方算力', badge: 'B', color: '#e8452f', external: true,
+    baseUrl: 'https://beeftv.app/v1', protocol: 'OPENAI', apiFormat: 'chat-completion',
+    description: 'BeefTV 官方算力，OpenAI 兼容接口。填入你在 BeefTV 的 API Key 后点「读取模型」即可列出可用模型。' },
   { id: 'tokengo', label: '聚创引擎', name: '聚创引擎 (TokenGo)', badge: '聚', color: '#e0603a', external: true,
     baseUrl: 'https://nexhub.token6688.com/v1', protocol: 'OPENAI', apiFormat: 'tokengo-media-generate',
     description: '聚创引擎 Agent 合作伙伴，网关就是文档站域名（等价域名 api.tokengo.love/v1）。插件内置 7 种接口类型与 155 个模型目录（图片 31 / 视频 42，含字节跳动 Seedance 全系、MiniMax H3、MU Video），点「读取模型」即可列出全部模型与各自的接口类型。' },
@@ -515,7 +518,7 @@ const DIRECT_VENDORS: VendorItem[] = [
 
 const PRESET_COLORS = ['#3f6ff5', '#2f9e7c', '#a35ad8', '#d98324', '#4f7ad8', '#c05a8a']
 /** 已在左栏单列的服务商，不再重复出现在「更多服务商」里。 */
-const SKIP_PRESETS = new Set(['gemini', 'tokengo'])
+const SKIP_PRESETS = new Set(['gemini', 'tokengo', 'beeftv'])
 const TOKENGO_PLUGIN = 'tokengo-engine'
 /** 选中聚创合作伙伴，或地址指向其网关时，「读取模型」走插件自带的公开模型目录。 */
 const isTokengoChannel = computed(() => selectedVendor.value === 'tokengo'
