@@ -1,5 +1,5 @@
 {
-  "version": "1.2.9",
-  "notes": "Agent 单轮 20 个动作，未完成自动继续",
+  "version": "1.2.10",
+  "notes": "Agent 无工具调用时不再谎称已修改",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
