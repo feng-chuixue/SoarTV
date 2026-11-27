@@ -121,7 +121,23 @@
           <div class="diag-card surface">
             <span class="diag-label">本地目录</span>
             <strong class="store-path">{{ diagnostics?.storagePath || '—' }}</strong>
-            <small>Web 版固定在后端 uploads/，可在 application.yml 调整</small>
+            <small v-if="desktop">桌面版可修改；切换时会把现有素材复制到新目录，旧目录保留不删。</small>
+            <small v-else>Web 版固定在后端 uploads/，可在 application.yml 调整</small>
+            <div v-if="desktop" class="store-path-form">
+              <el-input
+                v-model="storageDirDraft"
+                size="small"
+                placeholder="输入新路径，支持 ~，例如 ~/Movies/SoarTV"
+              />
+              <button
+                type="button"
+                class="btn-ghost sm"
+                :disabled="savingStorageDir || !storageDirDraft.trim() || storageDirDraft.trim() === diagnostics?.storagePath"
+                @click="changeStorageDir"
+              >
+                {{ savingStorageDir ? '迁移中…' : '修改目录' }}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -285,7 +301,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { desktopApi, diagnosticsApi, modelApi, settingApi } from '@/api'
 import { apiErrorMessage } from '@/api/http'
 import ModelsPage from '@/pages/ModelsPage.vue'
@@ -327,6 +343,8 @@ const commonCapability = ref<string>('IMAGE')
 const savingCommon = ref(false)
 
 const diagnostics = ref<Diagnostics | null>(null)
+const storageDirDraft = ref('')
+const savingStorageDir = ref(false)
 const probes = reactive<Record<number, { ok: boolean; text: string }>>({})
 const probing = ref<number | null>(null)
 
@@ -615,8 +633,40 @@ async function saveCommonPrompts() {
 async function loadDiagnostics() {
   try {
     diagnostics.value = await diagnosticsApi.get()
+    storageDirDraft.value = diagnostics.value.storagePath || ''
   } catch (e) {
     ElMessage.error(apiErrorMessage(e))
+  }
+}
+
+async function changeStorageDir() {
+  const target = storageDirDraft.value.trim()
+  if (!target) {
+    ElMessage.warning('请先填写新的本地目录')
+    return
+  }
+  if (target === diagnostics.value?.storagePath) {
+    ElMessage.info('目录没有变化')
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      `将现有素材复制到：\n${target}\n\n旧目录会保留不删，复制完成后新素材写入新目录。新目录中的同名文件会被覆盖。`,
+      '修改本地目录',
+      { type: 'warning', confirmButtonText: '确认迁移', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  savingStorageDir.value = true
+  try {
+    const result = await desktopApi.setStorageDir(target)
+    await loadDiagnostics()
+    ElMessage.success(`已切换目录，复制 ${result.filesCopied} 个文件（${formatBytes(result.bytesCopied)}）`)
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  } finally {
+    savingStorageDir.value = false
   }
 }
 
@@ -931,6 +981,18 @@ function formatBytes(bytes: number) {
   overflow: hidden;
   font-size: 11.5px !important;
   word-break: break-all;
+}
+
+.store-path-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.store-path-form :deep(.el-input) {
+  min-width: 0;
+  flex: 1;
 }
 
 .store-form {

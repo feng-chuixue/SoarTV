@@ -1,5 +1,6 @@
 package com.soartv.config;
 
+import com.soartv.asset.FileStorageService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -13,7 +14,6 @@ import org.springframework.web.servlet.resource.PathResourceResolver;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 
 /**
  * 静态资源：素材目录 + 可选的前端构建产物。
@@ -26,24 +26,38 @@ public class StaticResourceConfig implements WebMvcConfigurer {
 
     private static final Logger log = LoggerFactory.getLogger(StaticResourceConfig.class);
 
-    private final String storageDir;
+    private final FileStorageService storage;
     private final UiAssetLocator ui;
     private final String serverPort;
 
-    public StaticResourceConfig(@Value("${app.storage.dir:./uploads}") String storageDir,
+    public StaticResourceConfig(FileStorageService storage,
                                 UiAssetLocator ui,
                                 @Value("${server.port:8081}") String serverPort) {
-        this.storageDir = storageDir;
+        this.storage = storage;
         this.ui = ui;
         this.serverPort = serverPort;
     }
 
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
-        Path root = Paths.get(storageDir).toAbsolutePath().normalize();
+        Path storageRoot = storage.root();
         registry.addResourceHandler("/files/**")
-                .addResourceLocations("file:" + root + "/")
-                .setCachePeriod(3600);
+                // 挂载点只是占位；用户在设置页切换目录后由下面的 resolver 动态解析
+                .addResourceLocations("file:" + storageRoot + "/")
+                .setCachePeriod(3600)
+                .resourceChain(true)
+                .addResolver(new PathResourceResolver() {
+                    @Override
+                    protected Resource getResource(String resourcePath, Resource location) throws IOException {
+                        Path dir = storage.root();
+                        Path file = dir.resolve(resourcePath == null ? "" : resourcePath).normalize();
+                        // 防路径穿越：解析结果必须仍留在当前素材目录内
+                        if (!file.startsWith(dir) || !Files.isRegularFile(file) || !Files.isReadable(file)) {
+                            return null;
+                        }
+                        return new FileSystemResource(file);
+                    }
+                });
 
         Path uiDir = ui.dir();
         if (uiDir == null) {

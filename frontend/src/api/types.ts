@@ -196,6 +196,12 @@ export interface ChannelTestResult {
   modelCount: number
 }
 
+export interface StorageDirChange {
+  path: string
+  filesCopied: number
+  bytesCopied: number
+}
+
 export interface Diagnostics {
   appName: string
   javaVersion: string

@@ -14,7 +14,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -30,24 +29,20 @@ public class FileStorageService {
             "video/mp4", "video/webm", "video/quicktime",
             "audio/mpeg", "audio/wav", "audio/mp4", "audio/aac");
 
-    private final Path root;
+    private final StorageLocation location;
     private final long maxBytes;
     private final HttpClient httpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10)).followRedirects(HttpClient.Redirect.NORMAL).build();
 
-    public FileStorageService(@Value("${app.storage.dir:./uploads}") String dir,
+    public FileStorageService(StorageLocation location,
                               @Value("${app.storage.max-bytes:209715200}") long maxBytes) {
-        this.root = Paths.get(dir).toAbsolutePath().normalize();
+        this.location = location;
         this.maxBytes = maxBytes;
-        try {
-            Files.createDirectories(root);
-        } catch (IOException e) {
-            throw new IllegalStateException("无法创建上传目录: " + root, e);
-        }
     }
 
+    /** 始终返回当前生效目录；设置页切换后无需重启，上传与静态读取都走这里。 */
     public Path root() {
-        return root;
+        return location.current();
     }
 
     public StoredFile store(MultipartFile file) {
@@ -63,6 +58,7 @@ public class FileStorageService {
         }
         String ext = extensionOf(file.getOriginalFilename(), mime);
         String relative = relativePath(ext);
+        Path root = root();
         Path target = root.resolve(relative).normalize();
         if (!target.startsWith(root)) {
             throw BizException.badRequest("非法文件路径");
@@ -100,6 +96,7 @@ public class FileStorageService {
             String mime = response.headers().firstValue("Content-Type").orElse("application/octet-stream");
             String ext = extensionOf(fallbackName, mime);
             String relative = relativePath(ext);
+            Path root = root();
             Path target = root.resolve(relative).normalize();
             if (!target.startsWith(root)) {
                 throw BizException.badRequest("非法文件路径");
@@ -130,6 +127,7 @@ public class FileStorageService {
             throw new BizException(ErrorCode.PAYLOAD_TOO_LARGE, "生成结果超过存储上限");
         }
         String relative = relativePath(ext);
+        Path root = root();
         Path target = root.resolve(relative).normalize();
         if (!target.startsWith(root)) {
             throw BizException.badRequest("非法文件路径");
