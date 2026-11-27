@@ -414,7 +414,7 @@ const manifest = {
   apiVersion: 'beeftv.plugin/v2',
   id: 'tokengo-engine',
   name: '聚创引擎 (TokenGo)',
-  version: '1.0.0',
+  version: '1.1.0',
   author: 'SoarTV · 依据聚创 API 文档整理',
   description: `聚创引擎 Agent 接口插件：7 种接口类型、${counts.image ?? 0} 个图片模型、${counts.video ?? 0} 个视频模型（含字节跳动全系、MiniMax H3、MU Video），并内置公开模型目录。`,
   documentation,

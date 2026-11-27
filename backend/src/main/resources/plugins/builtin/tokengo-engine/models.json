@@ -2,12 +2,12 @@
   "source": "https://nexhub.token6688.com/v1/logical-models",
   "guide": "https://nexhub.token6688.com/v1/skills/guide",
   "docs": "https://nexhub.token6688.com/zh-CN/api-docs",
-  "generatedAt": "2026-11-25T05:00:34.527Z",
-  "total": 155,
+  "generatedAt": "2026-11-27T05:36:39.394Z",
+  "total": 157,
   "counts": {
     "chat": 73,
     "audio": 9,
-    "video": 42,
+    "video": 44,
     "image": 31
   },
   "models": [
@@ -1009,7 +1009,7 @@
         "新一代"
       ],
       "featured": false,
-      "description": "Seedance 2.5 特价按次——新一代模型按次一口价整条出片。固定 30 秒，480P / 720P / 1080P 三档清晰度可选，五种画面比例任选，原生自带音轨。文生、首帧图生与参考图均支持：最多 30 张参考图，可用于人物形象、场景、画风与构图参考。真人面部可正常生成。也可上传最多 10 段参考视频（合计 30 秒内）与最多 10 段参考音频（合"
+      "description": "Seedance 2.5 特价按次——新一代模型按次一口价整条出片。固定 30 秒，480P / 720P 两档清晰度可选，五种画面比例任选，原生自带音轨。文生、首帧图生与参考图均支持：最多 30 张参考图，可用于人物形象、场景、画风与构图参考。真人面部可正常生成。也可上传最多 10 段参考视频（合计 30 秒内）与最多 10 段参考音频（合计 15 秒内，"
     },
     {
       "id": "claude-sonnet-5",
@@ -1468,6 +1468,66 @@
       ],
       "featured": false,
       "description": "CL 系列轻量模型，响应快、成本低，适合日常对话、内容摘要与轻量推理。"
+    },
+    {
+      "id": "magi-2",
+      "name": "MAGI-2",
+      "displayName": "MAGI-2",
+      "provider": "SAN",
+      "providerName": "SAN",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "audios",
+        "count",
+        "duration",
+        "images",
+        "mode",
+        "resolution",
+        "videos"
+      ],
+      "tags": [
+        "video",
+        "sandai",
+        "magi"
+      ],
+      "featured": false,
+      "description": "Sand AI MAGI-2 视频模型：纯文字生成视频，或上传首帧做图生视频，也可用参考图片、参考视频、参考音频融合生成；成片自带同步音轨，4–30 秒任选，多种画面比例（16:9 / 9:16 / 1:1 / 4:3 / 3:4 / 21:9）可选，1080P 超清输出。按秒计费，实际价格以下单时的估价为准。"
+    },
+    {
+      "id": "magi-2-special",
+      "name": "MAGI-2 · 特价按次",
+      "displayName": "MAGI-2 · 特价按次",
+      "provider": "SAN",
+      "providerName": "SAN",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "aspect_ratio",
+        "audios",
+        "count",
+        "duration",
+        "images",
+        "mode",
+        "resolution",
+        "videos"
+      ],
+      "tags": [
+        "video",
+        "sandai",
+        "magi"
+      ],
+      "featured": false,
+      "description": "MAGI-2 特价按次——Sand AI MAGI-2 视频按条一口价，4–30 秒同价。纯文字生成视频；上传 1 张图时作为首帧做图生视频，上传 2 张及以上图片时作为参考图融合生成，也可带 1 段参考视频或参考音频。成片自带同步音轨，1080P 超清输出，多种画面比例可选。特价版数量有限：高峰时段常被抢空，可能排很久的队，或等待后提示失败，失败积分自动退"
     },
     {
       "id": "muse-video",
@@ -2888,6 +2948,7 @@
         "negative_prompt",
         "output_format",
         "quality",
+        "return_seed",
         "seed",
         "sref",
         "stop",
