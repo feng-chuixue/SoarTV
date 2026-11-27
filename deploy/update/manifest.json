@@ -1,5 +1,5 @@
 {
-  "version": "1.2.6",
-  "notes": "配置胶囊与模型分组面板、端口单边、@ 面板定位、生成音频默认开启",
+  "version": "1.2.7",
+  "notes": "放大态 @ 面板跟随光标；⌘C/⌘V 复制粘贴节点",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
