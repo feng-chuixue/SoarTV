@@ -35,6 +35,7 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
@@ -118,17 +119,19 @@ public class JobExecutor {
                     throw BizException.badRequest("接口类型未安装或已停用：" + pluginProtocol
                             + "，请到插件中心启用对应接口插件");
                 }
-                runByPlugin(job, channel, apiKey, params, def);
+                try {
+                    runByPlugin(job, channel, apiKey, params, def);
+                } catch (BizException e) {
+                    // 渠道商明确说「这个模型不走这条接口」时，回退内置 Provider 再试一次。
+                    // 典型：BeefTV 的 minimax-h3 要求 POST /v1/videos，而插件走的是别的路径。
+                    if (!endpointMismatch(e.getMessage())) {
+                        throw e;
+                    }
+                    log.info("接口插件与渠道不匹配，回退内置 Provider jobId={} err={}", jobId, e.getMessage());
+                    runBuiltin(job, channel, apiKey, params);
+                }
             } else {
-
-            switch (job.getCapability()) {
-                case "TEXT" -> runText(job, channel, apiKey, params);
-                case "IMAGE" -> runImage(job, channel, apiKey, params);
-                case "VIDEO" -> runVideo(job, channel, apiKey, params);
-                case "AUDIO" -> runAudio(job, channel, apiKey, params);
-                default -> throw new BizException(ErrorCode.BAD_REQUEST,
-                        "不支持的生成能力：" + job.getCapability());
-            }
+                runBuiltin(job, channel, apiKey, params);
             }
 
             job.setStatus("SUCCEEDED");
@@ -253,6 +256,29 @@ public class JobExecutor {
         ProviderRequest request = buildRequest(job, channel, apiKey, params);
         MediaResult result = provider.generate(request);
         storeMedia(job, result, "VIDEO", "生成的视频 #" + job.getId(), "video/mp4");
+    }
+
+    /** 未绑插件时按能力走内置 Provider。 */
+    private void runBuiltin(GenerationJob job, ModelChannel channel, String apiKey, Map<String, Object> params) {
+        switch (job.getCapability()) {
+            case "TEXT" -> runText(job, channel, apiKey, params);
+            case "IMAGE" -> runImage(job, channel, apiKey, params);
+            case "VIDEO" -> runVideo(job, channel, apiKey, params);
+            case "AUDIO" -> runAudio(job, channel, apiKey, params);
+            default -> throw new BizException(ErrorCode.BAD_REQUEST,
+                    "不支持的生成能力：" + job.getCapability());
+        }
+    }
+
+    /** 渠道回的错误是否属于「接口路径/协议不对」，可以用来决定回退。 */
+    private boolean endpointMismatch(String message) {
+        if (message == null || message.isBlank()) {
+            return false;
+        }
+        String text = message.toLowerCase(Locale.ROOT);
+        return message.contains("不支持当前接口") || message.contains("请改用")
+                || text.contains("unsupported endpoint") || text.contains("not supported")
+                || text.contains("use post /v1/");
     }
 
     private void runAudio(GenerationJob job, ModelChannel channel, String apiKey, Map<String, Object> params) {
