@@ -1,5 +1,5 @@
 {
-  "version": "1.2.22",
-  "notes": "视频时长统一夹取、插件卡片标签、恢复上次视口",
+  "version": "1.2.23",
+  "notes": "插件中心改为一个渠道一个插件",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
