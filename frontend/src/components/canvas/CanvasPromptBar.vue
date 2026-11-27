@@ -1060,7 +1060,15 @@ function addReference(item: MediaOption) {
 }
 
 function removeReference(index: number) {
+  const item = refs.value[index]
   refs.value.splice(index, 1)
+  // 移除参考要连带断开画布上的关联线，否则画布和参考栏对不上
+  if (item) {
+    const linkedNode = mediaNodes.value.find((node) => node.id === item.id)
+    if (linkedNode) {
+      actions.cutLink(linkedNode.id, props.nodeKey)
+    }
+  }
   actions.commit()
 }
 
