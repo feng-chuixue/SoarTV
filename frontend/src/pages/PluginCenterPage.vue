@@ -56,37 +56,13 @@
         </header>
         <div v-if="group.items.length" class="grid">
           <article v-for="item in group.items" :key="item.pluginId" class="plugin-card surface">
-            <div class="card-top">
-              <span class="plug-icon"><el-icon :size="18"><Connection /></el-icon></span>
-              <div class="badges">
-                <span class="badge origin" :class="item.origin">{{ originLabel(item.origin) }}</span>
-                <span v-if="item.builtin" class="badge builtin">内置</span>
-                <span v-if="hasModule(item)" class="badge module">插件提供</span>
-                <span class="badge status" :class="item.enabled ? 'on' : 'off'">
-                  {{ item.enabled ? '已启用' : '已停用' }}
-                </span>
-              </div>
-            </div>
-
-            <h3 class="card-title" :title="item.name">{{ item.name }}</h3>
+            <h3 class="card-title" :title="`${item.name} · 点击查看详情`" @click="openDetail(item)">{{ item.name }}</h3>
+            <span class="badge origin" :class="item.origin">{{ originLabel(item.origin) }}</span>
             <p class="desc">{{ item.description || '这个插件没有写描述。' }}</p>
-
-            <div class="cap-row">
-              <span v-for="cap in item.capabilities" :key="cap" class="cap-tag" :class="cap.toLowerCase()">
-                {{ capLabel(cap) }}
-              </span>
-              <span v-if="item.capabilities.length === 0" class="cap-tag">应用扩展</span>
-            </div>
-
-            <div class="meta-row">
-              <span>v{{ item.version }}</span>
-              <span>{{ item.providerIds.length }} 个接口</span>
-              <span v-if="item.presetCount">{{ item.presetCount }} 个服务商预设</span>
-              <span v-if="item.author">· {{ item.author }}</span>
-            </div>
             <p v-if="item.loadError" class="load-error">{{ item.loadError }}</p>
 
             <div class="card-foot">
+              <span class="foot-state">{{ item.enabled ? '已启用' : '已停用' }}</span>
               <el-switch
                 :model-value="item.enabled"
                 size="small"
@@ -94,9 +70,15 @@
                 @change="(val: any) => toggle(item, Boolean(val))"
               />
               <div class="card-actions">
-                <button v-if="item.hasConfig" class="btn-ghost sm" @click="openConfig(item)">设置</button>
-                <button class="btn-ghost sm" @click="openDetail(item)">详情</button>
-                <button v-if="!item.builtin" class="btn-ghost sm danger" @click="removePlugin(item)">卸载</button>
+                <button v-if="item.hasConfig" class="btn-ghost sm" @click="openConfig(item)">
+                  <el-icon :size="12"><Setting /></el-icon> 设置
+                </button>
+                <button v-if="!item.builtin" class="btn-ghost sm" @click="reloadPlugin(item)">
+                  <el-icon :size="12"><Refresh /></el-icon> 重新加载
+                </button>
+                <button v-if="!item.builtin" class="btn-ghost sm danger" @click="removePlugin(item)">
+                  <el-icon :size="12"><Delete /></el-icon> 卸载
+                </button>
               </div>
             </div>
           </article>
@@ -317,7 +299,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Connection, Plus, Refresh, Search, UploadFilled } from '@element-plus/icons-vue'
+import { Connection, Delete, Plus, Refresh, Search, Setting, UploadFilled } from '@element-plus/icons-vue'
 import { pluginApi } from '@/api'
 import { apiErrorMessage } from '@/api/http'
 import type {
@@ -635,6 +617,16 @@ async function tryFromCatalog(row: PluginProtocolView) {
     ElMessage.error('试跑失败：' + err(e))
   }
 }
+/** 重新加载这个插件：重拉一次列表，让它按磁盘上的 manifest 重新解析。 */
+async function reloadPlugin(item: PluginView) {
+  try {
+    await reload()
+    ElMessage.success(`已重新加载 ${item.name}`)
+  } catch (e) {
+    ElMessage.error(err(e))
+  }
+}
+
 async function copyPreset(preset: PluginPresetView) {
   const text = `${preset.label} · ${preset.baseUrl} · ${preset.protocol}`
   try {
@@ -713,11 +705,11 @@ async function copyPreset(preset: PluginPresetView) {
   gap: 14px;
 }
 .plugin-card {
-  padding: 16px;
+  padding: 18px 20px;
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  min-height: 226px;
+  gap: 10px;
+  min-height: 190px;
   transition: border-color 0.15s ease;
 }
 .plugin-card:hover { border-color: var(--border-strong); }
@@ -747,7 +739,8 @@ async function copyPreset(preset: PluginPresetView) {
 .badge.builtin { color: var(--accent); background: var(--accent-soft); }
 .badge.status.on { color: var(--ok); }
 .badge.status.off { color: var(--danger); }
-.card-title { font-size: 15px; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-title { font-size: 17px; font-weight: 600; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.card-title:hover { color: var(--accent); }
 .desc { font-size: 12px; color: var(--muted); line-height: 1.55; min-height: 36px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .cap-row { display: flex; gap: 5px; flex-wrap: wrap; }
 .cap-tag {
@@ -763,8 +756,10 @@ async function copyPreset(preset: PluginPresetView) {
 .cap-tag.audio { color: #7dd3fc; }
 .meta-row { display: flex; gap: 10px; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
 .load-error { font-size: 11px; color: var(--warn); line-height: 1.4; }
-.card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--border); }
-.card-actions { display: flex; gap: 5px; }
+.card-foot { display: flex; align-items: center; gap: 10px; margin-top: auto; padding-top: 10px; }
+.foot-state { font-size: 12px; color: var(--muted); }
+.card-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.card-actions .btn-ghost { display: inline-flex; align-items: center; gap: 4px; }
 .btn-ghost.sm { height: 27px; padding: 0 9px; font-size: 11px; }
 .btn-ghost.danger { color: var(--danger); }
 .group-empty { font-size: 12px; padding: 16px 2px; }
