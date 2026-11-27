@@ -124,8 +124,8 @@
       <!-- 图片：素材本体就是卡片，空态按 libTV 给「尝试」入口 -->
       <div v-else-if="type === 'IMAGE'" class="media">
         <!-- 双击图片不下载、也不放大画布；下载请走悬浮工具条或右键菜单 -->
-        <img v-if="data.url && mediaVisible" :src="data.url" alt="" draggable="false" @dblclick="swallowImageDblClick" />
-        <div v-else-if="data.url && !mediaVisible" class="media-offscreen">
+        <img v-if="data.url && imageVisible" :src="data.url" alt="" draggable="false" @dblclick="swallowImageDblClick" />
+        <div v-else-if="data.url && !imageVisible" class="media-offscreen">
           <el-icon :size="30"><Picture /></el-icon>
         </div>
         <div v-else-if="(data.prompt || '').trim()" class="media-ghost">
@@ -153,9 +153,10 @@
 
       <!-- 视频 -->
       <div v-else-if="type === 'VIDEO'" class="media">
-        <video v-if="data.url && mediaVisible" :src="data.url" controls preload="metadata" />
-        <div v-else-if="data.url && !mediaVisible" class="media-offscreen">
+        <video v-if="data.url && videoVisible" :src="data.url" controls preload="metadata" />
+        <div v-else-if="data.url && !videoVisible" class="media-offscreen media-video-poster">
           <el-icon :size="30"><VideoCamera /></el-icon>
+          <span>悬停播放</span>
         </div>
         <div v-else class="media-empty">
           <el-icon :size="24"><VideoCamera /></el-icon>
@@ -173,8 +174,8 @@
         <div class="wave" :class="{ active: running }">
           <i v-for="n in 28" :key="n" :style="{ height: `${12 + ((n * 37) % 26)}%` }" />
         </div>
-        <audio v-if="data.url && mediaVisible" :src="data.url" controls preload="metadata" />
-        <div v-else-if="data.url && !mediaVisible" class="media-offscreen">
+        <audio v-if="data.url && videoVisible" :src="data.url" controls preload="metadata" />
+        <div v-else-if="data.url && !videoVisible" class="media-offscreen">
           <el-icon :size="24"><VideoCamera /></el-icon>
         </div>
         <p v-else class="audio-hint">{{ promptShort || '填写台词后生成配音' }}</p>
@@ -374,29 +375,6 @@ const running = computed(() => props.data.status === 'RUNNING')
 /** 有画面的图片 / 视频节点按 libTV 的形态渲染：标题浮在上方，素材本体当卡片。 */
 const hasMedia = computed(() => !!props.data.url && (props.data.type === 'IMAGE' || props.data.type === 'VIDEO'))
 /**
- * 只有靠近可视区的媒体节点才真正挂 <img>/<video>。
- * 浏览器会为每个 <video> 维持解码器和合成层，资产多时（几百个视频节点）
- * 即便不播放也会把主线程/合成器拖垮——实测 250 个视频节点静止时 P95 100ms，
- * 视口外不挂视频后立刻回到 16.7ms。留一圈缓冲避免拖到边缘时闪烁。
- */
-const MEDIA_BUFFER = 220 // 屏幕 px
-/** 缩得太小时视频只有几十像素，挂 <video> 只是白白建解码器；放大到能看清再挂。 */
-const MEDIA_MIN_ZOOM = 0.35
-const mediaVisible = computed(() => {
-  if (!hasMedia.value) return true
-  if (zoomLevel.value < MEDIA_MIN_ZOOM) return false
-  const r = cardRect.value
-  const f = frame
-  const right = r.left + r.width
-  const bottom = r.top + r.height
-  return (
-    right + MEDIA_BUFFER >= f.left &&
-    r.left - MEDIA_BUFFER <= f.right &&
-    bottom + MEDIA_BUFFER >= f.top &&
-    r.top - MEDIA_BUFFER <= f.bottom
-  )
-})
-/**
  * 标题栏浮到卡片外侧，不占节点高度：
  * - 有产物的图片/视频：图片区域 = 整个节点，比例严格等于生成画幅，contain 才不会留黑边；
  * - 全新空图片节点：跟 libTV 一样标题也在外侧；一旦写了提示词还没产物，回到卡内显示提示词。
@@ -438,11 +416,89 @@ const viewportState = computed(() => {
 const zoomLevel = computed(() => viewportState.value.zoom)
 const toolsScale = computed(() => 1 / zoomLevel.value)
 
+/**
+ * 媒体本体是否挂载真实 <img>/<video>。
+ *
+ * 不用 IntersectionObserver：它自身在缩放时要在主线程跑 computeIntersections
+ * （实测占 36ms）。也不用每帧几何计算：几百个节点每帧一次扛不住。
+ * 改为「视口停稳后算一次」——viewportBusy 落下沿时用一次几何判断刷新，
+ * 缩放过程中沿用上一次结果，主线程零负担。
+ *
+ * 图片不设缩放门槛：缩多小都显示，与 libTV 一致。视频见 videoVisible。
+ */
+/** 视口外多大范围仍保留媒体（屏幕 px）。 */
+const MEDIA_BUFFER = 220
+
+const mediaInViewport = ref(true)
+
+/** 停稳后按当前视口刷新一次媒体可见性。 */
+function refreshMediaVisibility() {
+  const r = cardRect.value
+  const f = frame
+  const right = r.left + r.width
+  const bottom = r.top + r.height
+  mediaInViewport.value =
+    right + MEDIA_BUFFER >= f.left &&
+    r.left - MEDIA_BUFFER <= f.right &&
+    bottom + MEDIA_BUFFER >= f.top &&
+    r.top - MEDIA_BUFFER <= f.bottom
+}
+
+watch(
+  () => actions.viewportBusy.value,
+  (busy) => {
+    if (!busy) refreshMediaVisibility()
+  }
+)
+
+const imageVisible = computed(() => mediaInViewport.value)
+/**
+ * 视频比图片重得多：每个 <video> 都有解码器和合成层，实测 150 个视频节点缩放时
+ * P95 66ms（同数量纯图片只要 16.7ms）。所以视频只在真正要看的场景才挂载：
+ * 悬停或选中。其余情况用静态占位——这样常规浏览（全览、缩放、平移）完全无视频
+ * 开销，需要看时鼠标移上去即播，和剪辑软件"点开才解码"的思路一致。
+ *
+ * hovered 直接驱动工具条不能加延迟，这里单独用一个延迟的 hover：
+ * 鼠标快速划过一排节点时不会反复挂载/卸载 <video>。
+ */
+const videoHover = ref(false)
+let videoHoverTimer: ReturnType<typeof setTimeout> | null = null
+watch(hovered, (on) => {
+  if (videoHoverTimer) {
+    clearTimeout(videoHoverTimer)
+    videoHoverTimer = null
+  }
+  if (on) {
+    videoHoverTimer = setTimeout(() => {
+      videoHover.value = true
+      videoHoverTimer = null
+    }, 120)
+  } else {
+    videoHover.value = false
+  }
+})
+onBeforeUnmount(() => {
+  if (videoHoverTimer) clearTimeout(videoHoverTimer)
+})
+
+const videoVisible = computed(
+  () => mediaInViewport.value && (videoHover.value || props.selected === true)
+)
+
 const rootEl = ref<HTMLElement | null>(null)
 const toolsEl = ref<HTMLElement | null>(null)
 const toolsSize = reactive({ width: 0, height: CAPSULE_FALLBACK_H })
 /** 画布可视区（屏幕坐标）：胶囊只能活在这块区域里，越界就会被 overflow 裁掉。 */
 const frame = reactive({ top: 0, left: 0, right: 0, bottom: 0, topInset: EDGE })
+
+/** 悬停/选中后自动起播；移开时随 <video> 卸载自然停止。 */
+watch(videoVisible, (on) => {
+  if (!on) return
+  requestAnimationFrame(() => {
+    const el = rootEl.value?.querySelector('video') as HTMLVideoElement | null
+    if (el) el.play().catch(() => {})
+  })
+})
 
 function measureFrame() {
   const el = rootEl.value
@@ -693,6 +749,8 @@ onMounted(() => {
     frameObserver = new ResizeObserver(measureFrame)
     frameObserver.observe(pane)
   }
+  // 媒体可见性延迟到首帧后再算一次（此时 frame / dimensions 才有值）
+  requestAnimationFrame(refreshMediaVisibility)
 })
 
 onBeforeUnmount(() => {
@@ -965,7 +1023,10 @@ watch(toolsEl, (el) => {
   align-items: center;
   justify-content: center;
   border-radius: 8px;
-  overflow: hidden;
+  /* overflow:hidden 会给每个媒体节点强制建一个裁剪合成层，几百个节点缩放时
+     Layerize 开销成倍放大（实测 500 媒体节点 238-814ms，纯文本节点仅 82ms）。
+     改由 img/video 自身的圆角裁剪，container 不再建层。 */
+  contain: paint;
 }
 
 .media img,
@@ -988,6 +1049,18 @@ watch(toolsEl, (el) => {
   background: var(--cv-canvas-deep);
   color: var(--cv-text-faint, var(--cv-dashed));
   opacity: 0.5;
+}
+
+/* 视频占位：明确是视频，鼠标移上去才挂 <video> 播放 */
+.media-video-poster {
+  flex-direction: column;
+  gap: 6px;
+  opacity: 0.8;
+}
+
+.media-video-poster span {
+  font-size: 11px;
+  letter-spacing: 0.02em;
 }
 
 .media-empty {

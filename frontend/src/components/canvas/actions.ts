@@ -1,4 +1,4 @@
-import type { InjectionKey } from 'vue'
+import type { InjectionKey, Ref } from 'vue'
 import type { ModelView, MySkillView } from '@/api/types'
 import type { CanvasToolMode } from './toolMode'
 
@@ -228,6 +228,12 @@ export interface CanvasActions {
   canEdit: boolean
   notify: (message: string, kind?: 'success' | 'error' | 'info') => void
   selectOnly: (nodeId: string) => void
+  /**
+   * 视口正在变化（滚轮缩放/平移中）。
+   * 缩放时几百个节点如果每帧重算媒体可见性、还会成批挂载/卸载 <video>，
+   * 会造成明显迟滞。媒体判定在变化期间冻结，停手后再统一更新。
+   */
+  viewportBusy: Ref<boolean>
 }
 
 export const CANVAS_ACTIONS: InjectionKey<CanvasActions> = Symbol('canvas-actions')

@@ -4622,7 +4622,8 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
     return canEdit.value
   },
   notify,
-  selectOnly: (nodeId: string) => (selectedIds.value = [nodeId])
+  selectOnly: (nodeId: string) => (selectedIds.value = [nodeId]),
+  viewportBusy: viewportMoving
 })
 </script>
 
