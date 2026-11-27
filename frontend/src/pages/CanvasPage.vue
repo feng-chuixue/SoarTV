@@ -1185,7 +1185,8 @@ const menuItems = computed<ContextItem[]>(() => {
     const batchSize = selectedIds.value.includes(menu.value.nodeId) ? selectedIds.value.length : 1
     if (batchSize > 1) {
       items.push({ section: `已选 ${batchSize} 个节点` })
-      items.push({ id: 'duplicate', label: `复制 ${batchSize} 个节点`, icon: CopyDocument, shortcut: '⌘D' })
+      items.push({ id: 'duplicate', label: `创建副本（${batchSize} 个）`, icon: CopyDocument, shortcut: '⌘D' })
+      items.push({ id: 'copy', label: `复制 ${batchSize} 个节点`, icon: CopyDocument, shortcut: '⌘C' })
       const downloadable = nodes.value.filter((n) => selectedIds.value.includes(n.id) && n.data.url).length
       if (downloadable > 1) {
         items.push({ id: 'download', label: `下载 ${downloadable} 个结果`, icon: Download })
@@ -1196,10 +1197,12 @@ const menuItems = computed<ContextItem[]>(() => {
     }
     if (node && specOf(node.data.type).capability) {
       items.push({ id: 'generate', label: node.data.status === 'ERROR' ? '重新生成' : '生成', icon: MagicStick, shortcut: '⌘↵' })
-      items.push({ id: 'duplicate', label: '复制节点', icon: CopyDocument, shortcut: '⌘D' })
+      items.push({ id: 'duplicate', label: '创建副本', icon: CopyDocument, shortcut: '⌘D' })
+      items.push({ id: 'copy', label: '复制节点', icon: CopyDocument, shortcut: '⌘C' })
       items.push({ id: 'copy-prompt', label: '复制提示词', icon: CopyDocument, disabled: !node.data.prompt })
     } else {
-      items.push({ id: 'duplicate', label: '复制节点', icon: CopyDocument, shortcut: '⌘D' })
+      items.push({ id: 'duplicate', label: '创建副本', icon: CopyDocument, shortcut: '⌘D' })
+      items.push({ id: 'copy', label: '复制节点', icon: CopyDocument, shortcut: '⌘C' })
     }
     if (node?.data.url) {
       items.push({ id: 'download', label: '下载结果', icon: Download })
@@ -1223,6 +1226,7 @@ const menuItems = computed<ContextItem[]>(() => {
     { id: 'history', label: '从生成历史选择', icon: Clock },
     { id: 'assets', label: '素材库', icon: FolderOpened },
     { section: '画布' },
+    { id: 'paste', label: '粘贴', icon: CopyDocument, shortcut: '⌘V', disabled: !nodeClipboard.value },
     { id: 'select-all', label: '全选', icon: CopyDocument, shortcut: '⌘A' },
     { id: 'fit', label: '适应画布', icon: FullScreen, shortcut: '⌘0' },
     { id: 'search', label: '搜索节点', icon: Search, shortcut: '⌘F' }
@@ -2855,6 +2859,146 @@ function duplicateNode(nodeId: string) {
   commit()
 }
 
+/* ---------- 复制 / 粘贴（⌘C / ⌘V） ---------- */
+interface ClipboardNode {
+  id: string
+  type: string
+  position: { x: number; y: number }
+  style: Record<string, unknown>
+  data: CanvasNodeData
+}
+interface CanvasClipboard {
+  nodes: ClipboardNode[]
+  edges: Array<{ source: string; target: string; sourceHandle?: string | null; targetHandle?: string | null }>
+}
+
+const CLIPBOARD_KEY = 'soartv.canvas.clipboard'
+const nodeClipboard = ref<CanvasClipboard | null>(null)
+let pasteCount = 0
+
+function readClipboardFromStorage(): CanvasClipboard | null {
+  try {
+    const raw = localStorage.getItem(CLIPBOARD_KEY)
+    return raw ? (JSON.parse(raw) as CanvasClipboard) : null
+  } catch {
+    return null
+  }
+}
+
+function copySelection() {
+  if (!ensureEditable()) {
+    return
+  }
+  const ids = new Set(selectedIds.value)
+  if (!ids.size) {
+    return
+  }
+  const picked = nodes.value.filter((node) => ids.has(node.id))
+  const clip: CanvasClipboard = {
+    nodes: picked.map((node) => ({
+      id: node.id,
+      type: String(node.type),
+      position: { x: node.position.x, y: node.position.y },
+      style: { ...((node.style ?? {}) as Record<string, unknown>) },
+      data: JSON.parse(JSON.stringify(node.data)) as CanvasNodeData
+    })),
+    edges: edges.value
+      .filter((edge) => ids.has(edge.source) && ids.has(edge.target))
+      .map((edge) => ({
+        source: edge.source,
+        target: edge.target,
+        sourceHandle: edge.sourceHandle ?? null,
+        targetHandle: edge.targetHandle ?? null
+      }))
+  }
+  nodeClipboard.value = clip
+  pasteCount = 0
+  try {
+    // 存一份到 localStorage：刷新或换画布后还能粘贴
+    localStorage.setItem(CLIPBOARD_KEY, JSON.stringify(clip))
+  } catch {
+    // 隐身模式写不了，忽略
+  }
+  notify(`已复制 ${clip.nodes.length} 个节点`, 'success')
+}
+
+function pasteClipboard() {
+  if (!ensureEditable()) {
+    return
+  }
+  const clip = nodeClipboard.value ?? readClipboardFromStorage()
+  if (!clip || !clip.nodes.length) {
+    notify('剪贴板里没有可粘贴的节点', 'info')
+    return
+  }
+  nodeClipboard.value = clip
+  pasteCount += 1
+  // 粘到当前视口中心，连续粘贴依次错开
+  const center = screenToFlowCoordinate({ x: window.innerWidth / 2, y: window.innerHeight / 2 })
+  const minX = Math.min(...clip.nodes.map((item) => item.position.x))
+  const minY = Math.min(...clip.nodes.map((item) => item.position.y))
+  const offsetX = center.x - minX + (pasteCount - 1) * 28
+  const offsetY = center.y - minY + (pasteCount - 1) * 28
+  const stamp = Date.now().toString(36)
+  const idMap = new Map<string, string>()
+  const newIds: string[] = []
+
+  clip.nodes.forEach((item, index) => {
+    const newId = `${String(item.type).toLowerCase()}-${stamp}-${index}-${Math.random().toString(36).slice(2, 5)}`
+    idMap.set(item.id, newId)
+    newIds.push(newId)
+    const data = JSON.parse(JSON.stringify(item.data)) as CanvasNodeData
+    // 副本重新开始：不带原来的任务与进度，避免重复轮询
+    data.status = 'IDLE'
+    data.progress = 0
+    data.error = ''
+    data.jobId = null
+    let x = item.position.x
+    let y = item.position.y
+    const parentKey = data.parentNode as string | undefined
+    if (parentKey) {
+      const mapped = idMap.get(parentKey)
+      if (mapped) {
+        data.parentNode = mapped
+      } else {
+        const sourceParent = clip.nodes.find((node) => node.id === parentKey)
+        if (sourceParent) {
+          x += sourceParent.position.x
+          y += sourceParent.position.y
+        }
+        delete data.parentNode
+      }
+    }
+    nodes.value.push({
+      id: newId,
+      type: item.type,
+      position: { x: x + offsetX, y: y + offsetY },
+      style: { ...item.style },
+      data
+    })
+  })
+
+  clip.edges.forEach((edge) => {
+    const source = idMap.get(edge.source)
+    const target = idMap.get(edge.target)
+    if (!source || !target) {
+      return
+    }
+    edges.value.push({
+      id: edgeId(),
+      source,
+      target,
+      sourceHandle: edge.sourceHandle ?? undefined,
+      targetHandle: edge.targetHandle ?? undefined,
+      ...EDGE_STYLE
+    })
+  })
+
+  applySelection(newIds)
+  commit()
+  notify(`已粘贴 ${newIds.length} 个节点`, 'success')
+}
+
 function duplicateSelection() {
   if (!ensureEditable()) {
     return
@@ -4407,6 +4551,12 @@ function runMenuCommand(id: string) {
         duplicateNode(nodeId)
       }
       break
+    case 'copy':
+      copySelection()
+      break
+    case 'paste':
+      pasteClipboard()
+      break
     case 'copy-prompt': {
       const node = nodeId ? findNode(nodeId) : null
       if (node?.data.prompt) {
@@ -4852,6 +5002,16 @@ function onKeydown(event: KeyboardEvent) {
   if (meta && event.key.toLowerCase() === 'd') {
     event.preventDefault()
     duplicateSelection()
+    return
+  }
+  if (meta && event.key.toLowerCase() === 'c') {
+    event.preventDefault()
+    copySelection()
+    return
+  }
+  if (meta && event.key.toLowerCase() === 'v') {
+    event.preventDefault()
+    pasteClipboard()
     return
   }
   if (meta && event.key.toLowerCase() === 'a') {
