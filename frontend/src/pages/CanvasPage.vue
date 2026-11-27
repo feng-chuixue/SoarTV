@@ -2803,6 +2803,8 @@ function cloneNodesWithEdges(sourceIds: string[], offset: { x: number; y: number
     copy.progress = 0
     copy.error = ''
     copy.jobId = null
+    // 副本加后缀，一眼能分清来源
+    copy.title = copy.title?.trim() ? `${copy.title.trim()}_副本` : copy.title
     const size = nodeSize(source)
     nodes.value.push({
       id: newId,
@@ -2847,6 +2849,8 @@ function cloneNodesWithEdges(sourceIds: string[], offset: { x: number; y: number
     }
   })
   edges.value.push(...newEdges)
+  // 参考素材里指向画布节点的，补一条副本的上游连线
+  linkCopiedReferences(newIds)
   return newIds
 }
 
@@ -2948,6 +2952,7 @@ function pasteClipboard() {
     idMap.set(item.id, newId)
     newIds.push(newId)
     const data = JSON.parse(JSON.stringify(item.data)) as CanvasNodeData
+    data.title = data.title?.trim() ? `${data.title.trim()}_copy` : data.title
     // 副本重新开始：不带原来的任务与进度，避免重复轮询
     data.status = 'IDLE'
     data.progress = 0
@@ -2994,9 +2999,28 @@ function pasteClipboard() {
     })
   })
 
+  linkCopiedReferences(newIds)
   applySelection(newIds)
   commit()
   notify(`已粘贴 ${newIds.length} 个节点`, 'success')
+}
+
+/** 副本的参考素材若就是画布节点，补一条连线，保证「参考栏」和画布关联对得上。 */
+function linkCopiedReferences(copies: string[]) {
+  for (const id of copies) {
+    const node = nodes.value.find((item) => item.id === id)
+    const refs = Array.isArray(node?.data.references) ? node.data.references : []
+    for (const ref of refs) {
+      const sourceId = String(ref?.id ?? '')
+      if (!sourceId || sourceId === id) {
+        continue
+      }
+      if (!nodes.value.some((item) => item.id === sourceId)) {
+        continue
+      }
+      connectNodes(sourceId, id)
+    }
+  }
 }
 
 function duplicateSelection() {

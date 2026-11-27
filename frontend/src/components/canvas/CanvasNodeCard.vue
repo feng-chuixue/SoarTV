@@ -158,12 +158,17 @@
 
       <!-- 视频 -->
       <div v-else-if="type === 'VIDEO'" class="media">
-        <video v-if="data.url && videoVisible" :src="data.url" controls preload="metadata" />
-        <div v-else-if="data.url && !videoVisible" class="media-offscreen media-video-poster">
+        <video v-if="data.url && videoShow" :src="data.url" controls autoplay preload="metadata" />
+        <div
+          v-else-if="data.url && !videoShow"
+          class="media-offscreen media-video-poster"
+          title="点击播放"
+          @click.stop="toggleVideoPlay"
+        >
           <img v-if="posterUrl" :src="posterUrl" alt="" class="video-poster" />
           <template v-else>
             <el-icon :size="30"><VideoCamera /></el-icon>
-            <span>悬停播放</span>
+            <span>点击播放</span>
           </template>
         </div>
         <div v-else class="media-empty">
@@ -780,6 +785,13 @@ onBeforeUnmount(() => {
 const videoVisible = computed(
   () => mediaInViewport.value && (videoHover.value || props.selected === true)
 )
+/** 视频改成「点击播放」：未点之前只显示首帧封面，不挂解码器。 */
+const videoPlaying = ref(false)
+const videoShow = computed(() => mediaInViewport.value && videoPlaying.value)
+
+function toggleVideoPlay() {
+  videoPlaying.value = !videoPlaying.value
+}
 
 const rootEl = ref<HTMLElement | null>(null)
 const toolsEl = ref<HTMLElement | null>(null)
@@ -788,8 +800,10 @@ const toolsSize = reactive({ width: 0, height: CAPSULE_FALLBACK_H })
 const frame = reactive({ top: 0, left: 0, right: 0, bottom: 0, topInset: EDGE })
 
 /** 悬停/选中后自动起播；移开时随 <video> 卸载自然停止。 */
-watch(videoVisible, (on) => {
-  if (!on) return
+watch([videoVisible, videoShow], ([audioOn, videoOn]) => {
+  if (!audioOn && !videoOn) {
+    return
+  }
   requestAnimationFrame(() => {
     const el = rootEl.value?.querySelector('video') as HTMLVideoElement | null
     if (el) el.play().catch(() => {})
