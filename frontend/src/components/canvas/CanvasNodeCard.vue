@@ -124,7 +124,14 @@
       <!-- 图片：素材本体就是卡片，空态按 libTV 给「尝试」入口 -->
       <div v-else-if="type === 'IMAGE'" class="media">
         <!-- 双击图片不下载、也不放大画布；下载请走悬浮工具条或右键菜单 -->
-        <img v-if="data.url && imageVisible" :src="data.url" alt="" draggable="false" @dblclick="swallowImageDblClick" />
+        <img
+          v-if="data.url && imageVisible && imageSrc"
+          :src="imageSrc"
+          alt=""
+          draggable="false"
+          @error="onImageError"
+          @dblclick="swallowImageDblClick"
+        />
         <div v-else-if="data.url && !imageVisible" class="media-offscreen">
           <el-icon :size="30"><Picture /></el-icon>
         </div>
@@ -345,6 +352,7 @@ import {
   ZoomIn
 } from '@element-plus/icons-vue'
 import { specOf } from './nodeRegistry'
+import { previewUrl } from './mediaThumb'
 import { CANVAS_ACTIONS, stepVersion, VERSIONED_TYPES, type CanvasNodeData } from './actions'
 
 const props = defineProps<{
@@ -452,6 +460,36 @@ watch(
 )
 
 const imageVisible = computed(() => mediaInViewport.value)
+/**
+ * 节点里显示的图片不是原图，而是降采样后的预览图（见 mediaThumb.ts）。
+ *
+ * 产物多为 3840×2160、4~6MB：33MB 解码位图塞进 352px 的卡片后，缩放到 16%
+ * 全览时几十张 4K 纹理同时重采样，主线程闲着也掉帧。预览图长边 1024，
+ * 最大 2.6× 缩放下仍不糊；下载 / 打开大图 / 导出继续用原图。
+ */
+/** 缩略图 404（后端还是旧版本）时回退原图，保证不会出现空白卡片。 */
+const thumbFailed = ref(false)
+watch(
+  () => props.data.url,
+  () => {
+    thumbFailed.value = false
+  }
+)
+
+const imageSrc = computed(() => {
+  const url = props.data.url
+  if (!url || props.data.type !== 'IMAGE') {
+    return ''
+  }
+  return thumbFailed.value ? String(url) : previewUrl(String(url))
+})
+
+function onImageError() {
+  if (!thumbFailed.value) {
+    thumbFailed.value = true
+  }
+}
+
 /**
  * 视频比图片重得多：每个 <video> 都有解码器和合成层，实测 150 个视频节点缩放时
  * P95 66ms（同数量纯图片只要 16.7ms）。所以视频只在真正要看的场景才挂载：

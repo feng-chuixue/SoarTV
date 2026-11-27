@@ -86,7 +86,14 @@ public class DiagnosticsController {
             storagePath = root.toAbsolutePath().toString();
             if (Files.isDirectory(root)) {
                 try (Stream<Path> walk = Files.walk(root)) {
-                    List<Path> items = walk.filter(Files::isRegularFile).toList();
+                    // 缩略图是可重建的缓存，不参与「素材占用」统计
+                    List<Path> items = walk
+                            .filter(Files::isRegularFile)
+                            .filter(item -> {
+                                Path relative = root.relativize(item);
+                                return relative.getNameCount() < 2 || !".thumbs".equals(relative.getName(0).toString());
+                            })
+                            .toList();
                     files = items.size();
                     for (Path item : items) {
                         try {

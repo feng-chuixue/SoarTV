@@ -157,7 +157,11 @@ public class StorageLocation {
         long files = 0;
         long bytes = 0;
         try (Stream<Path> walk = Files.walk(from)) {
-            List<Path> sources = walk.filter(Files::isRegularFile).toList();
+            // .thumbs 是按当前目录缓存出来的预览图，换目录后会自动重建，不必跟着搬家
+            List<Path> sources = walk
+                    .filter(Files::isRegularFile)
+                    .filter(path -> !isThumbCache(from, path))
+                    .toList();
             for (Path source : sources) {
                 Path relative = from.relativize(source);
                 Path dest = to.resolve(relative).normalize();
@@ -173,6 +177,11 @@ public class StorageLocation {
             }
         }
         return new CopyResult(files, bytes);
+    }
+
+    private boolean isThumbCache(Path root, Path file) {
+        Path relative = root.relativize(file);
+        return relative.getNameCount() > 1 && ".thumbs".equals(relative.getName(0).toString());
     }
 
     private String expandHome(String path) {

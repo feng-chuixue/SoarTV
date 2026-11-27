@@ -685,6 +685,7 @@ import {
   type ShotRow
 } from '@/components/canvas/actions'
 import { capabilityOf, COLOR_FOR_TYPE, isNodeKind, NODE_KINDS, specOf, type NodeKind } from '@/components/canvas/nodeRegistry'
+import { previewSrc } from '@/components/canvas/mediaThumb'
 import {
   DEFAULT_APPEARANCE,
   readAppearance,
@@ -2775,10 +2776,26 @@ function detectMediaSize(url: string, type: 'IMAGE' | 'VIDEO'): Promise<string |
       resolve(width > 0 && height > 0 ? `${width}x${height}` : null)
     }
     if (type === 'IMAGE') {
-      const image = new Image()
-      image.onload = () => finish(image.naturalWidth, image.naturalHeight)
-      image.onerror = () => finish(0, 0)
-      image.src = url
+      // 量比例只为了宽高比，用降采样后的预览图当探针：整张 4K 原图解码一次要几十毫秒，
+      // 开画布时几十个节点一起量就是几秒主线程，而这只是想知道它是 16:9 还是 9:16。
+      previewSrc(url)
+        .then((probe) => {
+          const image = new Image()
+          image.onload = () => finish(image.naturalWidth, image.naturalHeight)
+          image.onerror = () => {
+            // 后端还没有缩略图接口（旧版本）时退回原图量一次，别让老节点丢比例
+            if (probe === url) {
+              finish(0, 0)
+              return
+            }
+            const fallback = new Image()
+            fallback.onload = () => finish(fallback.naturalWidth, fallback.naturalHeight)
+            fallback.onerror = () => finish(0, 0)
+            fallback.src = url
+          }
+          image.src = probe
+        })
+        .catch(() => finish(0, 0))
     } else {
       const video = document.createElement('video')
       video.preload = 'metadata'
@@ -2800,6 +2817,10 @@ function detectMediaSize(url: string, type: 'IMAGE' | 'VIDEO'): Promise<string |
 async function fitNodeToMedia(nodeId: string) {
   const node = findNode(nodeId)
   if (!node || !node.data.url || !VERSIONED_TYPES.has(node.data.type)) {
+    return
+  }
+  // 产物比例已经落库就别再量：量一次等于把原图解码一遍，几百个节点就是几秒白卡
+  if (/^\d+x\d+$/.test(String(node.data.mediaSize || ''))) {
     return
   }
   const url = node.data.url
