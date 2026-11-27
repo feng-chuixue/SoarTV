@@ -1,5 +1,5 @@
 {
-  "version": "1.2.2",
-  "notes": "模型连接服务新增 BeefTV 官方算力合作伙伴（OpenAI 兼容，填 Key 即可读取模型）",
+  "version": "1.2.3",
+  "notes": "画布缩放更流畅；图片缩小后正常显示；视频改为悬停播放",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
