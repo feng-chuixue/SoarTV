@@ -1,5 +1,5 @@
 {
-  "version": "1.2.7",
-  "notes": "放大态 @ 面板跟随光标；⌘C/⌘V 复制粘贴节点",
+  "version": "1.2.8",
+  "notes": "Agent 多对话与记录；图片节点铺满不留缝",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
