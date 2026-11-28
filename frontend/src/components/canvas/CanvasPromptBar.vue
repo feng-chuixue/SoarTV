@@ -244,9 +244,6 @@
           <el-icon :size="12"><Collection /></el-icon>
           <select v-model="data.referenceMode" @change="actions.commit()">
             <option value="all">全能参考</option>
-            <option value="first">仅首帧</option>
-            <option value="firstLast">首尾帧</option>
-            <option value="subject">主体参考</option>
           </select>
           <el-icon :size="10" class="caret"><ArrowDown /></el-icon>
         </label>

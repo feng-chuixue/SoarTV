@@ -804,13 +804,9 @@ public class PluginRuntime {
      * 数量不够或超限是素材与模式的匹配问题，交给模型/上游校验，不能在这里偷偷改模式。
      */
     private String modeForReferenceMode(String referenceMode) {
-        return switch (referenceMode == null ? "" : referenceMode) {
-            case "first" -> "first-frame";
-            case "firstLast" -> "first-last";
-            case "subject" -> "reference";
-            case "all" -> "reference";
-            default -> "";
-        };
+        // 画布只提供「全能参考」：其余模式（仅首帧/首尾帧/主体参考）已屏蔽，
+        // 老数据里残留的 first/firstLast/subject 也统一按参考生处理。
+        return "reference";
     }
 
     private String resolveMode(Map<String, Object> params, String capability, int referenceCount,
