@@ -159,45 +159,66 @@
                 </button>
                 <div v-if="advanced" class="adv-body svc-adv-body">
                   <div class="svc-adv-grid">
-                  <el-form-item label="协议">
-                    <el-select v-model="channelForm.protocol" style="width: 100%">
-                      <el-option label="OpenAI 兼容（文本 / 图片 / 视频 / 语音）" value="OPENAI" />
-                      <el-option label="火山方舟 · 豆包 Seedance（视频）" value="VOLC" />
-                      <el-option label="可灵 Kling（视频）" value="KLING" />
-                      <el-option label="Anthropic（文本）" value="ANTHROPIC" />
-                      <el-option label="Gemini（文本）" value="GEMINI" />
-                      <el-option label="自定义兼容网关" value="CUSTOM" />
-                    </el-select>
-                    <p class="proto-hint">{{ protocolHint }}</p>
-                  </el-form-item>
-                  <el-form-item label="接口格式">
-                    <el-select v-model="advForm.protocol" filterable clearable style="width: 100%" placeholder="按渠道协议自动（内置实现）">
-                      <el-option label="按渠道协议自动（内置实现）" value="" />
-                      <el-option-group
-                        v-for="group in protocolGroups"
-                        :key="group.name"
-                        :label="group.name"
+                    <el-form-item label="插件">
+                      <el-select
+                        v-model="advForm.pluginId"
+                        filterable
+                        clearable
+                        style="width: 100%"
+                        placeholder="不绑定插件（走内置实现）"
                       >
-                        <el-option
-                          v-for="item in group.items"
-                          :key="item.value"
-                          :label="`${item.label} · ${item.request}`"
-                          :value="item.value"
+                        <el-option label="不绑定插件（走内置实现）" value="" />
+                        <el-option-group
+                          v-for="group in channelPluginGroups"
+                          :key="group.name"
+                          :label="group.name"
                         >
-                          <span>{{ item.label }} · {{ item.request }}</span>
-                          <span
-                            v-if="item.recommended"
-                            style="float: right; margin-left: 12px; color: var(--accent); font-size: 11px"
-                          >当前服务商推荐</span>
-                        </el-option>
-                      </el-option-group>
-                    </el-select>
-                    <p class="proto-hint">{{ selectedProtocolHint }}</p>
-                  </el-form-item>
+                          <el-option
+                            v-for="item in group.items"
+                            :key="item.pluginId"
+                            :label="item.label"
+                            :value="item.pluginId"
+                          >
+                            <div class="plug-opt">
+                              <strong>{{ item.name }}</strong>
+                              <span class="plug-opt-meta">
+                                {{ item.protocolCount }} 个协议<template v-if="item.baseUrl"> · {{ item.baseUrl }}</template>
+                                <em v-if="item.builtin">内置</em>
+                              </span>
+                            </div>
+                          </el-option>
+                        </el-option-group>
+                      </el-select>
+                      <p class="proto-hint">选一个插件，第二步里每个模型的协议就从它的协议清单里挑。</p>
+                    </el-form-item>
+                    <el-form-item label="内置协议（插件都不可用时兜底）">
+                      <el-select v-model="channelForm.protocol" style="width: 100%">
+                        <el-option label="OpenAI 兼容（文本 / 图片 / 视频 / 语音）" value="OPENAI" />
+                        <el-option label="火山方舟 · 豆包 Seedance（视频）" value="VOLC" />
+                        <el-option label="可灵 Kling（视频）" value="KLING" />
+                        <el-option label="Anthropic（文本）" value="ANTHROPIC" />
+                        <el-option label="Gemini（文本）" value="GEMINI" />
+                        <el-option label="自定义兼容网关" value="CUSTOM" />
+                      </el-select>
+                      <p class="proto-hint">{{ protocolHint }}</p>
+                    </el-form-item>
                   </div>
-                  <el-form-item v-if="!advForm.protocol" label="自定义接口 ID（可选）">
-                    <el-input v-model="advForm.plugin" placeholder="插件中心里没列出的接口 ID，可在这里手填" maxlength="96" />
-                  </el-form-item>
+
+                  <div v-if="selectedChannelPlugin" class="plug-detail">
+                    <div class="plug-detail-head">
+                      <strong>{{ selectedChannelPlugin.name }}</strong>
+                      <em v-if="selectedChannelPlugin.builtin">内置 · 不可删除</em>
+                      <span v-if="selectedChannelPlugin.baseUrl">{{ selectedChannelPlugin.baseUrl }}</span>
+                    </div>
+                    <p>{{ selectedChannelPlugin.description || '该插件没有附加说明。' }}</p>
+                    <ul v-if="channelPluginProtocols.length">
+                      <li v-for="p in channelPluginProtocols" :key="p.value">
+                        <code>{{ p.value }}</code>
+                        <span>{{ p.label }}</span>
+                        <em>{{ p.request }}</em>
+                      </li>
+                    </ul>
+                  </div>
                   <div class="switch-row">
                     <el-switch v-model="channelForm.enabled" /> <span>启用</span>
                     <el-switch v-model="channelForm.isDefault" style="margin-left: 18px" /> <span>设为默认</span>
@@ -223,6 +244,9 @@
           <div>
             <h3>选择你要使用的模型</h3>
             <p>{{ channelForm.name || '我的模型服务' }} · {{ catalogRead ? (isTokengoChannel ? '聚创插件模型目录已读取（含各模型接口类型）' : '目录已读取') : '支持手动添加模型' }}</p>
+            <p v-if="selectedChannelPlugin" class="wz-plugin-note">
+              插件：{{ selectedChannelPlugin.name }} · {{ channelPluginProtocols.length }} 个协议，可逐个模型切换
+            </p>
           </div>
           <button class="btn-ghost" :disabled="catalogLoading" @click="readCatalog">读取模型</button>
         </header>
@@ -249,6 +273,19 @@
             </span>
             <select v-model="capabilities[row.id]" class="wz-cap" @click.stop>
               <option v-for="cap in CAPS" :key="cap.value" :value="cap.value">{{ cap.label }}</option>
+            </select>
+            <!-- 同一个渠道里每个模型可以走不同端点：文本 chat、图片 images、视频 videos -->
+            <select
+              class="wz-ifmt"
+              :value="modelPluginOf(row.id)"
+              :title="`接口格式：${modelPluginOf(row.id) || '跟随渠道默认'}`"
+              @click.stop
+              @change="setModelPlugin(row.id, ($event.target as HTMLSelectElement).value)"
+            >
+              <option value="">跟随渠道默认</option>
+              <option v-for="opt in pluginOptionsFor(row.id)" :key="opt.value" :value="opt.value">
+                {{ opt.label }}
+              </option>
             </select>
             <small class="wz-test" :class="{ pass: profileOf(row.id)?.tested }">
               {{ profileOf(row.id)?.tested ? '测试通过' : '未测试' }}
@@ -432,7 +469,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, CircleCheck, Close, Cpu, Delete, Key, Lock, Plus, Select, Setting, WarningFilled } from '@element-plus/icons-vue'
 import { modelApi, pluginApi, settingApi } from '@/api'
 import { apiErrorMessage } from '@/api/http'
-import type { ChannelView, ModelView, PluginInterfaceItem, PluginProtocolView, PluginPresetView } from '@/api/types'
+import type { ChannelView, ModelView, PluginInterfaceItem, PluginProtocolView, PluginPresetView, PluginView } from '@/api/types'
 
 const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 
@@ -454,9 +491,48 @@ const channelForm = reactive({
 })
 
 const advanced = ref(false)
-const advForm = reactive({ apiFormat: 'openai', plugin: '', protocol: '' })
+const advForm = reactive({ apiFormat: 'openai', plugin: '', protocol: '', pluginId: '' })
 const pluginConfig = ref<Record<string, { apiFormat?: string; plugin?: string }>>({})
 const protocolOptions = ref<PluginProtocolView[]>([])
+/** 插件中心里的接口插件：第一步选一个，第二步就只列它的协议。 */
+const channelPlugins = ref<PluginView[]>([])
+const channelPluginGroups = computed(() => {
+  const usable = channelPlugins.value.filter((item) => item.enabled && item.group !== 'app')
+  const official = usable.filter((item) => item.builtin || item.group === 'builtin')
+  const third = usable.filter((item) => !(item.builtin || item.group === 'builtin'))
+  const shape = (items: PluginView[]) => items
+    .map((item) => {
+      const protocols = protocolOptions.value.filter((p) => p.pluginId === item.pluginId)
+      const baseUrl = protocols.find((p) => p.baseUrl)?.baseUrl || ''
+      return {
+        pluginId: item.pluginId,
+        name: item.name,
+        builtin: item.builtin || item.group === 'builtin',
+        description: item.description || '',
+        baseUrl,
+        protocolCount: protocols.length || item.providerIds?.length || 0,
+        capabilities: item.capabilities ?? [],
+        label: `${item.name}${protocols.length ? ` · ${protocols.length} 个协议` : ''}`
+      }
+    })
+    .sort((a, b) => a.name.localeCompare(b.name, 'zh'))
+  return [
+    { name: '内置接口（不可删除）', items: shape(official) },
+    { name: '已安装插件', items: shape(third) }
+  ].filter((group) => group.items.length > 0)
+})
+
+/** 当前选中插件的完整说明：渠道地址、介绍、协议清单。 */
+const selectedChannelPlugin = computed(() =>
+  channelPluginGroups.value.flatMap((group) => group.items)
+    .find((item) => item.pluginId === advForm.pluginId) ?? null
+)
+/** 第一步选中插件后，第二步的可选项就限定在这个插件的协议里。 */
+const channelPluginProtocols = computed(() =>
+  advForm.pluginId
+    ? protocolOptions.value.filter((item) => item.pluginId === advForm.pluginId)
+    : []
+)
 const vendorPresets = ref<PluginPresetView[]>([])
 /** 插件自带的接口类型目录，用于在模型行里显示可读的接口名称。 */
 const pluginInterfaces = ref<PluginInterfaceItem[]>([])
@@ -623,18 +699,31 @@ function channelPluginValue() {
   const plugin = advForm.protocol.trim() || advForm.plugin.trim()
   return { apiFormat: plugin ? 'plugin' : (advForm.apiFormat || 'openai'), plugin }
 }
-/** 插件目录里的模型优先用它声明的接口类型，其余沿用渠道级默认。 */
+/**
+ * 这个模型默认该用哪个协议：
+ * 1) 第一步选了插件 → 用该插件里匹配模型能力的协议；
+ * 2) 插件目录给该模型声明了 interfaceType → 用它（本身就是合法的 provider id）；
+ * 3) 都没有才回落到渠道级默认。
+ */
 function defaultPluginFor(id: string) {
-  // interfaceType 由插件目录给出，本身就是合法的 provider id；不等协议下拉加载完也能正确落值。
+  const capability = String(capabilities[id] ?? 'TEXT').toUpperCase()
+  const fromChannelPlugin = channelPluginProtocols.value.find((item) =>
+    (item.capabilities ?? []).map((value) => String(value).toUpperCase()).includes(capability))
+  if (fromChannelPlugin) return { apiFormat: 'plugin', plugin: fromChannelPlugin.value }
   const wanted = allRows.value.find((item) => item.id === id)?.interfaceType
   if (wanted) return { apiFormat: 'plugin', plugin: wanted }
   return channelPluginValue()
 }
 async function loadProtocols() {
   try {
-    const [catalog, presets] = await Promise.all([pluginApi.catalog(), pluginApi.presets()])
+    const [catalog, presets, plugins] = await Promise.all([
+      pluginApi.catalog(),
+      pluginApi.presets(),
+      pluginApi.list().catch(() => [] as PluginView[])
+    ])
     protocolOptions.value = catalog
     vendorPresets.value = presets
+    channelPlugins.value = plugins
   } catch {
     // 插件中心暂时不可用时，向导仍能按渠道协议自动执行
   }
@@ -743,7 +832,52 @@ function capLabel(value?: string) {
 }
 
 function profileKey(model: string) {
-  return `${channelForm.baseUrl.trim()}::${model}`
+  // 后端 normalizeBaseUrl 会把末尾斜杠去掉；这里不跟着去，模型级协议就会因为 key 对不上而静默失效
+  const base = channelForm.baseUrl.trim().replace(/\/+$/, '')
+  return `${base}::${model}`
+}
+
+/** 这个模型最终会用的接口格式：模型级档案优先，其次目录推荐的 interfaceType，最后渠道级默认。 */
+function modelPluginOf(id: string) {
+  return profileOf(id)?.plugin?.trim() || defaultPluginFor(id).plugin || ''
+}
+
+/** 行内直接给模型换接口格式：同一个渠道下每个模型可以各走各的协议。 */
+function setModelPlugin(id: string, plugin: string) {
+  const key = profileKey(id)
+  const preset = defaultPluginFor(id)
+  if (!profiles.value[key]) {
+    profiles.value[key] = {
+      capability: capabilities[id] ?? 'TEXT',
+      apiFormat: preset.apiFormat,
+      plugin: preset.plugin,
+      transport: { ...globalTransport.value }
+    }
+  }
+  profiles.value[key].plugin = plugin
+  profiles.value[key].apiFormat = plugin ? 'plugin' : (channelPluginValue().apiFormat || 'openai')
+}
+
+/**
+ * 只列这个模型能力能用的协议，推荐值排最前。
+ * 之前是全量 70 多个协议按名字排，视频模型很容易选到 chat 端点。
+ */
+function pluginOptionsFor(id: string) {
+  const cap = String(capabilities[id] ?? 'TEXT').toUpperCase()
+  const wanted = modelPluginOf(id)
+  // 第一步选了插件就只在这个插件里挑协议，避免同一个渠道混进别家端点
+  const scope = channelPluginProtocols.value.length > 0 ? channelPluginProtocols.value : protocolOptions.value
+  const rows = scope
+    .filter((item) => {
+      const list = (item.capabilities ?? []).map((value) => String(value).toUpperCase())
+      return list.length === 0 || list.includes(cap)
+    })
+    .map((item) => ({ value: item.value, label: item.label || item.value }))
+  return rows.sort((a, b) => {
+    if (a.value === wanted) return -1
+    if (b.value === wanted) return 1
+    return a.label.localeCompare(b.label, 'zh')
+  })
 }
 
 function profileOf(model: string): ModelProfile | undefined {
@@ -1107,6 +1241,29 @@ function openChannel(channel?: ChannelView) {
   nameTouched.value = !!channel?.name
   autoName.value = ''
   advanced.value = !!savedPlugin || advForm.apiFormat !== 'openai' || !!matched?.apiFormat
+  // 编辑已有渠道：直接进第二步（协议按模型逐个调），并按已存的模型档案推断该渠道用的插件
+  advForm.pluginId = ''
+  if (channel) {
+    const used = new Map<string, number>()
+    for (const model of channel.models ?? []) {
+      const plugin = profiles.value[profileKey(model.modelKey)]?.plugin?.trim()
+      if (!plugin) continue
+      const hit = protocolOptions.value.find((item) => item.value === plugin)
+      if (hit) used.set(hit.pluginId, (used.get(hit.pluginId) ?? 0) + 1)
+    }
+    advForm.pluginId = [...used.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? ''
+    // 已挂的模型要能在第二步列表里看到，否则一进来是空表
+    const knownRows = channel.models ?? []
+    if (knownRows.length) {
+      catalog.value = knownRows.map((model) => ({
+        id: model.modelKey,
+        displayName: model.displayName || model.modelKey,
+        capability: model.capability
+      })) as CatalogRow[]
+      catalogRead.value = true
+    }
+    step.value = 1
+  }
   channelVisible.value = true
 }
 
@@ -1921,6 +2078,118 @@ async function removeModel(model: ModelView) {
   color: var(--text);
   font-family: inherit;
   font-size: 11px;
+}
+
+.wz-plugin-note {
+  margin-top: 2px;
+  color: var(--accent);
+  font-size: 10.5px;
+}
+
+.plug-opt {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.plug-opt strong {
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.plug-opt-meta {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.plug-opt-meta em {
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(167, 139, 250, 0.16);
+  color: var(--accent);
+  font-style: normal;
+  font-size: 9.5px;
+}
+
+.plug-detail {
+  margin: 8px 0 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.plug-detail-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.plug-detail-head em {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(167, 139, 250, 0.16);
+  color: var(--accent);
+  font-style: normal;
+  font-size: 10px;
+}
+
+.plug-detail-head span {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.plug-detail p {
+  margin: 6px 0 8px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.plug-detail ul {
+  display: flex;
+  max-height: 168px;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.plug-detail li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.plug-detail li code {
+  color: var(--accent);
+}
+
+.plug-detail li em {
+  margin-left: auto;
+  font-style: normal;
+  opacity: 0.75;
+}
+
+.wz-ifmt {
+  width: 132px;
+  height: 26px;
+  padding: 0 4px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 10.5px;
+  text-overflow: ellipsis;
 }
 
 .wz-test {

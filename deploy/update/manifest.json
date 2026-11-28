@@ -1,5 +1,5 @@
 {
-  "version": "1.2.29",
-  "notes": "视频节点不再内嵌播放器：点中间播放键放大播放",
+  "version": "1.2.30",
+  "notes": "渠道按插件归类：第一步选插件（含渠道地址与介绍），第二步逐模型选该插件的协议",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
