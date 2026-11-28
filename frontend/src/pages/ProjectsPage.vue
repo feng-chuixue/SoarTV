@@ -273,8 +273,31 @@ async function doJoin() {
     // projectId 传 null：后端凭码拉取云端项目，并自动建一个本地承接项目
     const result = await desktopApi.cloudJoinInvite({ code, projectId: null })
     joinOpen.value = false
-    ElMessage.success(`已加入「${result.cloudProjectName || '协作项目'}」`)
+    ElMessage.success(`已加入「${result.cloudProjectName || result.projectName || '协作项目'}」`)
+    // 清掉搜索与分页：新项目必须能在列表里立刻看到，而不是藏在搜索结果或第二页
+    keyword.value = ''
+    page.value = 1
     await reload()
+    // 列表接口若还没反映（分页/缓存），把后端刚建好的项目补到最前面，避免「加入成功却看不到」
+    if (result.projectId != null && !projects.value.some((item) => item.id === result.projectId)) {
+      const now = dayjs().toISOString()
+      projects.value = [
+        {
+          id: result.projectId,
+          name: result.projectName || result.cloudProjectName || '协作项目',
+          description: '通过邀请码加入的协作项目',
+          folder: '默认',
+          status: 'ACTIVE',
+          canvasCount: result.canvases?.length ?? 0,
+          role: 'OWNER',
+          createdAt: now,
+          updatedAt: now,
+          cloudProjectId: result.cloudProjectId
+        },
+        ...projects.value
+      ]
+      total.value += 1
+    }
     if (result.projectId != null) {
       const canvases = await projectApi.canvases(result.projectId)
       if (canvases.length > 0) {

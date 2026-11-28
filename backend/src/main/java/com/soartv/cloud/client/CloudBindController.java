@@ -1,6 +1,7 @@
 package com.soartv.cloud.client;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.soartv.common.ApiResponse;
@@ -266,8 +267,10 @@ public class CloudBindController {
             throw new BizException(ErrorCode.BAD_REQUEST, "加入失败：" + ex.getMessage());
         }
 
-        // 本地承接项目：显式传了 projectId 就用它；否则按 cloudProjectId 找已有承接项目，
+        // 本地承接项目：显式传了 projectId 就用它；否则按「云端项目 id + 云端项目名」找已有承接项目，
         // 找不到才新建（同一邀请码重复加入不会产生多份副本）。
+        // 名字也要对上：旧版「加入协作 = 把云端画布塞进当前本地画布」留下的项目名是本地的，
+        // 复用它的话，加入方永远看不到一个独立的协同项目。
         Project localProject;
         boolean autoCreated = false;
         if (req.projectId() != null) {
@@ -276,11 +279,16 @@ public class CloudBindController {
                 throw BizException.notFound("项目");
             }
         } else {
-            localProject = projectMapper.selectOne(new LambdaQueryWrapper<Project>()
+            // 去重条件放在 SQL 里：同名 + 同一云端项目才算承接项目。
+            // 只在查出来之后再判名字会踩到 limit 1 随机命中旧项目的坑，连续加入会各建一个。
+            LambdaQueryWrapper<Project> reuseQuery = new LambdaQueryWrapper<Project>()
                     .eq(Project::getUserId, userId)
                     .eq(Project::getCloudProjectId, cloudProjectId)
-                    .eq(Project::getDeleted, 0)
-                    .last("limit 1"));
+                    .eq(Project::getDeleted, 0);
+            if (remoteName != null && !remoteName.isBlank()) {
+                reuseQuery.eq(Project::getName, remoteName);
+            }
+            localProject = projectMapper.selectOne(reuseQuery.last("limit 1"));
             if (localProject == null) {
                 Project created = new Project();
                 created.setUserId(userId);
@@ -288,10 +296,13 @@ public class CloudBindController {
                 created.setDescription("通过邀请码加入的协作项目");
                 created.setFolder("默认");
                 created.setStatus("ACTIVE");
+                created.setDeleted(0);
                 created.setCloudProjectId(cloudProjectId);
                 projectMapper.insert(created);
                 localProject = created;
                 autoCreated = true;
+                log.info("加入协作：本地新建承接项目 projectId={} cloudProjectId={} name={}",
+                        created.getId(), cloudProjectId, created.getName());
             }
         }
 
@@ -306,6 +317,32 @@ public class CloudBindController {
                 projectMapper.updateById(localProject);
             }
             throw ex;
+        }
+
+        // 旧版「加入协作 = 把云端内容塞进当前画布」会给本地项目也绑上同一个云端项目。
+        // 新建承接项目后不清掉它，两个本地项目会同时桥接同一张云端画布，互相覆盖。
+        if (autoCreated) {
+            List<Project> staleBindings = projectMapper.selectList(new LambdaQueryWrapper<Project>()
+                    .eq(Project::getUserId, userId)
+                    .eq(Project::getCloudProjectId, cloudProjectId)
+                    .eq(Project::getDeleted, 0)
+                    .ne(Project::getId, localProject.getId()));
+            for (Project stale : staleBindings) {
+                for (Canvas canvas : canvasesOf(stale.getId())) {
+                    bridgeService.stopBridge(canvas.getId());
+                    if (canvas.getCloudCanvasId() != null) {
+                        // updateById 会忽略 null 字段，清空绑定必须显式 set
+                        canvasMapper.update(null, Wrappers.<Canvas>lambdaUpdate()
+                                .eq(Canvas::getId, canvas.getId())
+                                .set(Canvas::getCloudCanvasId, null));
+                    }
+                }
+                projectMapper.update(null, Wrappers.<Project>lambdaUpdate()
+                        .eq(Project::getId, stale.getId())
+                        .set(Project::getCloudProjectId, null));
+                log.info("加入协作：解除旧承接项目误绑 projectId={} cloudProjectId={}",
+                        stale.getId(), cloudProjectId);
+            }
         }
 
         // 本地成员表补一行，加入方才能在项目列表里看到这个项目（owner 自己不写）
@@ -539,12 +576,15 @@ public class CloudBindController {
         for (Canvas canvas : canvasesOf(project.getId())) {
             bridgeService.stopBridge(canvas.getId());
             if (canvas.getCloudCanvasId() != null) {
-                canvas.setCloudCanvasId(null);
-                canvasMapper.updateById(canvas);
+                // updateById 会忽略 null 字段，清空绑定必须显式 set
+                canvasMapper.update(null, Wrappers.<Canvas>lambdaUpdate()
+                        .eq(Canvas::getId, canvas.getId())
+                        .set(Canvas::getCloudCanvasId, null));
             }
         }
-        project.setCloudProjectId(null);
-        projectMapper.updateById(project);
+        projectMapper.update(null, Wrappers.<Project>lambdaUpdate()
+                .eq(Project::getId, project.getId())
+                .set(Project::getCloudProjectId, null));
         return ApiResponse.ok();
     }
 

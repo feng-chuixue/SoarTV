@@ -495,6 +495,8 @@ export interface CloudJoinInvite {
   role: string
   cloudProjectId: number
   projectId: number
+  /** 本地承接项目名（= 云端项目名；后端新建时返回） */
+  projectName?: string
   canvases?: CloudBoundCanvas[]
 }
 

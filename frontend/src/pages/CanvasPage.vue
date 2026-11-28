@@ -438,7 +438,7 @@
             <span class="cm-ico">🔗</span>
             <span class="cm-body">
               <strong>云端协同 · 加入协作</strong>
-              <small>同事把邀请码发给你时，输入邀请码即可加入对方的项目，之后你的改动会自动同步。</small>
+              <small>同事把邀请码发给你时，输入邀请码即可加入。加入后会在项目库新建一个与云端同名的协同项目（并自动进入），当前画布不受影响。</small>
             </span>
           </button>
         </div>
@@ -469,7 +469,7 @@
         append-to-body
       >
         <div class="invite-result">
-          <p>输入同事发来的邀请码，加入对方的云端项目：</p>
+          <p>输入同事发来的邀请码。加入后会在项目库新建一个与云端同名的协同项目并自动进入，当前画布不受影响：</p>
           <input
             v-model="joinCode"
             type="text"
@@ -921,17 +921,32 @@ function openJoinCollab() {
   joinCollabOpen.value = true
 }
 
-/** 凭邀请码加入对方的云端项目并绑定本地项目 */
+/** 凭邀请码加入对方的云端项目：本地新建一个与云端同名的协同项目，不往当前画布塞内容 */
 async function doJoinCollab() {
   if (cloudConnecting.value || !joinCode.value.trim()) return
   cloudConnecting.value = true
   const loading = ElLoading.service({ text: '正在加入协作…', background: 'rgba(0,0,0,.35)' })
   try {
-    const r = await desktopApi.cloudJoinInvite({ code: joinCode.value.trim(), projectId: projectId.value })
+    // 先把当前画布落库：加入后要切到协同项目，不保存会丢掉这边的改动
+    if (saveState.value === 'dirty' && canEdit.value) {
+      await save()
+    }
+    // projectId 传 null：后端凭码从云端拉取项目，在本地新建一个「与云端同名」的承接项目。
+    // 传当前项目 id 会把对方的内容塞进这个本地画布，项目库里也不会多出协同项目。
+    const r = await desktopApi.cloudJoinInvite({ code: joinCode.value.trim(), projectId: null })
     joinCollabOpen.value = false
-    ElMessage.success(`已加入「${r.cloudProjectName || '云端项目'}」，正在同步内容…`)
-    // 后端已经把云端整图拉到本地，这里重新从服务端读一次，画布立刻显示对方的内容
-    await reloadFromServer()
+    ElMessage.success(`已加入「${r.cloudProjectName || r.projectName || '协作项目'}」`)
+    const target = r.canvases?.[0]?.canvasId
+    if (target) {
+      router.push(`/canvas/${target}`)
+      return
+    }
+    if (r.projectId != null) {
+      const canvases = await projectApi.canvases(r.projectId)
+      if (canvases.length > 0) {
+        router.push(`/canvas/${canvases[0].id}`)
+      }
+    }
   } catch (e) {
     ElMessage.error(apiErrorMessage(e))
   } finally {

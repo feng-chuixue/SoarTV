@@ -337,28 +337,32 @@ projectName?: string
 
 ---
 
-### 任务 F：前端 —— 画布内加入协作同步改造
+### 任务 F：前端 —— 画布内加入协作（已按「新建协同项目」语义落地）
+
+> **2026-11-28 修订**：原执行单写的是「画布内加入保持 `projectId`，不新建项目」。
+> 实测用户从画布内「协作 → 云端协同 · 加入协作」加入时，期望本地新增一个与云端同名的协同项目；
+> 传 `projectId` 会把对方的内容塞进当前本地画布，项目库也不会多出协同项目，出现
+> 「提示已加入、回项目库却找不到」的现象。现在两条入口统一：都传 `projectId: null`。
 
 **文件**：`frontend/src/pages/CanvasPage.vue`
-**位置**：`doJoinCollab()`（约 914-930 行）
+**方法**：`doJoinCollab()`
 
-**现状**：传 `projectId: projectId.value`（画布内加入，符合"从画布加入"场景），成功只弹 toast。
+**现在的行为**：
 
-**改动**：成功后可刷新画布数据，让拉取到的内容立即显示：
+1. 加入前先把当前画布落库（`saveState === 'dirty'` 时 `await save()`），避免切换后丢改动。
+2. `desktopApi.cloudJoinInvite({ code, projectId: null })` —— 后端凭码从云端拉项目，并在本地新建一个
+   「与云端同名」的承接项目，画布按云端画布列表补齐后拉整图。
+3. 成功后不再 `reloadFromServer()` 当前画布，而是 `router.push('/canvas/{新项目第一张画布}')`。
+4. 弹窗与「协作方式」里的文案同步改成「加入后会在项目库新建一个与云端同名的协同项目并自动进入，当前画布不受影响」。
 
-```ts
-const r = await desktopApi.cloudJoinInvite({ code: joinCode.value.trim(), projectId: projectId.value })
-joinCollabOpen.value = false
-ElMessage.success(`已加入「${r.cloudProjectName || '云端项目'}」，正在同步内容…`)
-// 重新从服务端拉整图（函数名已核实：CanvasPage.vue:1997 async function reloadFromServer()）
-await reloadFromServer()
-```
+**后端配套（`CloudBindController.joinInvite`）**：
 
-**注意**：
-- 画布重新加载的函数是 **`reloadFromServer()`**（`CanvasPage.vue:1997`），不是 `load()`。
-- `load()`（`CanvasPage.vue:1411`）是页面初始化入口，会重置更多状态，这里用 `reloadFromServer()` 更稳。
-- 若 `reloadFromServer` 会丢弃本地未保存改动，先调 `commit()` 落库再刷新（`commit()` 在此文件存在，已核实）。
-- **这条路径传了 `projectId`**，所以走「使用现有项目」分支，**不会自动建项目**——符合「从画布内加入时用当前项目」的语义。两条路径行为不同是有意设计，不要统一。
+- 承接项目去重条件 = `user_id + cloud_project_id + name(云端项目名)`，SQL 里直接带名字匹配，
+  避免 `limit 1` 随机命中旧项目导致连续加入各建一个。
+- 新建承接项目时，把同一 `cloud_project_id` 下**名字不同**的历史项目解绑（旧版「塞进当前画布」留下的），
+  否则两个本地项目会同时桥接同一张云端画布互相覆盖。
+- `unbind` 与解绑逻辑改用 `LambdaUpdateWrapper.set(..., null)`：MyBatis-Plus 的 `updateById`
+  会忽略 null 字段，原来那两处「置空绑定」实际上从没写进库。
 
 
 ---
