@@ -1,5 +1,5 @@
 {
-  "version": "1.2.28",
-  "notes": "连线端口：活动区改成右侧中段一片区域，不再贴到上下角落",
+  "version": "1.2.29",
+  "notes": "视频节点不再内嵌播放器：点中间播放键放大播放",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }

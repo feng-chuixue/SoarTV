@@ -156,25 +156,27 @@
         </div>
       </div>
 
-      <!-- 视频 -->
+      <!-- 视频：节点里不放播放器，点中间的播放键直接放大播放 -->
       <div v-else-if="type === 'VIDEO'" class="media">
-        <video v-if="data.url && videoShow" :src="data.url" controls autoplay preload="metadata" />
-        <div
-          v-else-if="data.url && !videoShow"
-          class="media-offscreen media-video-poster"
-          title="点击播放"
-          @click.stop="toggleVideoPlay"
-        >
+        <div v-if="data.url" class="video-cover">
+          <img v-if="posterUrl" :src="posterUrl" alt="" class="video-poster" draggable="false" />
           <video
-            v-if="!posterUrl"
+            v-else
             :src="`${data.url}#t=0.1`"
             class="video-poster"
             muted
             playsinline
             preload="metadata"
           />
-          <img v-else :src="posterUrl" alt="" class="video-poster" />
-          <span class="video-play-tip">点击播放</span>
+          <button
+            type="button"
+            class="video-play-btn nodrag"
+            title="放大播放"
+            aria-label="放大播放"
+            @click.stop="openVideoPreview"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.4 5.6v12.8L19 12z" /></svg>
+          </button>
         </div>
         <div v-else class="media-empty">
           <el-icon :size="24"><VideoCamera /></el-icon>
@@ -806,12 +808,9 @@ onBeforeUnmount(() => {
 const videoVisible = computed(
   () => mediaInViewport.value && (videoHover.value || props.selected === true)
 )
-/** 视频改成「点击播放」：未点之前只显示首帧封面，不挂解码器。 */
-const videoPlaying = ref(false)
-const videoShow = computed(() => mediaInViewport.value && videoPlaying.value)
-
-function toggleVideoPlay() {
-  videoPlaying.value = !videoPlaying.value
+/** 视频节点不内嵌播放器：点中间的播放键走产物大预览，在弹窗里放大播放。 */
+function openVideoPreview() {
+  actions.preview(props.id)
 }
 
 const rootEl = ref<HTMLElement | null>(null)
@@ -820,13 +819,13 @@ const toolsSize = reactive({ width: 0, height: CAPSULE_FALLBACK_H })
 /** 画布可视区（屏幕坐标）：胶囊只能活在这块区域里，越界就会被 overflow 裁掉。 */
 const frame = reactive({ top: 0, left: 0, right: 0, bottom: 0, topInset: EDGE })
 
-/** 悬停/选中后自动起播；移开时随 <video> 卸载自然停止。 */
-watch([videoVisible, videoShow], ([audioOn, videoOn]) => {
-  if (!audioOn && !videoOn) {
+/** 音频节点悬停/选中后自动起播；视频统一走放大预览，节点里不再挂播放器。 */
+watch(videoVisible, (audioOn) => {
+  if (!audioOn) {
     return
   }
   requestAnimationFrame(() => {
-    const el = rootEl.value?.querySelector('video') as HTMLVideoElement | null
+    const el = rootEl.value?.querySelector('audio') as HTMLAudioElement | null
     if (el) el.play().catch(() => {})
   })
 })
@@ -1384,36 +1383,50 @@ watch(toolsEl, (el) => {
   opacity: 0.5;
 }
 
-/* 视频占位：明确是视频，鼠标移上去才挂 <video> 播放 */
-.media-video-poster {
-  flex-direction: column;
-  gap: 6px;
-  opacity: 0.8;
-}
-
-.media-video-poster .video-poster {
+/* 视频封面：节点里不放播放器，只留首帧 + 中间的播放键 */
+.video-cover {
+  position: relative;
   width: 100%;
   height: 100%;
+  overflow: hidden;
   border-radius: 8px;
+  background: var(--cv-canvas-deep);
+}
+
+.video-cover .video-poster {
+  width: 100%;
+  height: 100%;
   object-fit: cover;
 }
 
-.video-play-tip {
+/* 播放键：屏幕尺寸恒定（除掉画布缩放），缩到 50% 也点得到 */
+.video-play-btn {
   position: absolute;
+  top: 50%;
   left: 50%;
-  bottom: 8px;
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: rgba(10, 11, 14, 0.62);
+  display: grid;
+  width: 46px;
+  height: 46px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(10, 11, 14, 0.52);
   color: #fff;
-  font-size: 10.5px;
-  pointer-events: none;
-  transform: translateX(-50%);
+  cursor: pointer;
+  transform: translate(-50%, -50%) scale(var(--cv-inv-zoom, 1));
+  transition: background 0.16s ease, transform 0.16s ease;
 }
 
-.media-video-poster span {
-  font-size: 11px;
-  letter-spacing: 0.02em;
+.video-play-btn svg {
+  width: 22px;
+  height: 22px;
+  fill: currentColor;
+}
+
+.video-play-btn:hover {
+  background: var(--node-accent, #a78bfa);
+  transform: translate(-50%, -50%) scale(calc(var(--cv-inv-zoom, 1) * 1.08));
 }
 
 .media-empty {

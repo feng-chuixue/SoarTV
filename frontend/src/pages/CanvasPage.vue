@@ -6600,6 +6600,13 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   object-fit: contain;
 }
 
+/* 视频点开放大后要真的「大」：按视口宽度铺满（上限 1280），竖屏再靠 max-height 收 */
+.np-stage video {
+  width: min(92vw, 1280px);
+  border-radius: 10px;
+  background: #000;
+}
+
 .np-stage audio {
   width: 100%;
   padding: 28px;
