@@ -777,6 +777,11 @@ const projectNameDraft = ref('')
 const projectNameInput = ref<HTMLInputElement | null>(null)
 const canvases = ref<Array<{ id: number; name: string }>>([])
 const initialViewport = ref({ x: 0, y: 0, zoom: 1 })
+/** 本次进入画布时服务端存着的视口；null 表示这张画布还没存过 */
+let savedViewport: { x: number; y: number; zoom: number } | null = null
+/** 正在还原视口：这期间的 viewport-change 不是用户操作，不触发保存 */
+let restoringViewport = false
+let viewportSaveTimer: ReturnType<typeof setTimeout> | null = null
 const zoom = ref(1)
 const minimapVisible = ref(false)
 
@@ -1303,6 +1308,9 @@ onBeforeUnmount(() => {
   if (viewportIdleRaf) {
     cancelAnimationFrame(viewportIdleRaf)
   }
+  if (viewportSaveTimer) {
+    clearTimeout(viewportSaveTimer)
+  }
   pollTimers.forEach((timer) => clearTimeout(timer))
   pollTimers.clear()
   stopCollab()
@@ -1414,6 +1422,16 @@ async function load() {
   loading.value = true
   selectedIds.value = []
   closeCanvasMenu()
+  // 上一张画布排着的防抖保存必须掐掉：否则切换画布后的第一枪会把新画布的
+  // 视口/节点写成旧画布那一刻的状态
+  if (viewportSaveTimer) {
+    clearTimeout(viewportSaveTimer)
+    viewportSaveTimer = null
+  }
+  if (saveTimer) {
+    clearTimeout(saveTimer)
+    saveTimer = null
+  }
   try {
     // 必须先把模型缓存清掉再铺节点：节点挂载时会立刻请求模型，
     // 晚一步清空会把已经回来的结果 wipe 掉，卡片就一直显示「未配置模型」。
@@ -1429,9 +1447,11 @@ async function load() {
     edges.value = detail.edges.map(toFlowEdge)
     // 老节点可能没有 mediaSize，异步探测产物真实比例后再校正一次节点高度。
     nodes.value.forEach((node) => fitNodeToMedia(node.id))
+    savedViewport = null
     if (detail.canvas.viewport) {
       try {
         initialViewport.value = JSON.parse(detail.canvas.viewport)
+        savedViewport = { ...initialViewport.value }
       } catch {
         initialViewport.value = { x: 0, y: 0, zoom: 1 }
       }
@@ -1455,8 +1475,11 @@ async function load() {
     setTimeout(() => {
       suppressHistory = false
     }, 500)
-    // 有上次保存的视口就停在原位；只有空白/新画布才自动适应
-    if (nodes.value.length > 0 && !detail.canvas.viewport) {
+    // 有上次保存的视口就显式还原（default-viewport 只在组件首次挂载时读一次，
+    // 刷新或切换画布都不会重放，之前就是退回 (0,0,1)）；只有空白/新画布才自动适应
+    if (savedViewport) {
+      await applySavedViewport()
+    } else if (nodes.value.length > 0) {
       setTimeout(() => fitView({ padding: 0.16, duration: 280 }), 120)
     }
   } catch (e) {
@@ -1512,6 +1535,51 @@ async function reconcileRunningJobs() {
 }
 
 const ENTRY_TYPES = NODE_KINDS
+
+/**
+ * 还原上次的视口。Vue Flow 的 default-viewport 只在首次挂载时生效，
+ * 所以这里显式 setViewport，并校验是否真的落地（画布尺寸未算好时会吃第一枪）。
+ */
+async function applySavedViewport() {
+  const target = savedViewport
+  if (!target) {
+    return
+  }
+  restoringViewport = true
+  const targetZoom = target.zoom || 1
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    await nextTick()
+    setViewport({ x: target.x, y: target.y, zoom: targetZoom }, { duration: 0 })
+    const now = getViewport()
+    if (
+      Math.abs(now.x - target.x) < 1 &&
+      Math.abs(now.y - target.y) < 1 &&
+      Math.abs(now.zoom - targetZoom) < 0.01
+    ) {
+      break
+    }
+    await new Promise((resolve) => setTimeout(resolve, 80))
+  }
+  zoom.value = targetZoom
+  vp.value = { x: target.x, y: target.y, zoom: targetZoom }
+  setTimeout(() => {
+    restoringViewport = false
+  }, 200)
+}
+
+/** 平移/缩放停下 1.2 秒后存一次视口：只拖不生成，也要记住最后位置。 */
+function scheduleViewportSave() {
+  if (!hydrated || !canEdit.value || saveConflict.value) {
+    return
+  }
+  if (viewportSaveTimer) {
+    clearTimeout(viewportSaveTimer)
+  }
+  viewportSaveTimer = setTimeout(() => {
+    viewportSaveTimer = null
+    void save()
+  }, 1200)
+}
 
 async function applyEntryPreset() {
   const raw = route.query.add
@@ -2577,6 +2645,11 @@ function cutEdge() {
 function onViewportChange(viewport: { x: number; y: number; zoom: number }) {
   zoom.value = viewport.zoom
   vp.value = { x: viewport.x, y: viewport.y, zoom: viewport.zoom }
+  if (restoringViewport) {
+    // 还原视口过程中触发的变更不是用户操作，不排保存
+    return
+  }
+  scheduleViewportSave()
   if (!viewportMoving.value) {
     viewportMoving.value = true
   }

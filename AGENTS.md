@@ -2,7 +2,7 @@
 
 本文件是 SoarTV 仓库给 AI 代理、自动化工具与接手开发者的工程约定。当前用户指令优先于本文件；所有结论须回溯到代码、配置、迁移脚本或运行结果，不用历史印象替代现状。
 
-接手顺序：`AGENTS.md`（本文件）→ `HANDOFF.md`（交接快照）→ `README.md`（功能对照与 API 全表）→ `.workbuddy/memory/*.md`（逐日工作日志）。
+接手顺序：`AGENTS.md`（本文件）必读；`HANDOFF.md`、`README.md`、`.workbuddy/memory/*.md` 按需查阅，不要一次全读。
 
 ## 1. 项目概览
 
@@ -40,9 +40,10 @@ SoarTV 是 BeefTV（`glanderness/BeefTV`，React + Go + Wails + SQLite 桌面版
 
 ## 3. 运行与验证
 
-前置：JDK 21（`JAVA_HOME` 必须指向 21）、Maven 3.9+、Node 20+、MySQL 8 已运行。
+前置：JDK 21（`JAVA_HOME` 必须指向 21）、Maven 3.9+、Node 20+。数据库按 profile：`local`（本地 / 桌面端）用 H2，数据在 `~/.soartv/db`，不用装 MySQL；`host`（多用户部署）才需要 MySQL 8。
 
 ```bash
+# 仅 host 模式：建库；local 模式 H2 自动建，跳过这条
 mysql -uroot -p -e "CREATE DATABASE IF NOT EXISTS soartv CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
 
 cd backend
@@ -56,18 +57,9 @@ npm run dev                   # 5173，Vite 代理 /api 与 /files → 8081
 
 默认管理员 `admin` / `Admin@123456`（仅新建库生效，真实密码以 `.env` 为准）。Swagger：`http://127.0.0.1:8081/swagger-ui.html`。
 
-交付前门禁：
+改后端：开发期用 `mvn -o compile` 快速验证，交付时再 `mvn -o package` 并重启；改前端必须通过 build。无法运行验证时如实说明，不把 `git diff` 当运行验证。
 
-```bash
-cd frontend && npm run build                  # vue-tsc --noEmit && vite build
-cd backend && mvn -o package -DskipTests      # 离线打包
-curl http://127.0.0.1:8081/health
-curl http://127.0.0.1:8081/ready
-node tools/mock-provider.mjs                  # 终端 A：127.0.0.1:9099
-node tools/verify-providers.mjs               # 终端 B：21 项断言，自动清理数据
-```
-
-改后端必须重新打包并重启；改前端必须通过 build。无法运行验证时如实说明，不把 `git diff` 当运行验证。
+热更新必须提交：`deploy/update/webui.zip` 与 `manifest.json` 打好后必须 commit 并 push 到 Gitee，未推送的热更包等于没发。
 
 ## 4. 硬性约定
 
@@ -79,6 +71,7 @@ node tools/verify-providers.mjs               # 终端 B：21 项断言，自动
 - 范围外：时间线剪辑与 ffmpeg 导出、Agent / MCP 外部接入、工作流模板、批量生成 / 版本历史、3D 导演台、媒体加工——明确不做，不顺手加。
 - 云存储配置目前只落库，素材仍写本地 `uploads/`；不要把「配置已保存」说成「已上传云端」。
 - 生成失败显式报错，不用默认值掩盖；任务取消后状态保持 `CANCELED`，不回写成失败。
+- 错误原因必须说明：任何失败都要写清「哪一步、哪个字段、为什么」，禁止只回「失败」「参数错误」「系统繁忙」这类无信息文案。参数不可用要列出可选值（例：`分辨率 2K 不在该接口支持的档位内，可选 480p / 720p / 1080p`）；上游返回的错误保留原文（超长截断），不改写成笼统提示；联调排查也照此，指明是代码、配置还是上游的问题。
 
 ## 5. 安全与脱敏
 
