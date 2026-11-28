@@ -42,7 +42,7 @@ public class ModelOptionsService {
         String key = modelKey == null ? "" : modelKey.trim();
         String cap = capability == null ? "" : capability.toUpperCase(Locale.ROOT);
         ModelDtos.ModelOptions empty = new ModelDtos.ModelOptions(
-                key, "unavailable", List.of(), List.of(), List.of());
+                key, "unavailable", List.of(), List.of(), List.of(), List.of(), null, List.of());
         if (key.isEmpty()) {
             return empty;
         }
@@ -61,7 +61,12 @@ public class ModelOptionsService {
                 ? optionsOf(schema, "size", "image_size", "quality")
                 : optionsOf(schema, "resolution", "quality");
         List<ModelDtos.OptionItem> durations = durationOptions(schema);
-        return new ModelDtos.ModelOptions(key, "provider", ratios, qualities, durations);
+        List<ModelDtos.OptionItem> modes = modeOptions(schema);
+        JsonNode images = schema.path("images");
+        Integer maxImages = images.path("max_items").isNumber() ? images.path("max_items").asInt() : null;
+        List<String> capabilities = stringList(model.path("capabilities"));
+        return new ModelDtos.ModelOptions(key, "provider", ratios, qualities, durations,
+                modes, maxImages, capabilities);
     }
 
     /**
@@ -99,6 +104,49 @@ public class ModelOptionsService {
             spec.put("default", def.isMissingNode() || def.isNull() ? null : def.asText(""));
             out.put(entry.getKey(), spec);
         });
+        return out;
+    }
+
+    /** 生成模式选项：目录里 mode 的 enum/options，label 缺省时按语义翻中文。 */
+    private List<ModelDtos.OptionItem> modeOptions(JsonNode schema) {
+        List<ModelDtos.OptionItem> raw = optionsOf(schema, "mode", "generation_mode", "task_type");
+        List<ModelDtos.OptionItem> out = new ArrayList<>(raw.size());
+        for (ModelDtos.OptionItem item : raw) {
+            String label = item.label();
+            if (label == null || label.isBlank() || label.equalsIgnoreCase(item.value())) {
+                label = modeLabel(item.value());
+            }
+            out.add(new ModelDtos.OptionItem(item.value(), label, item.isDefault(), item.description()));
+        }
+        return out;
+    }
+
+    private String modeLabel(String value) {
+        String key = value == null ? "" : value.trim().toLowerCase(Locale.ROOT).replace("_", "-");
+        return switch (key) {
+            case "text-to-video" -> "文生视频";
+            case "first-frame" -> "首帧";
+            case "first-last" -> "首尾帧";
+            case "reference" -> "全能参考";
+            case "subject" -> "主体参考";
+            case "text-to-image" -> "文生图";
+            case "image-edit" -> "图生编辑";
+            case "multi-reference" -> "多图参考";
+            default -> value;
+        };
+    }
+
+    private List<String> stringList(JsonNode node) {
+        if (node == null || !node.isArray()) {
+            return List.of();
+        }
+        List<String> out = new ArrayList<>();
+        for (JsonNode item : node) {
+            String text = item.asText("");
+            if (!text.isBlank()) {
+                out.add(text);
+            }
+        }
         return out;
     }
 

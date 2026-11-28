@@ -240,10 +240,10 @@
           </div>
         </div>
 
-        <label v-if="data.type === 'VIDEO'" class="cfg" title="参考素材的介入方式">
+        <label v-if="data.type === 'VIDEO'" class="cfg" :title="`参考素材的介入方式（该模型最多 ${maxImagesHint} 张参考图）`">
           <el-icon :size="12"><Collection /></el-icon>
           <select v-model="data.referenceMode" @change="actions.commit()">
-            <option value="all">全能参考</option>
+            <option v-for="item in modeOptions" :key="item.value" :value="item.value">{{ item.label }}</option>
           </select>
           <el-icon :size="10" class="caret"><ArrowDown /></el-icon>
         </label>
@@ -1329,6 +1329,39 @@ function setGenerateAudio(value: 'on' | 'off') {
   props.data.generateAudio = value
   actions.commit()
 }
+
+/** 参考模式选项：优先用服务商目录里该模型的 mode 枚举，没有才回退到「全能参考」。 */
+const modeOptions = computed<SelectOption[]>(() => {
+  const provider = fromProvider(modelOptions.value?.modes ?? [])
+  return provider.length ? provider : [{ value: 'all', label: '全能参考' }]
+})
+
+const maxImagesHint = computed(() => {
+  const max = modelOptions.value?.maxImages
+  return max && max > 0 ? String(max) : '不限'
+})
+
+/** 节点里存的参考模式如果不在当前模型的可选值里，纠正到模型的默认/第一项。 */
+watch(
+  [modeOptions, () => props.data.referenceMode],
+  () => {
+    const list = modeOptions.value
+    if (!list.length) {
+      return
+    }
+    const current = String(props.data.referenceMode ?? '')
+    if (current && list.some((item) => item.value === current)) {
+      return
+    }
+    const next = list[0].value
+    if (next === current) {
+      return
+    }
+    props.data.referenceMode = next
+    actions.commit()
+  },
+  { immediate: true }
+)
 
 const qualityValue = computed(() => {
   const list = qualityOptions.value

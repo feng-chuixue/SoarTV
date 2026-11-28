@@ -78,12 +78,15 @@ public final class ModelDtos {
     public record OptionItem(String value, String label, boolean isDefault, String description) {
     }
 
-    /** 单个模型按官方目录给出的可选项：画幅 / 清晰度 / 时长。 */
+    /** 单个模型按官方目录给出的可选项：画幅 / 清晰度 / 时长 / 生成模式 / 素材上限 / 能力标签。 */
     public record ModelOptions(
             String modelKey,
             String source,
             List<OptionItem> ratios,
             List<OptionItem> qualities,
-            List<OptionItem> durations) {
+            List<OptionItem> durations,
+            List<OptionItem> modes,
+            Integer maxImages,
+            List<String> capabilities) {
     }
 }

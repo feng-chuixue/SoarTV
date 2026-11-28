@@ -180,6 +180,12 @@ export interface ModelOptions {
   ratios: ModelOptionItem[]
   qualities: ModelOptionItem[]
   durations: ModelOptionItem[]
+  /** 该模型支持的生成模式（来自服务商目录的 mode 枚举） */
+  modes: ModelOptionItem[]
+  /** 参考素材上限（目录里的 images.max_items） */
+  maxImages?: number | null
+  /** 模型能力标签（目录里的 capabilities，如「参考生视频」「1080P」） */
+  capabilities: string[]
 }
 
 /** 生成前估价：1 ⚡ = ¥1，source=provider 表示服务商实时价。 */

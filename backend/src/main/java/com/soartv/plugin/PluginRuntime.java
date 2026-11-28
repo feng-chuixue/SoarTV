@@ -803,10 +803,20 @@ public class PluginRuntime {
      * 生成模式只由画布面板的「参考模式」决定，不看参考图数量：
      * 数量不够或超限是素材与模式的匹配问题，交给模型/上游校验，不能在这里偷偷改模式。
      */
-    private String modeForReferenceMode(int referenceCount) {
-        // 面板只有「全能参考」：连了参考素材就按参考生提交；
-        // 一张都没有时参考无对象，按文生（上游对空参考的 reference 会直接报缺素材）。
-        return referenceCount <= 0 ? "text-to-video" : "reference";
+    private String modeForReferenceMode(String referenceMode, int referenceCount) {
+        // 没有参考素材时参考模式没有对象，一律文生；
+        // 有素材则按面板选择（选项来自该模型自己的 mode 枚举）提交。
+        if (referenceCount <= 0) {
+            return "text-to-video";
+        }
+        String key = referenceMode == null ? "" : referenceMode.trim();
+        return switch (key) {
+            case "first", "first-frame" -> "first-frame";
+            case "firstLast", "first-last" -> "first-last";
+            case "subject", "all", "reference" -> "reference";
+            case "text-to-video" -> "text-to-video";
+            default -> "reference";
+        };
     }
 
     private String resolveMode(Map<String, Object> params, String capability, int referenceCount,
@@ -816,7 +826,7 @@ public class PluginRuntime {
         String referenceMode = firstText(params, "referenceMode");
         String candidate = firstText(params, "mode");
         if (candidate.isBlank() && video) {
-            candidate = modeForReferenceMode(referenceCount);
+            candidate = modeForReferenceMode(referenceMode, referenceCount);
         }
         // 老数据没有参考模式：只在这种情况下按素材数量兜底
         if (candidate.isBlank()) {
