@@ -685,7 +685,9 @@
               "$ref": "request.prompt"
             },
             "mode": {
-              "$literal": "text-to-video"
+              "$omitEmpty": {
+                "$ref": "request.mode"
+              }
             },
             "aspect_ratio": {
               "$omitEmpty": {
@@ -1059,7 +1061,9 @@
                 "$ref": "request.prompt"
               },
               "mode": {
-                "$literal": "text-to-image"
+                "$omitEmpty": {
+                  "$ref": "request.mode"
+                }
               },
               "aspect_ratio": {
                 "$omitEmpty": {
