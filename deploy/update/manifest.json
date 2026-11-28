@@ -1,5 +1,5 @@
 {
-  "version": "1.2.25",
-  "notes": "视频时长下界改 5 秒",
+  "version": "1.2.26",
+  "notes": "生成提交流程：提交后先用插件清单核对字段，再提交模型；非法分辨率/时长在提交时就报错",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
