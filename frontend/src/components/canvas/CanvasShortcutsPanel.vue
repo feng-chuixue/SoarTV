@@ -30,10 +30,12 @@ const GROUPS = [
   {
     title: '编辑',
     items: [
-      { label: '撤销', keys: '⌘ Z' },
-      { label: '重做', keys: '⇧ ⌘ Z' },
-      { label: '复制选中节点', keys: '⌘ D' },
-      { label: '全选', keys: '⌘ A' },
+      { label: '撤销', keys: '⌥ ⌘ Z' },
+      { label: '重做', keys: '⇧ ⌥ ⌘ Z' },
+      { label: '原地创建副本', keys: '⌘ D' },
+      { label: '复制节点到剪贴板', keys: '⌥ ⌘ C' },
+      { label: '粘贴节点', keys: '⌥ ⌘ V' },
+      { label: '全选', keys: '⌥ ⌘ A' },
       { label: '取消选择', keys: 'Esc' },
       { label: '删除选中', keys: 'Delete' }
     ]

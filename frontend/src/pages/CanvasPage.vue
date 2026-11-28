@@ -856,6 +856,9 @@ const auth = useAuthStore()
 const { screenToFlowCoordinate, fitView, zoomIn, zoomOut, setViewport, getViewport, setCenter, updateNode, findNode: findGraphNode } =
   useVueFlow()
 
+/** macOS 上系统 Edit 菜单会吃掉 ⌘C/⌘V，画布节点复制粘贴改用 ⌥⌘C/⌥⌘V。 */
+const IS_MAC = /mac/i.test(navigator.userAgent)
+
 const canvasId = computed(() => Number(route.params.canvasId))
 const stageRef = ref<HTMLElement | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -5715,7 +5718,11 @@ function onKeydown(event: KeyboardEvent) {
     return
   }
 
+  // 撤销/重做/全选同样避开系统菜单：macOS 的 ⌘Z / ⌘A 归菜单（输入框用），画布走 ⌥⌘
   if (meta && event.key.toLowerCase() === 'z') {
+    if (IS_MAC && !event.altKey) {
+      return
+    }
     event.preventDefault()
     event.shiftKey ? redo() : undo()
     return
@@ -5725,17 +5732,28 @@ function onKeydown(event: KeyboardEvent) {
     duplicateSelection()
     return
   }
+  // macOS 的 ⌘C / ⌘V 归系统 Edit 菜单（输入框的文本复制粘贴要靠它），
+  // 画布节点复制粘贴改用 ⌥⌘C / ⌥⌘V —— 菜单没有绑这个组合，keydown 能收到。
   if (meta && event.key.toLowerCase() === 'c') {
+    if (IS_MAC && !event.altKey) {
+      return
+    }
     event.preventDefault()
     copySelection()
     return
   }
   if (meta && event.key.toLowerCase() === 'v') {
+    if (IS_MAC && !event.altKey) {
+      return
+    }
     event.preventDefault()
     pasteClipboard()
     return
   }
   if (meta && event.key.toLowerCase() === 'a') {
+    if (IS_MAC && !event.altKey) {
+      return
+    }
     event.preventDefault()
     selectAll()
     return
