@@ -1,5 +1,5 @@
 {
-  "version": "1.2.40",
-  "notes": "生成时节点内实时展示流程：提取资产 → 核对字段 → 提交模型 → 等待结果",
+  "version": "1.2.41",
+  "notes": "修复清晰度档位显示与实际提交不一致（720p/1080p）；生成时节点内展示流程步骤",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }

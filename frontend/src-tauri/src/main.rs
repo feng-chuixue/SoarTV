@@ -42,11 +42,13 @@ fn main() {
     // Undo/Redo/Cut/Copy/Paste/Select All 绑定着 ⌘Z / ⇧⌘Z / ⌘X / ⌘C / ⌘V / ⌘A，
     // 这些原生菜单项会在 responder chain 上先把按键吃掉，WKWebView 里的
     // keydown 根本收不到 —— 画布的撤销、复制粘贴、全选因此全部失效。
-    // 所以这里自己拼一份不包含 Edit 的菜单，系统快捷键（⌘Q / ⌘W / ⌘M）保留。
+    //
+    // 但反过来，把 Edit 整个去掉，输入框里的文本复制粘贴又失去系统响应者。
+    // 所以菜单按焦点切换：默认（画布）不含 Edit，输入框聚焦时由前端调
+    // set_edit_menu_mode 装上 Edit，失焦再卸掉。
+    let builder = tauri::Builder::default().invoke_handler(tauri::generate_handler![set_edit_menu_mode]);
     #[cfg(target_os = "macos")]
-    let builder = tauri::Builder::default().menu(|handle| macos_menu(handle));
-    #[cfg(not(target_os = "macos"))]
-    let builder = tauri::Builder::default();
+    let builder = builder.menu(|handle| macos_menu(handle, false));
 
     let app = builder
         .setup(move |app| {
@@ -104,6 +106,10 @@ fn main() {
                 }
             }
 
+            // 菜单跟随输入焦点切换：前端把焦点状态写进本地后端，这里轮询。
+            #[cfg(target_os = "macos")]
+            spawn_edit_menu_poller(app.handle().clone(), port);
+
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 let ready = wait_until_ready(port, START_TIMEOUT);
@@ -141,14 +147,16 @@ fn main() {
     });
 }
 
-/// macOS 菜单：保留 App / File / View / Window，唯独不建 Edit。
+/// macOS 菜单：App / File / [Edit] / View / Window。
 ///
-/// Edit 子菜单的 Undo/Redo/Cut/Copy/Paste/Select All 会抢占 ⌘Z、⌘C、⌘V、⌘A 等组合键，
-/// 网页里的 keydown 收不到，画布快捷键（撤销、复制粘贴节点、全选）就形同虚设；
-/// 输入框里的文本撤销/复制粘贴仍由 WKWebView 自己处理，不受影响。
+/// `with_edit` 控制是否装 Edit 子菜单：
+/// - 画布聚焦时 false：不装 Edit，⌘Z/⌘C/⌘V/⌘A 不会被菜单抢占，网页 keydown 能收到；
+/// - 输入框聚焦时 true：装 Edit，系统 copy:/paste: 有承载，文本复制粘贴正常。
+/// 由前端按焦点调用 `set_edit_menu_mode` 切换。
 #[cfg(target_os = "macos")]
 fn macos_menu<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
+    with_edit: bool,
 ) -> tauri::Result<tauri::menu::Menu<R>> {
     use tauri::menu::{AboutMetadata, Menu, PredefinedMenuItem, Submenu};
 
@@ -181,6 +189,24 @@ fn macos_menu<R: tauri::Runtime>(
         true,
         &[&PredefinedMenuItem::close_window(app, None)?],
     )?;
+    let edit_menu = if with_edit {
+        Some(Submenu::with_items(
+            app,
+            "Edit",
+            true,
+            &[
+                &PredefinedMenuItem::undo(app, None)?,
+                &PredefinedMenuItem::redo(app, None)?,
+                &PredefinedMenuItem::separator(app)?,
+                &PredefinedMenuItem::cut(app, None)?,
+                &PredefinedMenuItem::copy(app, None)?,
+                &PredefinedMenuItem::paste(app, None)?,
+                &PredefinedMenuItem::select_all(app, None)?,
+            ],
+        )?)
+    } else {
+        None
+    };
     let view_menu = Submenu::with_items(
         app,
         "View",
@@ -199,7 +225,103 @@ fn macos_menu<R: tauri::Runtime>(
         ],
     )?;
 
-    Menu::with_items(app, &[&app_menu, &file_menu, &view_menu, &window_menu])
+    match &edit_menu {
+        Some(edit) => Menu::with_items(app, &[&app_menu, &file_menu, edit, &view_menu, &window_menu]),
+        None => Menu::with_items(app, &[&app_menu, &file_menu, &view_menu, &window_menu]),
+    }
+}
+
+/// 按焦点切换 macOS 编辑菜单（见 `macos_menu`）。
+///
+/// mode = "text"：装上 Edit，输入框里的系统复制/粘贴/撤销/全选可用；
+/// mode = "canvas"：卸掉 Edit，⌘C / ⌘V 等留给网页 keydown（画布节点复制粘贴）。
+/// 非 macOS 没有菜单栏这一层，直接忽略。
+#[tauri::command]
+fn set_edit_menu_mode(app: tauri::AppHandle, mode: String) {
+    // 诊断用：确认前端的 IPC 到底有没有打到命令里（排查完可以删）
+    append_menu_log(&format!("invoke mode={mode}"));
+    #[cfg(target_os = "macos")]
+    {
+        match macos_menu(&app, mode == "text") {
+            Ok(menu) => {
+                let _ = app.set_menu(menu);
+                append_menu_log("menu applied");
+            }
+            Err(err) => append_menu_log(&format!("menu build failed: {err}")),
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, mode);
+    }
+}
+
+/// 把菜单切换过程追加写到 /tmp/soartv-edit-menu.log，排查 IPC / 菜单问题用。
+fn append_menu_log(line: &str) {
+    use std::io::Write;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let _ = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open("/tmp/soartv-edit-menu.log")
+        .and_then(|mut file| writeln!(file, "{stamp} {line}"));
+}
+
+/// 菜单跟随输入焦点切换。
+///
+/// 桌面端窗口加载的是后端托管的 `http://127.0.0.1:端口` 页面，Tauri 的 IPC 脚本不会
+/// 注入到这种远程页面，前端调不到外壳命令。所以改由前端把「焦点是否在输入框」写进
+/// 本地后端（POST /api/desktop/edit-menu-focus），这里轮询它：状态一变就在主线程重建
+/// 菜单 —— 输入框聚焦时装 Edit（系统复制粘贴可用），回到画布时卸掉（⌘C/⌘V 留给网页）。
+#[cfg(target_os = "macos")]
+fn spawn_edit_menu_poller(app: tauri::AppHandle, port: u16) {
+    std::thread::spawn(move || {
+        let mut last: Option<bool> = None;
+        loop {
+            std::thread::sleep(Duration::from_millis(120));
+            let Some(editing) = fetch_edit_focus(port) else {
+                continue;
+            };
+            if last == Some(editing) {
+                continue;
+            }
+            last = Some(editing);
+            append_menu_log(&format!("menu switch editing={editing}"));
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                if let Ok(menu) = macos_menu(&handle, editing) {
+                    let _ = handle.set_menu(menu);
+                }
+            });
+        }
+    });
+}
+
+/// 很短的 HTTP GET：只读 /api/desktop/edit-menu-focus 的 `{"data":true|false}`。
+/// 后端还没起来时连不上，返回 None，下一轮再试。
+#[cfg(target_os = "macos")]
+fn fetch_edit_focus(port: u16) -> Option<bool> {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).ok()?;
+    stream.set_read_timeout(Some(Duration::from_millis(250))).ok()?;
+    stream.set_write_timeout(Some(Duration::from_millis(250))).ok()?;
+    write!(
+        stream,
+        "GET /api/desktop/edit-menu-focus HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+    )
+    .ok()?;
+    let mut response = String::new();
+    stream.read_to_string(&mut response).ok()?;
+    let body = response.split("\r\n\r\n").nth(1)?;
+    if body.contains("\"data\":true") {
+        Some(true)
+    } else if body.contains("\"data\":false") {
+        Some(false)
+    } else {
+        None
+    }
 }
 
 fn java_binary() -> &'static str {

@@ -1339,6 +1339,35 @@ const qualityValue = computed(() => {
   return list.some((item) => item.value === current) ? current : list[0]?.value ?? ''
 })
 
+/**
+ * 面板显示与实际提交的档位必须一致。
+ *
+ * 节点里存的 quality 可能是新建时的默认值（720P），而当前模型只提供 1080p：
+ * 面板会回退显示第一项（看起来是 1080P），但 data.quality 没改，
+ * 生成时提交的仍是 720p —— 上游直接报「720p 不在支持的档位内」。
+ * 这里在档位列表或节点值变化时，把无效值纠正成当前接口支持的档位。
+ */
+watch(
+  [qualityOptions, () => props.data.quality],
+  () => {
+    const list = qualityOptions.value
+    if (!list.length) {
+      return
+    }
+    const current = String(props.data.quality ?? '')
+    if (current && list.some((item) => item.value === current)) {
+      return
+    }
+    const next = list[0].value
+    if (next === current) {
+      return
+    }
+    props.data.quality = next
+    actions.commit()
+  },
+  { immediate: true }
+)
+
 function setQuality(event: Event) {
   props.data.quality = (event.target as HTMLSelectElement).value
   actions.commit()
