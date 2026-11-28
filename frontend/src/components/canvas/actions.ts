@@ -169,6 +169,8 @@ export interface CanvasNodeData {
   jobId: number | null
   progress: number
   error: string
+  /** 生成流程所处阶段：节点遮罩里按「提取资产 → 核对字段 → 提交模型 → 等待结果」展示 */
+  genStage?: 'assets' | 'fields' | 'submit' | 'waiting' | ''
   /** 提示词编辑区是否展开 */
   promptOpen?: boolean
   /** libTV 式提示词条：清晰度、数量、参考模式、负面词与参考素材 */

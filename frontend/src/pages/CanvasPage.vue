@@ -3794,6 +3794,14 @@ function collectContext(nodeId: string) {
   return { prompt: promptParts.join('\n'), params, skillId: skillId ?? undefined }
 }
 
+/**
+ * 让事件循环走一圈：节点遮罩上的流程文字改完要先渲染出来，再往下走下一步。
+ * 120ms 对几十秒的视频生成可以忽略，但足够让人看清「提取资产 → 核对字段」。
+ */
+function yieldToPaint() {
+  return new Promise((resolve) => setTimeout(resolve, 120))
+}
+
 async function generate(nodeId: string) {
   const node = findNode(nodeId)
   if (!node) {
@@ -3818,8 +3826,17 @@ async function generate(nodeId: string) {
   node.data.modelKey = model.modelKey
   node.data.status = 'RUNNING'
   node.data.progress = 6
+  node.data.genStage = 'assets'
   node.data.error = ''
   node.data.jobId = null
+  touch()
+  // 提取资产：上游连线上的图片/视频、技能与配置节点，已在上面的 collectContext 里读齐
+  await yieldToPaint()
+  node.data.genStage = 'fields'
+  touch()
+  // 核对字段：模型、画幅、时长、参考素材已在 buildParams 里对齐，接下来提交
+  await yieldToPaint()
+  node.data.genStage = 'submit'
   touch()
   try {
     const job = await jobApi.create({
@@ -3834,9 +3851,12 @@ async function generate(nodeId: string) {
       skillId: context.skillId
     })
     node.data.jobId = job.id
+    node.data.genStage = 'waiting'
+    touch()
     pollJob(job.id, node.id)
   } catch (e) {
     node.data.status = 'ERROR'
+    node.data.genStage = ''
     node.data.error = apiErrorMessage(e)
     ElMessage.error(node.data.error)
   }
@@ -3863,6 +3883,7 @@ function pollJob(jobId: number, nodeId: string) {
         node.data.status = 'IDLE'
         node.data.progress = 0
         node.data.jobId = null
+        node.data.genStage = ''
         node.data.error = ''
         pollTimers.delete(nodeId)
         commit()
@@ -3870,6 +3891,7 @@ function pollJob(jobId: number, nodeId: string) {
       }
       if (job.status === 'FAILED') {
         node.data.status = 'ERROR'
+        node.data.genStage = ''
         node.data.error = job.errorMessage || '生成失败'
         ElMessage.error(node.data.error)
         pollTimers.delete(nodeId)
@@ -3879,6 +3901,7 @@ function pollJob(jobId: number, nodeId: string) {
       node.data.progress = job.progress ?? node.data.progress
     } catch (e) {
       node.data.status = 'ERROR'
+      node.data.genStage = ''
       node.data.error = apiErrorMessage(e)
       pollTimers.delete(nodeId)
       return
@@ -3893,6 +3916,7 @@ function pollJob(jobId: number, nodeId: string) {
 function applyResult(node: any, job: JobView) {
   node.data.status = 'DONE'
   node.data.progress = 100
+  node.data.genStage = ''
   node.data.text = job.resultText ?? node.data.text
   if (job.resultAssetUrl) {
     recordVersion(node.data, job.resultAssetUrl, job.resultAssetId ?? node.data.assetId ?? null)

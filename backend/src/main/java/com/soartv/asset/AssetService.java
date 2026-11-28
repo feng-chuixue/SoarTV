@@ -577,9 +577,11 @@ public class AssetService {
             if (referencedLocalUrls.isEmpty()) {
                 query.eq(Asset::getProjectId, projectId);
             } else {
+                // 项目内素材 或 被本项目画布引用的公用素材。
+                // 必须用 or(Consumer)：先 .or() 再 .and(Consumer) 会被 MP 拼成 AND，
+                // 把 project_id = ? 和 project_id IS NULL 收成互斥条件，结果一条都查不到。
                 query.and(w -> w.eq(Asset::getProjectId, projectId)
-                        .or()
-                        .and(x -> x.isNull(Asset::getProjectId).in(Asset::getUrl, referencedLocalUrls)));
+                        .or(x -> x.isNull(Asset::getProjectId).in(Asset::getUrl, referencedLocalUrls)));
             }
         }
         List<Asset> assets = assetMapper.selectList(query);

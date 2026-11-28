@@ -1,5 +1,5 @@
 {
-  "version": "1.2.39",
-  "notes": "右键节点不再弹提示词编辑框；移除节点右下角缩放手柄",
+  "version": "1.2.40",
+  "notes": "生成时节点内实时展示流程：提取资产 → 核对字段 → 提交模型 → 等待结果",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }

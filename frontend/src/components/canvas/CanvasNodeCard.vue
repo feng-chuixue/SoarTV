@@ -320,6 +320,14 @@
       </div>
       <span class="run-title">生成中</span>
       <span class="run-elapsed">已用 {{ runElapsed }} 秒</span>
+      <div class="run-steps">
+        <span
+          v-for="(step, index) in GEN_STEPS"
+          :key="step.key"
+          class="run-step"
+          :class="{ done: stageIndex > index, now: stageIndex === index }"
+        >{{ step.label }}</span>
+      </div>
       <div class="run-actions">
         <button type="button" class="run-cancel nodrag" @click.stop="actions.info(id)">详情</button>
         <button type="button" class="run-cancel nodrag" @click.stop="actions.cancel(id)">取消</button>
@@ -427,6 +435,19 @@ const isMediaType = computed(() => ['IMAGE', 'VIDEO', 'AUDIO'].includes(String(p
 /** 环形进度的周长（r=18）。 */
 const RUN_RING = 2 * Math.PI * 18
 const runPercent = computed(() => Math.min(100, Math.max(3, Math.round(Number(props.data.progress) || 8))))
+/** 生成流程的四个阶段，节点遮罩里按顺序展示。 */
+const GEN_STEPS = [
+  { key: 'assets', label: '提取资产' },
+  { key: 'fields', label: '核对字段' },
+  { key: 'submit', label: '提交模型' },
+  { key: 'waiting', label: '等待结果' }
+] as const
+/** 旧节点/刷新恢复的 RUNNING 没有阶段标记，按「已在等待结果」展示。 */
+const stageIndex = computed(() => {
+  const key = String(props.data.genStage || 'waiting')
+  const index = GEN_STEPS.findIndex((step) => step.key === key)
+  return index < 0 ? GEN_STEPS.length - 1 : index
+})
 /** 已用时间：从这次进入 RUNNING 开始算，节点卸载或状态变化即停。 */
 const runElapsed = ref(0)
 let runTimer: ReturnType<typeof setInterval> | null = null
@@ -1648,6 +1669,37 @@ watch(toolsEl, (el) => {
   color: var(--cv-muted);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
+}
+
+/* 生成流程：已完成的步骤变淡打底，当前步骤高亮，串成一条可读的短句 */
+.run-steps {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--cv-muted);
+  font-size: 10.5px;
+  line-height: 1;
+}
+
+.run-step {
+  white-space: nowrap;
+  opacity: 0.45;
+}
+
+.run-step:not(:last-child)::after {
+  content: '→';
+  margin-left: 4px;
+  opacity: 0.5;
+}
+
+.run-step.done {
+  opacity: 0.8;
+}
+
+.run-step.now {
+  color: var(--cv-accent, #4c8dff);
+  font-weight: 600;
+  opacity: 1;
 }
 
 .run-actions {
