@@ -321,12 +321,7 @@
       <span class="run-title">生成中</span>
       <span class="run-elapsed">已用 {{ runElapsed }} 秒</span>
       <div class="run-steps">
-        <span
-          v-for="(step, index) in GEN_STEPS"
-          :key="step.key"
-          class="run-step"
-          :class="{ done: stageIndex > index, now: stageIndex === index }"
-        >{{ step.label }}</span>
+        <span class="run-step now">{{ GEN_STEPS[stageIndex].label }}</span>
       </div>
       <div class="run-actions">
         <button type="button" class="run-cancel nodrag" @click.stop="actions.info(id)">详情</button>
