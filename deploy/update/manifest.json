@@ -1,5 +1,5 @@
 {
-  "version": "1.2.32",
-  "notes": "聚创插件同步：MAGI-2 / MAGI-2 特价参数按最新文档更新",
+  "version": "1.2.33",
+  "notes": "渠道只保留 BeefTV/聚创/DMC；接口协议必选默认 BeefTV；保存模型同步删除未勾选；协议列表按渠道收敛",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }

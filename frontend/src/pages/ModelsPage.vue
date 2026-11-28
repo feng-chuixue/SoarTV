@@ -158,48 +158,21 @@
                 </button>
                 <div v-if="advanced" class="adv-body svc-adv-body">
                   <div class="svc-adv-grid">
-                    <el-form-item label="插件">
-                      <el-select
-                        v-model="advForm.pluginId"
-                        filterable
-                        clearable
-                        style="width: 100%"
-                        placeholder="不绑定插件（走内置实现）"
-                      >
-                        <el-option label="不绑定插件（走内置实现）" value="" />
-                        <el-option-group
-                          v-for="group in channelPluginGroups"
-                          :key="group.name"
-                          :label="group.name"
+                    <el-form-item label="接口协议" required>
+                      <el-select v-model="advForm.pluginId" style="width: 100%" placeholder="必选">
+                        <el-option
+                          v-for="item in INTERFACE_AGREEMENTS"
+                          :key="item.value"
+                          :label="item.label"
+                          :value="item.value"
                         >
-                          <el-option
-                            v-for="item in group.items"
-                            :key="item.pluginId"
-                            :label="item.label"
-                            :value="item.pluginId"
-                          >
-                            <div class="plug-opt">
-                              <strong>{{ item.name }}</strong>
-                              <span class="plug-opt-meta">
-                                {{ item.protocolCount }} 个协议<template v-if="item.baseUrl"> · {{ item.baseUrl }}</template>
-                                <em v-if="item.builtin">内置</em>
-                              </span>
-                            </div>
-                          </el-option>
-                        </el-option-group>
+                          <div class="plug-opt">
+                            <strong>{{ item.label }}</strong>
+                            <span class="plug-opt-meta">{{ item.hint }}</span>
+                          </div>
+                        </el-option>
                       </el-select>
-                      <p class="proto-hint">选一个插件，第二步里每个模型的协议就从它的协议清单里挑。</p>
-                    </el-form-item>
-                    <el-form-item label="内置协议（插件都不可用时兜底）">
-                      <el-select v-model="channelForm.protocol" style="width: 100%">
-                        <el-option label="OpenAI 兼容（文本 / 图片 / 视频 / 语音）" value="OPENAI" />
-                        <el-option label="火山方舟 · 豆包 Seedance（视频）" value="VOLC" />
-                        <el-option label="可灵 Kling（视频）" value="KLING" />
-                        <el-option label="Anthropic（文本）" value="ANTHROPIC" />
-                        <el-option label="Gemini（文本）" value="GEMINI" />
-                        <el-option label="自定义兼容网关" value="CUSTOM" />
-                      </el-select>
-                      <p class="proto-hint">{{ protocolHint }}</p>
+                      <p class="proto-hint">{{ interfaceAgreementHint }}</p>
                     </el-form-item>
                   </div>
 
@@ -218,6 +191,7 @@
                       </li>
                     </ul>
                   </div>
+
                   <div class="switch-row">
                     <el-switch v-model="channelForm.enabled" /> <span>启用</span>
                     <el-switch v-model="channelForm.isDefault" style="margin-left: 18px" /> <span>设为默认</span>
@@ -326,7 +300,7 @@
                     <code>{{ interfacePath(profileOf(id)) }}</code>
                   </div>
                 </div>
-                <button type="button" class="btn-ghost" @click="openProfile(id)">配置使用 ›</button>
+                <button type="button" class="btn-ghost" @click="openProfile(id)">接口格式 ›</button>
               </div>
             </div>
           </aside>
@@ -522,16 +496,24 @@ const channelPluginGroups = computed(() => {
 })
 
 /** 当前选中插件的完整说明：渠道地址、介绍、协议清单。 */
-const selectedChannelPlugin = computed(() =>
-  channelPluginGroups.value.flatMap((group) => group.items)
-    .find((item) => item.pluginId === advForm.pluginId) ?? null
-)
+const selectedChannelPlugin = computed(() => {
+  if (advForm.pluginId !== 'tokengo-engine') {
+    return null
+  }
+  return channelPluginGroups.value.flatMap((group) => group.items)
+    .find((item) => item.pluginId === 'tokengo-engine') ?? null
+})
 /** 第一步选中插件后，第二步的可选项就限定在这个插件的协议里。 */
 const channelPluginProtocols = computed(() =>
-  advForm.pluginId
-    ? protocolOptions.value.filter((item) => item.pluginId === advForm.pluginId)
+  advForm.pluginId === 'tokengo-engine'
+    ? protocolOptions.value.filter((item) => item.pluginId === 'tokengo-engine')
     : []
 )
+
+const interfaceAgreementHint = computed(() => {
+  const hit = INTERFACE_AGREEMENTS.find((item) => item.value === advForm.pluginId)
+  return hit ? hit.hint : '必须选择一个接口协议'
+})
 const vendorPresets = ref<PluginPresetView[]>([])
 /** 插件自带的接口类型目录，用于在模型行里显示可读的接口名称。 */
 const pluginInterfaces = ref<PluginInterfaceItem[]>([])
@@ -570,31 +552,12 @@ const PARTNER_VENDORS: VendorItem[] = [
   { id: 'll2-dmc', label: 'LL2 (DMC)', name: 'LL2 (DMC)', badge: 'D', color: '#d9483b', external: true,
     baseUrl: 'https://api.ll2.cn', protocol: 'OPENAI', apiFormat: 'chat-completion',
     description: 'LL2 合作伙伴渠道，预置文本与视频模型。地址与接口格式已自动带入，可自行修改。' },
-  { id: 'yinsheng', label: '银盛云枢壹算', name: '银盛云枢壹算', badge: '云', color: '#2f7fe0', external: true,
-    baseUrl: 'https://tokenhub.ysdui.cn', protocol: 'OPENAI', apiFormat: 'chat-completion',
-    description: '银盛云枢壹算多模态渠道。地址与接口格式已自动带入，可自行修改。' },
-  { id: 'wuxian', label: '无限星河 AI', name: '无限星河 AI', badge: '∞', color: '#6d5efc', external: true,
-    baseUrl: 'https://www.infistar.cc/v1', protocol: 'OPENAI', apiFormat: 'chat-completion',
-    description: '无限星河 AI 多模态聚合渠道。默认地址可改成服务商给你的地址。' }
 ]
 
-const DIRECT_VENDORS: VendorItem[] = [
-  { id: 'third-party', label: '第三方模型服务', badge: '◎', color: '#303540', protocol: 'OPENAI',
-    description: '用户可以自行添加第三方模型服务，但是 SoarTV 无法确保所有第三方模型服务的兼容性' },
-  { id: 'openai', label: 'OpenAI', badge: '◎', color: '#303540', name: 'OpenAI',
-    baseUrl: 'https://api.openai.com/v1', protocol: 'OPENAI', apiFormat: 'chat-completion',
-    description: 'OpenAI 官方接口，文本、图片、视频与语音都按内置接口清单执行。' },
-  { id: 'gemini', label: 'Google Gemini', badge: '✦', color: '#3f6ff5', name: 'Google Gemini',
-    baseUrl: 'https://generativelanguage.googleapis.com/v1beta', protocol: 'GEMINI',
-    apiFormat: 'gemini-openai-compat',
-    description: 'Gemini 官方接口；走兼容格式时需要服务商或网关支持 /models 目录。' },
-  { id: 'volc', label: '火山方舟', badge: '▲', color: '#e05a3a', name: '火山方舟',
-    baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', protocol: 'VOLC',
-    apiFormat: 'volcengine-ark-video',
-    description: '方舟内容生成任务接口，视频模型例如 doubao-seedance-1-0-pro。' },
-  { id: 'kling', label: '可灵 Kling', badge: 'K', color: '#7a4de0', name: '可灵 Kling',
-    baseUrl: 'https://api-beijing.klingai.com/v1', protocol: 'KLING', apiFormat: 'kling-video',
-    description: '可灵文生视频接口，模型例如 kling-v2。' }
+const INTERFACE_AGREEMENTS = [
+  { value: 'beef-tv', label: 'BeefTV', hint: '内置接口：文本 / 图片 / 视频 / 语音都走内置实现' },
+  { value: 'tokengo-engine', label: '聚创引擎', hint: '插件协议：7 种接口，按模型在第二步细分' },
+  { value: 'll2-dmc', label: 'DMC', hint: '内置接口：LL2 渠道，OpenAI 兼容' }
 ]
 
 const PRESET_COLORS = ['#3f6ff5', '#2f9e7c', '#a35ad8', '#d98324', '#4f7ad8', '#c05a8a']
@@ -605,32 +568,12 @@ const TOKENGO_PLUGIN = 'tokengo-engine'
 const isTokengoChannel = computed(() => selectedVendor.value === 'tokengo'
   || /tokengo\.love|token6688\.com/i.test(channelForm.baseUrl))
 
-const vendorGroups = computed(() => {
-  const used = new Set(DIRECT_VENDORS.filter((v) => v.baseUrl).map((v) => v.baseUrl))
-  const more: VendorItem[] = vendorPresets.value
-    .filter((p) => !SKIP_PRESETS.has(p.id) && !used.has(p.baseUrl))
-    .map((p, index) => ({
-      id: `preset:${p.id}`,
-      label: p.label,
-      badge: p.label.slice(0, 1),
-      color: PRESET_COLORS[index % PRESET_COLORS.length],
-      name: p.label,
-      baseUrl: p.baseUrl,
-      protocol: p.protocol.includes('gemini') ? 'GEMINI'
-        : p.protocol.includes('volc') ? 'VOLC'
-          : p.protocol.includes('kling') ? 'KLING' : 'OPENAI',
-      apiFormat: p.protocol,
-      description: `服务商预设 · ${p.baseUrl}`
-    }))
-  return [
-    { key: 'partner', label: '合作伙伴', items: PARTNER_VENDORS },
-    { key: 'direct', label: '通用与直连', items: DIRECT_VENDORS },
-    ...(more.length ? [{ key: 'more', label: '更多服务商', items: more }] : [])
-  ]
-})
+const vendorGroups = computed(() => [
+  { key: 'partner', label: '合作伙伴', items: PARTNER_VENDORS }
+])
 const allVendors = computed(() => vendorGroups.value.flatMap((group) => group.items))
 const currentVendor = computed(() =>
-  allVendors.value.find((item) => item.id === selectedVendor.value) ?? DIRECT_VENDORS[0])
+  allVendors.value.find((item) => item.id === selectedVendor.value) ?? PARTNER_VENDORS[0])
 
 function applyVendor(item: VendorItem) {
   selectedVendor.value = item.id
@@ -641,8 +584,9 @@ function applyVendor(item: VendorItem) {
     autoName.value = nextName
     nameTouched.value = false
   }
-  // 跟 BeefTV choosePreset 一样：换服务商就重建连接信息，地址/协议/接口格式一起切。
+  // 跟 BeefTV choosePreset 一样：换服务商就重建连接信息，地址/协议/接口协议一起切。
   channelForm.baseUrl = item.baseUrl ?? ''
+  advForm.pluginId = inferAgreement(channelForm.baseUrl)
   channelForm.protocol = item.protocol ?? 'OPENAI'
   if (item.apiFormat) {
     advForm.protocol = item.apiFormat
@@ -931,7 +875,9 @@ const currentProfile = computed(() => profiles.value[profileKey(profileModel.val
 
 const profileProtocols = computed(() => {
   const cap = currentProfile.value?.capability
-  return protocolOptions.value.filter((item) => !cap || item.capabilities.includes(cap))
+  // 先限定在该渠道的接口协议（聚创只列聚创的协议），没有渠道协议时再按能力全量
+  const scope = channelPluginProtocols.value.length > 0 ? channelPluginProtocols.value : protocolOptions.value
+  return scope.filter((item) => !cap || item.capabilities.includes(cap))
 })
 function setProfileProtocol(value: string) {
   const profile = currentProfile.value
@@ -1101,6 +1047,12 @@ async function saveWizard() {
     ElMessage.warning('请填写渠道名称与 Base URL')
     return
   }
+  if (!advForm.pluginId) {
+    step.value = 0
+    advanced.value = true
+    ElMessage.warning('先选择接口协议')
+    return
+  }
   saving.value = true
   try {
     const payload = {
@@ -1123,6 +1075,13 @@ async function saveWizard() {
         capability: capabilities[id] || 'TEXT',
         displayName: allRows.value.find((item) => item.id === id)?.displayName || id
       })
+    }
+    // 取消勾选的模型要真的删掉，否则保存后重进又是全选状态
+    const keep = new Set(selectedIds.value)
+    for (const model of editingChannel.value?.models ?? []) {
+      if (!keep.has(model.modelKey)) {
+        await modelApi.removeModel(model.id).catch(() => undefined)
+      }
     }
     // 没点开「配置使用」的模型也留一份默认能力档案，下次进来能直接改。
     for (const id of selectedIds.value) {
@@ -1169,6 +1128,14 @@ onMounted(async () => {
     // 没配过就用自动
   }
 })
+
+/** 渠道地址决定默认接口协议：聚创网关 → 聚创插件，LL2 → DMC，其余 BeefTV 内置。 */
+function inferAgreement(baseUrl: string) {
+  const url = (baseUrl || '').toLowerCase()
+  if (/token6688\.com|tokengo\.love/.test(url)) return 'tokengo-engine'
+  if (/ll2\.cn/.test(url)) return 'll2-dmc'
+  return 'beef-tv'
+}
 
 async function loadPluginConfig() {
   try {
@@ -1242,8 +1209,8 @@ function openChannel(channel?: ChannelView) {
   nameTouched.value = !!channel?.name
   autoName.value = ''
   advanced.value = !!savedPlugin || advForm.apiFormat !== 'openai' || !!matched?.apiFormat
-  // 编辑已有渠道：直接进第二步（协议按模型逐个调），并按已存的模型档案推断该渠道用的插件
-  advForm.pluginId = ''
+  // 编辑已有渠道：直接进第二步（协议按模型逐个调），并按地址/已存档案推断接口协议
+  advForm.pluginId = inferAgreement(channelForm.baseUrl)
   if (channel) {
     const used = new Map<string, number>()
     for (const model of channel.models ?? []) {
@@ -1271,6 +1238,11 @@ function openChannel(channel?: ChannelView) {
 async function saveChannel() {
   if (!channelForm.name.trim() || !channelForm.baseUrl.trim()) {
     ElMessage.warning('请填写渠道名称与 Base URL')
+    return
+  }
+  if (!advForm.pluginId) {
+    ElMessage.warning('先选择接口协议')
+    advanced.value = true
     return
   }
   saving.value = true
@@ -2037,7 +2009,7 @@ async function removeModel(model: ModelView) {
 .wz-name {
   display: flex;
   min-width: 0;
-  flex: 1;
+  flex: 2 1 0;
   flex-direction: column;
 }
 
@@ -2071,6 +2043,8 @@ async function removeModel(model: ModelView) {
 }
 
 .wz-cap {
+  flex: 1 1 0;
+  min-width: 66px;
   height: 26px;
   padding: 0 6px;
   border: 1px solid var(--border);
@@ -2221,7 +2195,8 @@ async function removeModel(model: ModelView) {
 }
 
 .wz-ifmt {
-  width: 132px;
+  flex: 1 1 0;
+  min-width: 0;
   height: 26px;
   padding: 0 4px;
   overflow: hidden;
