@@ -1,5 +1,5 @@
 {
-  "version": "1.2.33",
-  "notes": "渠道只保留 BeefTV/聚创/DMC；接口协议必选默认 BeefTV；保存模型同步删除未勾选；协议列表按渠道收敛",
+  "version": "1.2.34",
+  "notes": "提示词 @素材胶囊按 BeefTV 样式显示：修好 scoped 样式不作用于动态 chip 的老问题",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }

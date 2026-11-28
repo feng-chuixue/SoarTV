@@ -2073,14 +2073,17 @@ function run() {
   pointer-events: none;
 }
 
-.mention-chip {
+/* chip 是 JS 动态创建的，没有 scoped 的 data-v 属性，必须用 :deep 才能命中 ——》
+   之前一直写在普通选择器里，所以样式从来没生效过。 */
+:deep(.mention-chip) {
   display: inline-flex;
-  max-width: 240px;
+  max-width: 260px;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   margin: 0 2px;
-  padding: 1px 7px 1px 2px;
-  border-radius: 6px;
+  padding: 2px 8px 2px 3px;
+  border: 1px solid transparent;
+  border-radius: 7px;
   background: var(--cv-surface-3);
   color: var(--cv-text);
   font-size: 0.92em;
@@ -2089,15 +2092,16 @@ function run() {
   user-select: none;
 }
 
-.mention-chip img {
-  width: 18px;
-  height: 18px;
+:deep(.mention-chip img) {
+  width: 20px;
+  height: 20px;
   flex: 0 0 auto;
-  border-radius: 4px;
+  border: 0;
+  border-radius: 5px;
   object-fit: cover;
 }
 
-.mention-label {
+:deep(.mention-label) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
