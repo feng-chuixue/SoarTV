@@ -115,7 +115,7 @@ public class ProjectService {
         Map<Long, String> finalRoles = roles;
         return PageResult.of(result, p -> new ProjectDtos.ProjectView(p.getId(), p.getName(), p.getDescription(),
                 p.getCoverUrl(), p.getFolder(), p.getStatus(), finalCounts.getOrDefault(p.getId(), 0L),
-                roleOfMember(p, userId, finalRoles), p.getCreatedAt(), p.getUpdatedAt()));
+                roleOfMember(p, userId, finalRoles), p.getCreatedAt(), p.getUpdatedAt(), p.getCloudProjectId()));
     }
 
     public ProjectDtos.ProjectView create(Long userId, ProjectDtos.CreateProjectRequest req) {
@@ -143,7 +143,7 @@ public class ProjectService {
 
         return new ProjectDtos.ProjectView(project.getId(), project.getName(), project.getDescription(),
                 project.getCoverUrl(), project.getFolder(), project.getStatus(), 1, ROLE_OWNER,
-                project.getCreatedAt(), project.getUpdatedAt());
+                project.getCreatedAt(), project.getUpdatedAt(), project.getCloudProjectId());
     }
 
     public ProjectDtos.ProjectView update(Long userId, Long projectId, ProjectDtos.UpdateProjectRequest req) {
@@ -171,7 +171,7 @@ public class ProjectService {
                 .eq(Canvas::getProjectId, projectId));
         return new ProjectDtos.ProjectView(project.getId(), project.getName(), project.getDescription(),
                 project.getCoverUrl(), project.getFolder(), project.getStatus(), canvasCount,
-                roleOf(userId, project), project.getCreatedAt(), project.getUpdatedAt());
+                roleOf(userId, project), project.getCreatedAt(), project.getUpdatedAt(), project.getCloudProjectId());
     }
 
     @Transactional

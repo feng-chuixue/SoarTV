@@ -81,7 +81,10 @@
         @click="openProject(project)"
       >
         <div class="cover" :style="coverStyle(project)">
-          <span v-if="isShared(project)" class="share">
+          <span v-if="isCloudProject(project)" class="share cloud" title="已绑定云端项目，改动会实时同步">
+            {{ project.role === 'VIEWER' ? '云端 · 只读' : '云端协同' }}
+          </span>
+          <span v-else-if="isShared(project)" class="share">
             {{ project.role === 'VIEWER' ? '只读共享' : '协作中' }}
           </span>
           <span class="badge">{{ project.canvasCount }} 张画板</span>
@@ -214,6 +217,11 @@ function isOwner(project: ProjectView) {
 
 function isShared(project: ProjectView) {
   return !!project.role && project.role !== 'OWNER'
+}
+
+/** 绑定过云端项目的（自己发起或加入别人）都算协同项目。 */
+function isCloudProject(project: ProjectView) {
+  return Number(project.cloudProjectId || 0) > 0
 }
 
 async function openProject(project: ProjectView) {
@@ -423,6 +431,12 @@ async function removeProject(project: ProjectView) {
   height: 138px;
   background-size: cover;
   background-position: center;
+}
+
+.share.cloud {
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
 }
 
 .share {

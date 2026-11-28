@@ -31,7 +31,7 @@ public class OpenAiVideoProvider implements VideoProvider {
     private int clampDuration(String raw) {
         try {
             int value = (int) Math.round(Double.parseDouble(raw));
-            return Math.min(15, Math.max(1, value));
+            return Math.min(15, Math.max(5, value));
         } catch (Exception e) {
             return 5;
         }

@@ -38,6 +38,8 @@ export interface ProjectView {
   role?: string
   createdAt: string
   updatedAt: string
+  /** 绑定的云端项目 id：非空表示这是协同项目 */
+  cloudProjectId?: number | null
 }
 
 export interface CanvasView {

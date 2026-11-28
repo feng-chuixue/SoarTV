@@ -28,7 +28,9 @@ public final class ProjectDtos {
     /** role 是当前登录用户在项目里的角色：OWNER/EDITOR/VIEWER，前端据此决定是否可编辑。 */
     public record ProjectView(Long id, String name, String description, String coverUrl, String folder,
                               String status, long canvasCount, String role,
-                              LocalDateTime createdAt, LocalDateTime updatedAt) {
+                              LocalDateTime createdAt, LocalDateTime updatedAt,
+                              /** 绑定的云端项目 id：非空表示这是一个协同项目 */
+                              Long cloudProjectId) {
     }
 
     public record CanvasView(Long id, Long projectId, String name, String viewport, Integer sort, Integer version) {

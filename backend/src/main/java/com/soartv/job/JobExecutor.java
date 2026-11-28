@@ -328,7 +328,9 @@ public class JobExecutor {
         } catch (Exception e) {
             value = 5;
         }
-        int clamped = (int) Math.min(15, Math.max(1, Math.round(value)));
+        // 下界取 5：聚创 H3 实测提交 4 会回 400「duration is outside the model's configured range」，
+        // 目录里虽然写了 4~15，但实际线路上 4 不被接受。
+        int clamped = (int) Math.min(15, Math.max(5, Math.round(value)));
         log.info("视频时长归一 jobId 由 {} → {}", raw, clamped);
         params.put("duration", String.valueOf(clamped));
         if (clamped > 10 && "first".equals(String.valueOf(params.get("referenceMode")))) {

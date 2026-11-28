@@ -3205,7 +3205,8 @@ function buildParams(data: CanvasNodeData) {
     case 'VIDEO': {
       // BeefTV / 聚创的 /v1/videos 只认整数 duration（1~15，参考模式 1~10），
       // 超范围会直接 400「duration is outside the model's configured range」。
-      const duration = Math.min(15, Math.max(4, Math.round(Number(data.duration) || 5)))
+      // 下界 5：聚创 H3 实际不接受 4（目录写了 4~15，但线路只认 5 起）
+      const duration = Math.min(15, Math.max(5, Math.round(Number(data.duration) || 5)))
       const ratio = (data.ratio as string) || ratioForPixels(data.size) || '16:9'
       return {
         ...common,

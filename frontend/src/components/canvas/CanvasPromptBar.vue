@@ -1283,7 +1283,8 @@ const durationOptions = computed<SelectOption[]>(() => {
   if (provider.length) {
     return provider.map((item) => ({ value: item.value, label: `${item.value}s` }))
   }
-  return Array.from({ length: 12 }, (_, index) => String(4 + index)).map((v) => ({ value: v, label: `${v}s` }))
+  // 下界 5：聚创 H3 实测 4 秒会被网关拒绝
+  return Array.from({ length: 11 }, (_, index) => String(5 + index)).map((v) => ({ value: v, label: `${v}s` }))
 })
 
 /** 时长滑块：官方给了档位就吸附到最近的合法值，否则 1~15s 任选。 */
