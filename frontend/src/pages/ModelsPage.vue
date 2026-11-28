@@ -580,15 +580,29 @@ const PARTNER_VENDORS: VendorItem[] = [
     baseUrl: 'https://nexhub.token6688.com/v1', protocol: 'OPENAI', apiFormat: 'tokengo-media-generate',
     description: '聚创引擎 Agent 合作伙伴，网关就是文档站域名（等价域名 api.tokengo.love/v1）。插件内置 7 种接口类型与 155 个模型目录（图片 31 / 视频 42，含字节跳动 Seedance 全系、MiniMax H3、MU Video），点「读取模型」即可列出全部模型与各自的接口类型。' },
   { id: 'll2-dmc', label: 'LL2 (DMC)', name: 'LL2 (DMC)', badge: 'D', color: '#d9483b', external: true,
-    baseUrl: 'https://api.ll2.cn', protocol: 'OPENAI', apiFormat: 'chat-completion',
+    baseUrl: 'https://api.ll2.cn', protocol: 'OPENAI', apiFormat: 'dmc-chat',
     description: 'LL2 合作伙伴渠道，预置文本与视频模型。地址与接口格式已自动带入，可自行修改。' },
 ]
 
-const BUILTIN_AGREEMENTS = [
-  { value: 'beef-tv', label: 'BeefTV', hint: '内置接口：文本 / 图片 / 视频 / 语音都走内置实现' },
-  { value: 'tokengo-engine', label: '聚创引擎', hint: '插件协议：7 种接口，按模型在第二步细分' },
-  { value: 'll2-dmc', label: 'DMC', hint: '内置接口：LL2 渠道，OpenAI 兼容' }
-]
+/**
+ * 内置实现兜底：BeefTV 恒有，聚创走自己的插件。
+ * DMC 只在没装 dmc-channel 插件时出现——装了插件就由插件提供，避免下拉里出现两个 DMC。
+ */
+const BUILTIN_AGREEMENTS = computed(() => {
+  const list = [
+    { value: 'beef-tv', label: 'BeefTV', hint: '内置接口：文本 / 图片 / 视频 / 语音都走内置实现' },
+    { value: 'tokengo-engine', label: '聚创引擎', hint: '插件协议：7 种接口，按模型在第二步细分' }
+  ]
+  const hasDmcPlugin = channelPlugins.value.some((item) => item.pluginId === 'dmc-channel' && item.enabled)
+  if (!hasDmcPlugin) {
+    list.push({
+      value: 'll2-dmc',
+      label: 'DMC',
+      hint: '内置接口：LL2 渠道，OpenAI 兼容（装上 DMC 插件后由插件提供）'
+    })
+  }
+  return list
+})
 
 /** 接口协议 = 两个内置 + 聚创 + 插件中心里已安装并启用的插件（装了就必须能选到）。 */
 const INTERFACE_AGREEMENTS = computed(() => {
@@ -599,8 +613,8 @@ const INTERFACE_AGREEMENTS = computed(() => {
       label: item.name,
       hint: `已安装插件 · ${(item.capabilities ?? []).join('/') || '多模态'}`
     }))
-  const existing = new Set(BUILTIN_AGREEMENTS.map((item) => item.value))
-  return [...BUILTIN_AGREEMENTS, ...installed.filter((item) => !existing.has(item.value))]
+  const existing = new Set(BUILTIN_AGREEMENTS.value.map((item) => item.value))
+  return [...BUILTIN_AGREEMENTS.value, ...installed.filter((item) => !existing.has(item.value))]
 })
 
 const PRESET_COLORS = ['#3f6ff5', '#2f9e7c', '#a35ad8', '#d98324', '#4f7ad8', '#c05a8a']
@@ -640,6 +654,12 @@ function applyVendor(item: VendorItem) {
     advForm.plugin = ''
   } else {
     advForm.protocol = ''
+  }
+  // 预设协议属于别家插件时（例如 DMC 装了插件后预设的是 dmc-chat、内置实现时预的是 chat-completion），
+  // 落到当前插件能用的第一条协议；目录还没加载时保持原值，等用户自己选。
+  const scope = channelProtocolScope.value
+  if (advForm.protocol && scope.length && !scope.some((p) => p.value === advForm.protocol)) {
+    advForm.protocol = scope[0]?.value ?? ''
   }
   advanced.value = true
 }
@@ -1254,11 +1274,14 @@ onMounted(async () => {
   }
 })
 
-/** 渠道地址决定默认接口协议：聚创网关 → 聚创插件，LL2 → DMC，其余 BeefTV 内置。 */
+/** 渠道地址决定默认接口协议：聚创网关 → 聚创插件，LL2 → DMC 插件（没装才退回内置实现），其余 BeefTV 内置。 */
 function inferAgreement(baseUrl: string) {
   const url = (baseUrl || '').toLowerCase()
   if (/token6688\.com|tokengo\.love/.test(url)) return 'tokengo-engine'
-  if (/ll2\.cn/.test(url)) return 'll2-dmc'
+  if (/ll2\.cn/.test(url)) {
+    const hasDmcPlugin = channelPlugins.value.some((item) => item.pluginId === 'dmc-channel' && item.enabled)
+    return hasDmcPlugin ? 'dmc-channel' : 'll2-dmc'
+  }
   return 'beef-tv'
 }
 

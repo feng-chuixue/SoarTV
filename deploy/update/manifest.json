@@ -1,5 +1,5 @@
 {
-  "version": "1.2.35",
-  "notes": "OpenAI 五个接口插件合并为一个（接口格式仍 5 条）；插件中心支持内置插件同 id 覆盖与「还原官方」，官方版本更高时自动回收本地覆盖",
+  "version": "1.2.36",
+  "notes": "接口协议下拉去掉重复的 DMC 内置项：装了 dmc-channel 插件后由插件提供，卸载则自动回落内置实现；DMC 渠道按地址自动推断到插件协议",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
