@@ -235,7 +235,9 @@ public class CanvasCollabHub {
         left.put("userId", removed.userId);
         broadcast(room.canvasId, left, removed.clientId());
         notifyListeners(room, write(left));
-        if (room.members.isEmpty()) {
+        // 还有旁听者（桌面 ↔ 云桥接）时不能回收房间：listener 注册在 Room 实例上，
+        // 房间一删它就跟着丢了，用户关掉画布再进来，本机 op 就再也转发不到云端。
+        if (room.members.isEmpty() && room.listeners.isEmpty()) {
             rooms.remove(room.canvasId, room);
         }
     }

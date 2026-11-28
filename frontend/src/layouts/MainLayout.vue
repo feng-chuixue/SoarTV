@@ -39,6 +39,7 @@
                 <el-dropdown-item v-if="isDesktop" command="update">
                   <el-icon style="margin-right: 6px"><Download /></el-icon>
                   检查更新
+                  <span v-if="updateDot" class="dot" />
                 </el-dropdown-item>
                 <el-dropdown-item divided command="logout">退出登录</el-dropdown-item>
               </el-dropdown-menu>
@@ -323,6 +324,16 @@ async function applyUpdate() {
   right: -3px;
   width: 7px;
   height: 7px;
+  border-radius: 50%;
+  background: #f56c6c;
+}
+
+/* 「检查更新」菜单项里的同款红点，贴在这一项的右边 */
+.el-dropdown-menu__item .dot {
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
   border-radius: 50%;
   background: #f56c6c;
 }
