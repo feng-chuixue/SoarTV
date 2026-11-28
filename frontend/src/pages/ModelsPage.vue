@@ -567,6 +567,8 @@ interface VendorItem {
   baseUrl?: string
   protocol?: string
   apiFormat?: string
+  /** 该服务商默认绑定的接口插件；留空时按 baseUrl 推断。 */
+  pluginId?: string
   external?: boolean
 }
 
@@ -585,12 +587,37 @@ const PARTNER_VENDORS: VendorItem[] = [
 ]
 
 /**
+ * 通用与直连：官方直连与任意 OpenAI 兼容服务，地址与协议按各家默认带入，仍可手改。
+ * OpenAI / 方舟 / DeepSeek 都走 openai 插件的 Chat Completions，Gemini 走原生 generateContent。
+ */
+const DIRECT_VENDORS: VendorItem[] = [
+  { id: 'third-party', label: '第三方模型服务', badge: '转', color: '#5a6270',
+    baseUrl: '', protocol: 'OPENAI', apiFormat: 'chat-completion', pluginId: 'openai',
+    description: '任意 OpenAI 兼容接口（中转站、本地 LiteLLM / vLLM / Ollama）。填服务地址与 API Key 后点「读取模型」，模型能力可逐条调整。' },
+  { id: 'openai', label: 'OpenAI', name: 'OpenAI', badge: 'O', color: '#10a37f',
+    baseUrl: 'https://api.openai.com/v1', protocol: 'OPENAI', apiFormat: 'chat-completion', pluginId: 'openai',
+    description: 'OpenAI 官方接口：Chat Completions / Responses / Images / Audio；视频走 /v1/videos，官方 Sora 已停用，仅第三方中转可用。' },
+  { id: 'gemini', label: 'Google Gemini', name: 'Google Gemini', badge: 'G', color: '#4285f4',
+    baseUrl: 'https://generativelanguage.googleapis.com', protocol: 'GEMINI',
+    apiFormat: 'gemini-generate-content', pluginId: 'google-gemini-generate-content',
+    description: 'Gemini 原生接口：模型目录走 /v1beta/models、鉴权用 x-goog-api-key；图片与 Veo 视频在第二步按能力选接口格式。' },
+  { id: 'ark', label: '火山方舟', name: '火山方舟', badge: '火', color: '#3370ff',
+    baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', protocol: 'OPENAI', apiFormat: 'chat-completion', pluginId: 'openai',
+    description: '火山方舟：文本走 OpenAI 兼容 /chat/completions；Seedream 图片、Seedance 视频在第二步按能力选对应接口格式。' },
+  { id: 'deepseek', label: 'DeepSeek', name: 'DeepSeek', badge: '深', color: '#4d6bfe',
+    baseUrl: 'https://api.deepseek.com', protocol: 'OPENAI', apiFormat: 'chat-completion', pluginId: 'openai',
+    description: 'DeepSeek 官方接口：OpenAI 兼容 /chat/completions，填 API Key 后点「读取模型」列出可用模型。' }
+]
+
+/**
  * 内置实现兜底：BeefTV 恒有，聚创走自己的插件。
  * DMC 只在没装 dmc-channel 插件时出现——装了插件就由插件提供，避免下拉里出现两个 DMC。
  */
 const BUILTIN_AGREEMENTS = computed(() => {
   const list = [
     { value: 'beef-tv', label: 'BeefTV', hint: '内置接口：文本 / 图片 / 视频 / 语音都走内置实现' },
+    { value: 'openai', label: 'OpenAI', hint: 'OpenAI 官方协议：Chat Completions / Responses / Images / Videos / Audio' },
+    { value: 'google-gemini-generate-content', label: 'Google Gemini', hint: 'Gemini 原生协议：generateContent，图片与 Veo 按模型能力细分' },
     { value: 'tokengo-engine', label: '聚创引擎', hint: '插件协议：7 种接口，按模型在第二步细分' }
   ]
   const hasDmcPlugin = channelPlugins.value.some((item) => item.pluginId === 'dmc-channel' && item.enabled)
@@ -626,7 +653,8 @@ const isTokengoChannel = computed(() => selectedVendor.value === 'tokengo'
   || /tokengo\.love|token6688\.com/i.test(channelForm.baseUrl))
 
 const vendorGroups = computed(() => [
-  { key: 'partner', label: '合作伙伴', items: PARTNER_VENDORS }
+  { key: 'partner', label: '合作伙伴', items: PARTNER_VENDORS },
+  { key: 'direct', label: '通用与直连', items: DIRECT_VENDORS }
 ])
 const allVendors = computed(() => vendorGroups.value.flatMap((group) => group.items))
 const currentVendor = computed(() =>
@@ -643,7 +671,7 @@ function applyVendor(item: VendorItem) {
   }
   // 跟 BeefTV choosePreset 一样：换服务商就重建连接信息，地址/协议/接口协议一起切。
   channelForm.baseUrl = item.baseUrl ?? ''
-  advForm.pluginId = inferAgreement(channelForm.baseUrl)
+  advForm.pluginId = item.pluginId ?? inferAgreement(channelForm.baseUrl)
   // 上一家的模型目录作废，否则点「读取模型」前列表里还挂着旧服务商的模型
   catalog.value = []
   catalogRead.value = false
@@ -1282,6 +1310,9 @@ function inferAgreement(baseUrl: string) {
     const hasDmcPlugin = channelPlugins.value.some((item) => item.pluginId === 'dmc-channel' && item.enabled)
     return hasDmcPlugin ? 'dmc-channel' : 'll2-dmc'
   }
+  if (/generativelanguage\.googleapis\.com/.test(url)) return 'google-gemini-generate-content'
+  // OpenAI 官方、火山方舟、DeepSeek、OpenRouter 这类都走同一套 Chat Completions 协议
+  if (/api\.openai\.com|ark\.cn-beijing\.volces\.com|api\.deepseek\.com|openrouter\.ai/.test(url)) return 'openai'
   return 'beef-tv'
 }
 

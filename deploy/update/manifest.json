@@ -1,5 +1,5 @@
 {
-  "version": "1.2.36",
-  "notes": "接口协议下拉去掉重复的 DMC 内置项：装了 dmc-channel 插件后由插件提供，卸载则自动回落内置实现；DMC 渠道按地址自动推断到插件协议",
+  "version": "1.2.37",
+  "notes": "新增「通用与直连」分组：第三方模型服务 / OpenAI / Google Gemini / 火山方舟 / DeepSeek，地址与协议按各家默认带入；接口协议下拉补上 OpenAI 与 Google Gemini",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
