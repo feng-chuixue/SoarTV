@@ -1,5 +1,5 @@
 {
-  "version": "1.2.24",
-  "notes": "加入协作免本地项目、先拉后推",
+  "version": "1.2.25",
+  "notes": "视频时长下界改 5 秒",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
