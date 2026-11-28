@@ -1,5 +1,5 @@
 {
-  "version": "1.2.34",
-  "notes": "提示词 @素材胶囊按 BeefTV 样式显示：修好 scoped 样式不作用于动态 chip 的老问题",
+  "version": "1.2.35",
+  "notes": "OpenAI 五个接口插件合并为一个（接口格式仍 5 条）；插件中心支持内置插件同 id 覆盖与「还原官方」，官方版本更高时自动回收本地覆盖",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }

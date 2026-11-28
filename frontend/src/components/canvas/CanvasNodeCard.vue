@@ -610,10 +610,34 @@ watch(
 
 const imageVisible = computed(() => mediaInViewport.value)
 
-/* ---------- 视频封面：进入视口后截一次首帧，之后不再挂 <video> ---------- */
-const posterUrl = ref('')
-let posterTried = false
-let posterQueued = false
+/* ---------- 视频封面：按产物 url 缓存首帧，切版本时跟着换 ---------- */
+/**
+ * 以前只截一次首帧（posterTried 全局锁）：翻到第 2 个版本后 posterUrl 还是旧视频的画面，
+ * 看起来就像「切了没反应」。改成按 url 缓存，当前 url 没有封面时回退到 <video> 首帧，
+ * 切到哪一版就显示哪一版。
+ */
+/** 每个产物 url 的首帧 dataURL，翻回老版本时不用重新解码。 */
+const posterFrames = ref<Record<string, string>>({})
+/** 正在截帧的 url：同一版本不重复解码。 */
+const posterPending = new Set<string>()
+/** 跨域污染 canvas 等失败过的 url：不再反复重试，交给 <video> 当封面。 */
+const posterFailed = new Set<string>()
+/** 一个节点最多缓存 8 帧，翻过几十版也不会一直吃内存。 */
+const POSTER_CACHE_LIMIT = 8
+
+const posterUrl = computed(() => {
+  const url = String(props.data.url || '')
+  return url ? (posterFrames.value[url] ?? '') : ''
+})
+
+function rememberPoster(url: string, dataUrl: string) {
+  const frames: Record<string, string> = { ...posterFrames.value, [url]: dataUrl }
+  const keys = Object.keys(frames)
+  while (keys.length > POSTER_CACHE_LIMIT) {
+    delete frames[keys.shift()!]
+  }
+  posterFrames.value = frames
+}
 
 function capturePoster(url: string) {
   const video = document.createElement('video')
@@ -624,8 +648,12 @@ function capturePoster(url: string) {
   video.crossOrigin = 'anonymous'
   let captured = false
   const cleanup = () => {
+    video.onloadeddata = null
+    video.onseeked = null
+    video.onerror = null
     video.removeAttribute('src')
     video.load()
+    posterPending.delete(url)
   }
   const grab = () => {
     if (captured) {
@@ -636,10 +664,14 @@ function capturePoster(url: string) {
       const canvas = document.createElement('canvas')
       canvas.width = video.videoWidth
       canvas.height = video.videoHeight
+      if (!canvas.width || !canvas.height) {
+        throw new Error('empty frame')
+      }
       canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height)
-      posterUrl.value = canvas.toDataURL('image/jpeg', 0.72)
+      rememberPoster(url, canvas.toDataURL('image/jpeg', 0.72))
     } catch {
       // 跨域视频会污染 canvas，拿不到就继续用静音 video 当封面
+      posterFailed.add(url)
     } finally {
       cleanup()
     }
@@ -650,31 +682,44 @@ function capturePoster(url: string) {
       video.currentTime = 0.1
     } catch {
       grab()
+      return
     }
     window.setTimeout(grab, 800)
   }
   video.onseeked = grab
-  video.onerror = cleanup
+  video.onerror = () => {
+    captured = true
+    posterFailed.add(url)
+    cleanup()
+  }
   video.src = url
 }
 
 watch(
   [() => props.data.url, () => props.data.type, () => mediaInViewport.value],
   ([url, type, visible]) => {
-    if (type !== 'VIDEO' || !url || posterTried || posterQueued || !visible) {
+    const key = String(url ?? '')
+    if (type !== 'VIDEO' || !key || !visible) {
       return
     }
-    posterQueued = true
+    if (posterFrames.value[key] || posterPending.has(key) || posterFailed.has(key)) {
+      return
+    }
+    posterPending.add(key)
     // 错开一点，避免刚进视口时几十个节点同时解码
     window.setTimeout(() => {
-      posterTried = true
-      if (props.data.url && props.data.type === 'VIDEO') {
-        capturePoster(String(props.data.url))
+      if (posterPending.has(key)) {
+        capturePoster(key)
       }
     }, 260)
   },
   { immediate: true }
 )
+
+/** 卸载后清掉排队标记：延时回调会先查集合，不再给已销毁的节点截帧。 */
+onBeforeUnmount(() => {
+  posterPending.clear()
+})
 /**
  * 节点里显示的图片不是原图，而是降采样后的预览图（见 mediaThumb.ts）。
  *

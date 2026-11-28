@@ -114,8 +114,11 @@
                 <button v-if="item.hasConfig" class="btn-ghost sm" @click="openConfig(item)">
                   <el-icon :size="12"><Setting /></el-icon> 设置
                 </button>
-                <button v-if="!item.builtin" class="btn-ghost sm" @click="reloadPlugin(item)">
+                <button v-if="!item.builtin || item.overridden" class="btn-ghost sm" @click="reloadPlugin(item)">
                   <el-icon :size="12"><Refresh /></el-icon> 重新加载
+                </button>
+                <button v-if="item.overridden" class="btn-ghost sm" @click="restoreBuiltin(item)">
+                  <el-icon :size="12"><RefreshLeft /></el-icon> 还原官方
                 </button>
                 <button v-if="!item.builtin" class="btn-ghost sm danger" @click="removePlugin(item)">
                   <el-icon :size="12"><Delete /></el-icon> 卸载
@@ -155,7 +158,7 @@
             <button :class="{ on: installMode === 'text' }" @click="installMode = 'text'">粘贴清单</button>
           </div>
 
-          <label
+          <div
             v-if="installMode === 'file'"
             class="dropzone"
             :class="{ over: dragging, picked: !!installFile }"
@@ -163,11 +166,12 @@
             @dragleave.prevent="dragging = false"
             @drop.prevent="onDrop"
           >
-            <input type="file" accept=".json,.zip,.beeftv-plugin" @change="onFileChange" />
+            <!-- 用透明 input 铺满整块区域自己接点击：桌面壳（WKWebView）里 label 转发 display:none 的 input 不一定弹框。 -->
+            <input ref="installFileInput" type="file" accept=".json,.zip,.beeftv-plugin" @change="onFileChange" />
             <el-icon :size="26"><UploadFilled /></el-icon>
             <strong>{{ installFile ? installFile.name : (dragging ? '释放文件以上传插件' : '点击选择插件文件，也可拖拽到此处') }}</strong>
             <span>支持 .beeftv-plugin / .zip / .json · 不超过 48 MiB</span>
-          </label>
+          </div>
 
           <el-input
             v-else
@@ -211,7 +215,11 @@
 
         <div class="detail-block">
           <strong>接入位置</strong>
-          <p class="muted">{{ detail.plugin.builtin ? '随应用发布的接口格式：在「模型配置」的接口格式里选择，不在插件中心管理安装。' : '用户安装的接口插件：出现在「模型配置」的接口格式列表里。' }}</p>
+          <p class="muted">{{ detail.plugin.builtin
+            ? (detail.plugin.overridden
+              ? '随应用发布的内置接口，当前使用本地覆盖版本：清单存在本地，应用发布更高版本时会自动回到官方，也可以点「还原官方」。'
+              : '随应用发布的接口格式：在「模型配置」的接口格式里选择，不在插件中心管理安装。')
+            : '用户安装的接口插件：出现在「模型配置」的接口格式列表里。' }}</p>
           <div class="addr-list">
             <code v-for="addr in detail.requestAddresses" :key="addr">{{ addr }}</code>
           </div>
@@ -224,7 +232,7 @@
             <span v-for="p in detail.permissions" :key="p" class="cap-tag">{{ permissionLabel(p) }}</span>
             <span v-for="cap in detail.plugin.capabilities" :key="cap" class="cap-tag" :class="cap.toLowerCase()">{{ capLabel(cap) }}</span>
           </div>
-          <p class="muted">启停范围：当前用户 · 信任依据：{{ detail.plugin.builtin ? '随应用发布' : '用户自行安装' }}</p>
+          <p class="muted">启停范围：当前用户 · 信任依据：{{ detail.plugin.builtin ? (detail.plugin.overridden ? '随应用发布 + 本地覆盖' : '随应用发布') : '用户自行安装' }}</p>
         </div>
 
         <details class="doc-block" open>
@@ -340,7 +348,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Connection, Delete, Plus, Refresh, Search, Setting, UploadFilled } from '@element-plus/icons-vue'
+import { Connection, Delete, Plus, Refresh, RefreshLeft, Search, Setting, UploadFilled } from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'
 import { modelApi } from '@/api'
 import type { ChannelView } from '@/api/types'
@@ -644,6 +652,11 @@ async function doInstall() {
     ElMessage.success(`已安装插件「${result.name}」`)
     installOpen.value = false
     await reload()
+    // 装完直接落到「接口插件」并清掉筛选：默认停在「渠道插件」，用户会以为没装上。
+    query.value = ''
+    statusFilter.value = 'all'
+    originFilter.value = 'all'
+    tab.value = 'interface'
   } catch (e) {
     ElMessage.error('安装插件失败：' + err(e))
   } finally {
@@ -758,6 +771,25 @@ async function tryFromCatalog(row: PluginProtocolView) {
   }
 }
 /** 重新加载这个插件：重拉一次列表，让它按磁盘上的 manifest 重新解析。 */
+/** 内置插件的本地覆盖版本：还原成随应用发布的官方清单。 */
+async function restoreBuiltin(item: PluginView) {
+  try {
+    await ElMessageBox.confirm(
+      `「${item.name}」将恢复为随应用发布的官方清单，本地覆盖的改动会丢弃。渠道与模型配置不受影响。`,
+      '还原官方版本？', { confirmButtonText: '还原', cancelButtonText: '取消', type: 'warning' }
+    )
+  } catch {
+    return
+  }
+  try {
+    await pluginApi.remove(item.pluginId)
+    ElMessage.success(`已还原为官方版本：${item.name}`)
+    await reload()
+  } catch (e) {
+    ElMessage.error('还原失败：' + err(e))
+  }
+}
+
 async function reloadPlugin(item: PluginView) {
   try {
     await reload()
@@ -935,12 +967,13 @@ async function copyPreset(preset: PluginPresetView) {
 .mode-tabs button { height: 30px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: var(--muted); font-size: 12px; cursor: pointer; }
 .mode-tabs button.on { color: var(--text); border-color: var(--accent); background: var(--accent-soft); }
 .dropzone {
+  position: relative;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
   height: 168px; padding: 12px; text-align: center; cursor: pointer;
   border: 1px dashed var(--border-strong); border-radius: 12px; background: var(--surface-2);
 }
 .dropzone.over, .dropzone.picked { border-color: var(--accent); background: var(--accent-soft); }
-.dropzone input { display: none; }
+.dropzone input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; z-index: 2; }
 .dropzone strong { font-size: 12px; font-weight: 500; }
 .dropzone span { font-size: 11px; color: var(--muted); }
 .mono-input :deep(textarea) { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }

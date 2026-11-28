@@ -147,8 +147,30 @@
                 <el-form-item label="服务地址">
                   <el-input v-model="channelForm.baseUrl" :placeholder="baseUrlPlaceholder" />
                   <p class="proto-hint">
-                    随左侧服务商自动带入，也可以手动修改。默认自动补齐 /v1；若服务不带版本前缀，可在地址末尾加 #（例如 http://127.0.0.1#）
+                    随左侧服务商自动带入，也可以手动修改。版本前缀按「目录接口格式」补齐（OpenAI 兼容补 /v1，Gemini 原生补 /v1beta）；若服务不带版本前缀，可在地址末尾加 #（例如 http://127.0.0.1#）
                   </p>
+                </el-form-item>
+
+                <el-form-item label="目录接口格式">
+                  <el-select v-model="channelForm.protocol" style="width: 100%">
+                    <el-option
+                      v-if="!CATALOG_FORMATS.some((item) => item.value === channelForm.protocol)"
+                      :label="`${channelForm.protocol}（原渠道协议）`"
+                      :value="channelForm.protocol"
+                    />
+                    <el-option
+                      v-for="item in CATALOG_FORMATS"
+                      :key="item.value"
+                      :label="item.label"
+                      :value="item.value"
+                    >
+                      <div class="plug-opt">
+                        <strong>{{ item.label }}</strong>
+                        <span class="plug-opt-meta">{{ item.hint }}</span>
+                      </div>
+                    </el-option>
+                  </el-select>
+                  <p class="proto-hint">{{ protocolHint }}</p>
                 </el-form-item>
 
                 <button type="button" class="adv-toggle svc-adv-toggle" @click="advanced = !advanced">
@@ -183,8 +205,8 @@
                       <span v-if="selectedChannelPlugin.baseUrl">{{ selectedChannelPlugin.baseUrl }}</span>
                     </div>
                     <p>{{ selectedChannelPlugin.description || '该插件没有附加说明。' }}</p>
-                    <ul v-if="channelPluginProtocols.length">
-                      <li v-for="p in channelPluginProtocols" :key="p.value">
+                    <ul v-if="channelProtocolScope.length">
+                      <li v-for="p in channelProtocolScope" :key="p.value">
                         <code>{{ p.value }}</code>
                         <span>{{ p.label }}</span>
                         <em>{{ p.request }}</em>
@@ -216,12 +238,12 @@
         <header class="wz-catalog-head">
           <div>
             <h3>选择你要使用的模型</h3>
-            <p>{{ channelForm.name || '我的模型服务' }} · {{ catalogRead ? (isTokengoChannel ? '聚创插件模型目录已读取（含各模型接口类型）' : '目录已读取') : '支持手动添加模型' }}</p>
+            <p>{{ channelForm.name || '我的模型服务' }} · {{ catalogStatus }}</p>
             <p v-if="selectedChannelPlugin" class="wz-plugin-note">
-              插件：{{ selectedChannelPlugin.name }} · {{ channelPluginProtocols.length }} 个协议，可逐个模型切换
+              插件：{{ selectedChannelPlugin.name }} · {{ channelProtocolScope.length }} 个协议，可逐个模型切换
             </p>
           </div>
-          <button class="btn-ghost" :disabled="catalogLoading" @click="readCatalog">读取模型</button>
+          <button class="btn-ghost" :disabled="catalogLoading || catalogQuietLoading" @click="readCatalog()">读取模型</button>
         </header>
 
         <div class="wz-split">
@@ -233,7 +255,7 @@
                   {{ item.label }}
                 </button>
               </div>
-              <span class="wz-count">已选 {{ selectedIds.length }} 个</span>
+              <span class="wz-count">已选 {{ selectedIds.length }} 个 · 共 {{ allRows.length }} 个</span>
             </div>
 
             <div class="wz-catalog">
@@ -246,7 +268,12 @@
                     接口类型：{{ pluginInterfaceLabel(row.interfaceType) }}<span v-if="row.providerName"> · {{ row.providerName }}</span>
                   </small>
                 </span>
-                <select v-model="capabilities[row.id]" class="wz-cap" @click.stop>
+                <select
+                  class="wz-cap"
+                  :value="capabilities[row.id] ?? row.capability"
+                  @click.stop
+                  @change="setModelCapability(row.id, ($event.target as HTMLSelectElement).value)"
+                >
                   <option v-for="cap in CAPS" :key="cap.value" :value="cap.value">{{ cap.label }}</option>
                 </select>
                 <!-- 同一个渠道里每个模型可以走不同端点：文本 chat、图片 images、视频 videos -->
@@ -265,6 +292,15 @@
                 <small class="wz-test" :class="{ pass: profileOf(row.id)?.tested }">
                   {{ profileOf(row.id)?.tested ? '测试通过' : '未测试' }}
                 </small>
+                <button
+                  v-if="selectedIds.includes(row.id)"
+                  type="button"
+                  class="wz-mini"
+                  title="配置使用：模型能力、参考素材传输、生成测试"
+                  @click.stop.prevent="openProfile(row.id)"
+                >
+                  <el-icon :size="13"><Setting /></el-icon>
+                </button>
                 <button v-if="row.manual" type="button" class="wz-mini danger" title="删除手动添加的模型" @click.stop.prevent="removeManual(row.id)">×</button>
               </label>
               <div v-if="visibleRows.length === 0" class="wz-empty">
@@ -280,30 +316,6 @@
               <button class="btn-ghost" :disabled="!manualName.trim()" @click="addManual">添加</button>
             </div>
           </section>
-
-          <aside class="wz-pane wz-pane-side">
-            <div class="wz-cap-head">
-              <div>
-                <strong>模型能力与协议</strong>
-                <p>逐个模型指定协议，同渠道不同模型可以走不同端点。</p>
-              </div>
-              <span>{{ selectedIds.length }} 个</span>
-            </div>
-            <div v-if="selectedIds.length === 0" class="wz-side-empty">先在左侧勾选模型</div>
-            <div v-else class="wz-cap-list">
-              <div v-for="id in selectedIds" :key="id" class="wz-cap-row">
-                <span class="wz-cap-icon"><el-icon :size="15"><Setting /></el-icon></span>
-                <div class="wz-cap-main">
-                  <strong>{{ id }}</strong>
-                  <div>
-                    <em class="cap" :class="String(capabilities[id] || 'TEXT').toLowerCase()">{{ capLabel(capabilities[id]) }}</em>
-                    <code>{{ interfacePath(profileOf(id)) }}</code>
-                  </div>
-                </div>
-                <button type="button" class="btn-ghost" @click="openProfile(id)">接口格式 ›</button>
-              </div>
-            </div>
-          </aside>
         </div>
       </div>
 
@@ -495,23 +507,41 @@ const channelPluginGroups = computed(() => {
   ].filter((group) => group.items.length > 0)
 })
 
+/** BeefTV / DMC 是后端内置实现（OpenAI 兼容），插件中心里没有同名协议插件。 */
+const EMBEDDED_AGREEMENTS = new Set(['beef-tv', 'll2-dmc'])
+/**
+ * 内置实现能走的 OpenAI 兼容协议：只列 openai 插件贡献的 5 个 provider
+ * （chat-completion / openai-response / openai-image / newapi / openai-audio），
+ * 聚创 / AWS / Ollama 等别家端点不混进下拉。
+ */
+const EMBEDDED_PROTOCOL_PLUGINS = new Set(['openai'])
+
 /** 当前选中插件的完整说明：渠道地址、介绍、协议清单。 */
 const selectedChannelPlugin = computed(() => {
-  if (advForm.pluginId !== 'tokengo-engine') {
+  const pluginId = advForm.pluginId
+  if (!pluginId || EMBEDDED_AGREEMENTS.has(pluginId)) {
     return null
   }
   return channelPluginGroups.value.flatMap((group) => group.items)
-    .find((item) => item.pluginId === 'tokengo-engine') ?? null
+    .find((item) => item.pluginId === pluginId) ?? null
 })
-/** 第一步选中插件后，第二步的可选项就限定在这个插件的协议里。 */
-const channelPluginProtocols = computed(() =>
-  advForm.pluginId === 'tokengo-engine'
-    ? protocolOptions.value.filter((item) => item.pluginId === 'tokengo-engine')
-    : []
-)
+/**
+ * 这个渠道能选的接口格式：
+ * - 插件渠道（聚创 / 已安装接口插件）只列该插件自己的协议；
+ * - 内置接口（BeefTV / DMC）列 OpenAI 兼容系。
+ * 不再回落到全量协议，避免 DMC 的模型下拉里出现聚创、AWS Bedrock、Ollama 这些别家端点。
+ */
+const channelProtocolScope = computed(() => {
+  const pluginId = advForm.pluginId?.trim() ?? ''
+  if (!pluginId) return []
+  if (EMBEDDED_AGREEMENTS.has(pluginId)) {
+    return protocolOptions.value.filter((item) => EMBEDDED_PROTOCOL_PLUGINS.has(item.pluginId))
+  }
+  return protocolOptions.value.filter((item) => item.pluginId === pluginId)
+})
 
 const interfaceAgreementHint = computed(() => {
-  const hit = INTERFACE_AGREEMENTS.find((item) => item.value === advForm.pluginId)
+  const hit = INTERFACE_AGREEMENTS.value.find((item) => item.value === advForm.pluginId)
   return hit ? hit.hint : '必须选择一个接口协议'
 })
 const vendorPresets = ref<PluginPresetView[]>([])
@@ -554,11 +584,24 @@ const PARTNER_VENDORS: VendorItem[] = [
     description: 'LL2 合作伙伴渠道，预置文本与视频模型。地址与接口格式已自动带入，可自行修改。' },
 ]
 
-const INTERFACE_AGREEMENTS = [
+const BUILTIN_AGREEMENTS = [
   { value: 'beef-tv', label: 'BeefTV', hint: '内置接口：文本 / 图片 / 视频 / 语音都走内置实现' },
   { value: 'tokengo-engine', label: '聚创引擎', hint: '插件协议：7 种接口，按模型在第二步细分' },
   { value: 'll2-dmc', label: 'DMC', hint: '内置接口：LL2 渠道，OpenAI 兼容' }
 ]
+
+/** 接口协议 = 两个内置 + 聚创 + 插件中心里已安装并启用的插件（装了就必须能选到）。 */
+const INTERFACE_AGREEMENTS = computed(() => {
+  const installed = channelPlugins.value
+    .filter((item) => item.enabled && item.group === 'interface')
+    .map((item) => ({
+      value: item.pluginId,
+      label: item.name,
+      hint: `已安装插件 · ${(item.capabilities ?? []).join('/') || '多模态'}`
+    }))
+  const existing = new Set(BUILTIN_AGREEMENTS.map((item) => item.value))
+  return [...BUILTIN_AGREEMENTS, ...installed.filter((item) => !existing.has(item.value))]
+})
 
 const PRESET_COLORS = ['#3f6ff5', '#2f9e7c', '#a35ad8', '#d98324', '#4f7ad8', '#c05a8a']
 /** 已在左栏单列的服务商，不再重复出现在「更多服务商」里。 */
@@ -587,6 +630,10 @@ function applyVendor(item: VendorItem) {
   // 跟 BeefTV choosePreset 一样：换服务商就重建连接信息，地址/协议/接口协议一起切。
   channelForm.baseUrl = item.baseUrl ?? ''
   advForm.pluginId = inferAgreement(channelForm.baseUrl)
+  // 上一家的模型目录作废，否则点「读取模型」前列表里还挂着旧服务商的模型
+  catalog.value = []
+  catalogRead.value = false
+  catalogQuietFailed.value = false
   channelForm.protocol = item.protocol ?? 'OPENAI'
   if (item.apiFormat) {
     advForm.protocol = item.apiFormat
@@ -598,7 +645,7 @@ function applyVendor(item: VendorItem) {
 }
 
 const selectedProtocol = computed(() => protocolOptions.value.find((item) => item.value === advForm.protocol))
-/** 当前服务商关联的协议置顶，并标成推荐，避免在 69 条里自己找。 */
+/** 当前服务商关联的协议置顶，并标成推荐，避免在 76 个接口里自己找。 */
 const orderedProtocolOptions = computed(() => {
   const preferred = currentVendor.value.apiFormat
   if (!preferred) return protocolOptions.value.map((item) => ({ ...item, recommended: false }))
@@ -607,7 +654,7 @@ const orderedProtocolOptions = computed(() => {
     .map((item) => ({ ...item, recommended: false }))
   return hit ? [{ ...hit, recommended: true }, ...rest] : rest
 })
-/** 69 个接口按厂商分组，避免在一长串里找；当前服务商的接口单独置顶。 */
+/** 76 个接口按厂商分组，避免在一长串里找；当前服务商的接口单独置顶。 */
 const protocolGroups = computed(() => {
   const recommended = orderedProtocolOptions.value.filter((item) => item.recommended)
   const groups = new Map<string, typeof orderedProtocolOptions.value>()
@@ -639,22 +686,33 @@ const selectedProtocolHint = computed(() => {
 })
 /** 渠道级最终写入的接口插件：下拉选择优先，其次手填的插件 ID。 */
 function channelPluginValue() {
+  // 内置接口（BeefTV / DMC）没有协议插件：渠道级留空，后端按模型能力走 chat / images / videos / audio。
+  // 若把渠道级的文本协议存下来，视频模型会跟着请求 /chat/completions。
+  if (EMBEDDED_AGREEMENTS.has(advForm.pluginId)) {
+    return { apiFormat: 'openai', plugin: '' }
+  }
   const plugin = advForm.protocol.trim() || advForm.plugin.trim()
   return { apiFormat: plugin ? 'plugin' : (advForm.apiFormat || 'openai'), plugin }
 }
 /**
- * 这个模型默认该用哪个协议：
- * 1) 第一步选了插件 → 用该插件里匹配模型能力的协议；
+ * 这个模型默认该用哪个接口格式：
+ * 1) 插件渠道 → 用该插件里匹配模型能力的协议；
  * 2) 插件目录给该模型声明了 interfaceType → 用它（本身就是合法的 provider id）；
- * 3) 都没有才回落到渠道级默认。
+ * 3) 内置接口（BeefTV / DMC）→ 跟随渠道默认，按能力走 chat / images / videos / audio。
+ *    不能把渠道级的文本协议套到视频、图片模型上，否则视频会去请求 /chat/completions。
  */
 function defaultPluginFor(id: string) {
   const capability = String(capabilities[id] ?? 'TEXT').toUpperCase()
-  const fromChannelPlugin = channelPluginProtocols.value.find((item) =>
+  const interfaceType = allRows.value.find((item) => item.id === id)?.interfaceType
+  if (EMBEDDED_AGREEMENTS.has(advForm.pluginId)) {
+    return interfaceType
+      ? { apiFormat: 'plugin', plugin: interfaceType }
+      : { apiFormat: 'openai', plugin: '' }
+  }
+  const fromChannelPlugin = channelProtocolScope.value.find((item) =>
     (item.capabilities ?? []).map((value) => String(value).toUpperCase()).includes(capability))
   if (fromChannelPlugin) return { apiFormat: 'plugin', plugin: fromChannelPlugin.value }
-  const wanted = allRows.value.find((item) => item.id === id)?.interfaceType
-  if (wanted) return { apiFormat: 'plugin', plugin: wanted }
+  if (interfaceType) return { apiFormat: 'plugin', plugin: interfaceType }
   return channelPluginValue()
 }
 async function loadProtocols() {
@@ -680,6 +738,12 @@ const modelVisible = ref(false)
 const modelChannelId = ref<number | null>(null)
 const modelForm = reactive({ capability: 'TEXT', modelKey: '', displayName: '' })
 
+/** 「目录接口格式」：只决定读模型目录走哪套协议，生成仍按模型级接口格式走插件。 */
+const CATALOG_FORMATS = [
+  { value: 'OPENAI', label: 'OpenAI 兼容', hint: 'GET /v1/models · Authorization: Bearer' },
+  { value: 'GEMINI', label: 'Gemini 原生', hint: 'GET /v1beta/models · x-goog-api-key' }
+]
+
 const BASE_URL_HINTS: Record<string, { placeholder: string; hint: string }> = {
   OPENAI: {
     placeholder: 'https://api.openai.com/v1',
@@ -698,8 +762,8 @@ const BASE_URL_HINTS: Record<string, { placeholder: string; hint: string }> = {
     hint: '当前仅文本生成走 OpenAI 兼容路径，接入前请确认网关已做协议转换'
   },
   GEMINI: {
-    placeholder: 'https://generativelanguage.googleapis.com/v1beta',
-    hint: '同上，需经由兼容网关转成 OpenAI 协议后使用'
+    placeholder: 'https://generativelanguage.googleapis.com',
+    hint: 'Gemini 原生：目录读 /v1beta/models，文本走 /v1beta/models/{model}:generateContent（x-goog-api-key 鉴权）'
   },
   CUSTOM: {
     placeholder: 'http://127.0.0.1:11434/v1',
@@ -755,7 +819,13 @@ const step = ref<0 | 1>(0)
 const catalog = ref<CatalogRow[]>([])
 const manualItems = ref<CatalogRow[]>([])
 const catalogLoading = ref(false)
+/** 编辑渠道时的静默读取：只更新标题栏文案，不用遮罩挡住整个第二步。 */
+const catalogQuietLoading = ref(false)
+/** 目录请求序号：关掉弹窗又换渠道时，丢弃上一次还没回来的响应。 */
+let catalogRequestId = 0
 const catalogRead = ref(false)
+/** 编辑渠道时静默读取目录是否失败：标题栏据此提示「点读取模型重试」，不再重复弹错。 */
+const catalogQuietFailed = ref(false)
 const query = ref('')
 const filter = ref('all')
 const manualName = ref('')
@@ -770,9 +840,18 @@ const profileModel = ref('')
 const profileTab = ref<'base' | 'params'>('base')
 const testingModel = ref(false)
 
-function capLabel(value?: string) {
-  return CAPS.find((item) => item.value === value)?.label ?? '文本'
-}
+/**
+ * 第二步标题栏的状态：只有真拉到了服务商目录才说「已读取」。
+ * 编辑渠道时会先列已挂模型、再静默读一次全量目录，目录里没勾选的模型也跟着显示。
+ */
+const catalogStatus = computed(() => {
+  if ((catalogLoading.value || catalogQuietLoading.value) && !catalogRead.value) return '正在读取模型目录…'
+  if (catalogRead.value) {
+    return isTokengoChannel.value ? '聚创插件模型目录已读取（含各模型接口类型）' : '目录已读取'
+  }
+  if (catalogQuietFailed.value) return `已挂 ${selectedIds.value.length} 个模型 · 目录读取失败，点「读取模型」重试`
+  return '支持手动添加模型'
+})
 
 function profileKey(model: string) {
   // 后端 normalizeBaseUrl 会把末尾斜杠去掉；这里不跟着去，模型级协议就会因为 key 对不上而静默失效
@@ -802,20 +881,47 @@ function setModelPlugin(id: string, plugin: string) {
 }
 
 /**
- * 只列这个模型能力能用的协议，推荐值排最前。
- * 之前是全量 70 多个协议按名字排，视频模型很容易选到 chat 端点。
+ * 能力与协议对不上时（视频模型挂着文本协议这类）退回「跟随渠道默认」，
+ * 否则生成会拿视频去请求 /chat/completions。
+ */
+function alignProfileProtocol(id: string) {
+  const profile = profiles.value[profileKey(id)]
+  const chosen = profile?.plugin?.trim()
+  if (!profile || !chosen) return
+  const hit = protocolOptions.value.find((item) => item.value === chosen)
+  const caps = (hit?.capabilities ?? []).map((item) => String(item).toUpperCase())
+  const cap = String(capabilities[id] || profile.capability || 'TEXT').toUpperCase()
+  if (caps.length && !caps.includes(cap)) {
+    profile.plugin = ''
+    profile.apiFormat = 'openai'
+  }
+}
+
+/** 行内改模型能力：档案跟着改，再按新能力校正协议。 */
+function setModelCapability(id: string, value: string) {
+  capabilities[id] = value
+  const profile = profiles.value[profileKey(id)]
+  if (profile) profile.capability = value
+  alignProfileProtocol(id)
+}
+
+/**
+ * 行内的接口格式选项：只在这个渠道的可选协议里挑，再按模型能力过滤。
+ * 已选值不在范围内（比如换过渠道插件）也补一项「（当前）」，免得下拉显示空白。
  */
 function pluginOptionsFor(id: string) {
   const cap = String(capabilities[id] ?? 'TEXT').toUpperCase()
   const wanted = modelPluginOf(id)
-  // 第一步选了插件就只在这个插件里挑协议，避免同一个渠道混进别家端点
-  const scope = channelPluginProtocols.value.length > 0 ? channelPluginProtocols.value : protocolOptions.value
-  const rows = scope
+  const rows = channelProtocolScope.value
     .filter((item) => {
       const list = (item.capabilities ?? []).map((value) => String(value).toUpperCase())
       return list.length === 0 || list.includes(cap)
     })
     .map((item) => ({ value: item.value, label: item.label || item.value }))
+  if (wanted && !rows.some((row) => row.value === wanted)) {
+    const hit = protocolOptions.value.find((item) => item.value === wanted)
+    rows.unshift({ value: wanted, label: `${hit?.label || wanted}（当前）` })
+  }
   return rows.sort((a, b) => {
     if (a.value === wanted) return -1
     if (b.value === wanted) return 1
@@ -875,9 +981,7 @@ const currentProfile = computed(() => profiles.value[profileKey(profileModel.val
 
 const profileProtocols = computed(() => {
   const cap = currentProfile.value?.capability
-  // 先限定在该渠道的接口协议（聚创只列聚创的协议），没有渠道协议时再按能力全量
-  const scope = channelPluginProtocols.value.length > 0 ? channelPluginProtocols.value : protocolOptions.value
-  return scope.filter((item) => !cap || item.capabilities.includes(cap))
+  return channelProtocolScope.value.filter((item) => !cap || item.capabilities.includes(cap))
 })
 function setProfileProtocol(value: string) {
   const profile = currentProfile.value
@@ -928,12 +1032,25 @@ function removeManual(id: string) {
   selectedIds.value = selectedIds.value.filter((item) => item !== id)
 }
 
-async function readCatalog() {
+/**
+ * 拉服务商 /models 目录。
+ * silent = true 时用于编辑渠道自动补全目录：不弹成功提示，失败只记在标题栏，不打断编辑。
+ */
+async function readCatalog(silent = false) {
   if (!channelForm.baseUrl.trim()) {
-    ElMessage.warning('先填服务地址，再读取模型目录')
+    if (!silent) ElMessage.warning('先填服务地址，再读取模型目录')
     return
   }
-  catalogLoading.value = true
+  const requestId = ++catalogRequestId
+  if (silent) {
+    catalogQuietLoading.value = true
+  } else {
+    catalogLoading.value = true
+    // 手动读取先清掉上一次的目录：请求失败时列表是空的，不会让人以为拿到了旧数据
+    catalog.value = []
+    catalogRead.value = false
+  }
+  catalogQuietFailed.value = false
   try {
     // 聚创的 /v1/models 需要密钥，但 /v1/logical-models 是公开目录且带能力与接口类型，
     // 快照随「聚创引擎」插件发布；走插件目录可以免密钥列出全部图片 / 视频模型。
@@ -953,20 +1070,28 @@ async function readCatalog() {
           // 编辑已有渠道时输入框是空的（接口只回掩码），让后端按 ID 取库里那把密钥
           channelId: editingChannel.value?.id
         })).models
+    if (requestId !== catalogRequestId) return
     catalog.value = rows
     catalogRead.value = true
     for (const item of rows) {
       if (!capabilities[item.id]) capabilities[item.id] = item.capability
     }
-    const images = rows.filter((item) => item.capability === 'IMAGE').length
-    const videos = rows.filter((item) => item.capability === 'VIDEO').length
-    ElMessage.success(isTokengoChannel.value
-      ? `聚创插件目录：${rows.length} 个模型（图片 ${images} / 视频 ${videos}）`
-      : `读取到 ${rows.length} 个模型`)
+    if (!silent) {
+      const images = rows.filter((item) => item.capability === 'IMAGE').length
+      const videos = rows.filter((item) => item.capability === 'VIDEO').length
+      ElMessage.success(isTokengoChannel.value
+        ? `聚创插件目录：${rows.length} 个模型（图片 ${images} / 视频 ${videos}）`
+        : `读取到 ${rows.length} 个模型`)
+    }
   } catch (e) {
-    ElMessage.error(apiErrorMessage(e))
+    if (requestId !== catalogRequestId) return
+    if (silent) catalogQuietFailed.value = true
+    else ElMessage.error(apiErrorMessage(e))
   } finally {
-    catalogLoading.value = false
+    if (requestId === catalogRequestId) {
+      catalogLoading.value = false
+      catalogQuietLoading.value = false
+    }
   }
 }
 
@@ -978,13 +1103,11 @@ function validateConnection() {
   return true
 }
 
-/** 底部「读取模型」：进入第二步并拉一次服务商 /models 目录。 */
+/** 底部「读取模型」：进入第二步并现场拉服务商 /models 目录，每次点都重新请求，不复用上一次的列表。 */
 function readModelsAndNext() {
   if (!validateConnection()) return
   step.value = 1
-  if (!catalogRead.value && catalog.value.length === 0) {
-    void readCatalog()
-  }
+  void readCatalog()
 }
 
 /** 底部「手动添加模型」：直接进入第二步，不自动拉目录。 */
@@ -1095,6 +1218,8 @@ async function saveWizard() {
           transport: { ...globalTransport.value }
         }
       }
+      // 内置接口按能力走内置端点：旧档案把文本协议挂到视频 / 图片模型上的一律校正回默认
+      if (EMBEDDED_AGREEMENTS.has(advForm.pluginId)) alignProfileProtocol(id)
     }
     pluginConfig.value[payload.name] = channelPluginValue()
     await settingApi.save('channel-plugins', pluginConfig.value)
@@ -1180,7 +1305,10 @@ function openChannel(channel?: ChannelView) {
   catalog.value = []
   manualItems.value = []
   catalogRead.value = false
+  catalogQuietFailed.value = false
   catalogLoading.value = false
+  catalogQuietLoading.value = false
+  catalogRequestId += 1
   query.value = ''
   filter.value = 'all'
   advancedModels.value = false
@@ -1219,7 +1347,12 @@ function openChannel(channel?: ChannelView) {
       const hit = protocolOptions.value.find((item) => item.value === plugin)
       if (hit) used.set(hit.pluginId, (used.get(hit.pluginId) ?? 0) + 1)
     }
-    advForm.pluginId = [...used.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? ''
+    // 内置接口按地址定（DMC / BeefTV）；第三方地址才用模型档案反推插件，
+    // 否则 DMC 渠道会被模型里的 OpenAI 协议反向覆盖成「OpenAI Chat Completions」。
+    const embeddedByUrl = /ll2\.cn|beeftv\.app/i.test(channelForm.baseUrl)
+    if (!embeddedByUrl) {
+      advForm.pluginId = [...used.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? advForm.pluginId
+    }
     // 已挂的模型要能在第二步列表里看到，否则一进来是空表
     const knownRows = channel.models ?? []
     if (knownRows.length) {
@@ -1228,11 +1361,13 @@ function openChannel(channel?: ChannelView) {
         displayName: model.displayName || model.modelKey,
         capability: model.capability
       })) as CatalogRow[]
-      catalogRead.value = true
     }
     step.value = 1
   }
   channelVisible.value = true
+  // 编辑已有渠道：先列出已挂模型，再静默拉一次服务商全量目录，
+  // 目录里没勾选的模型也显示在列表里，可以直接补勾。
+  if (channel) void readCatalog(true)
 }
 
 async function saveChannel() {
@@ -2060,40 +2195,17 @@ async function removeModel(model: ModelView) {
   flex-direction: column;
 }
 
-/* 选择模型与模型能力左右分栏：左边勾模型，右边逐个调协议，不用来回折 */
+/* 模型列表占满整行：能力、接口格式、配置使用都在行内，不再另开右侧栏重复一遍 */
 .wz-split {
-  display: grid;
+  display: flex;
   min-height: 0;
-  grid-template-columns: minmax(0, 1fr) 340px;
-  gap: 16px;
+  flex-direction: column;
 }
 
 .wz-pane-list {
   display: flex;
   min-width: 0;
   flex-direction: column;
-}
-
-.wz-pane-side {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  padding-left: 16px;
-  border-left: 1px solid var(--border);
-}
-
-.wz-cap-list {
-  display: flex;
-  max-height: 460px;
-  flex-direction: column;
-  gap: 6px;
-  overflow: auto;
-}
-
-.wz-side-empty {
-  padding: 22px 0;
-  color: var(--muted);
-  font-size: 11px;
 }
 
 .wz-plugin-note {
@@ -2250,81 +2362,6 @@ async function removeModel(model: ModelView) {
 
 .wz-manual .el-input {
   flex: 1;
-}
-
-.wz-capabilities {
-  padding: 2px 0 4px;
-}
-
-.wz-cap-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  margin-bottom: 8px;
-}
-
-.wz-cap-head strong {
-  font-size: 12.5px;
-}
-
-.wz-cap-head p,
-.wz-cap-head span {
-  color: var(--muted);
-  font-size: 11px;
-}
-
-.wz-cap-head p {
-  margin-top: 3px;
-}
-
-.wz-cap-row {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  margin-bottom: 7px;
-  padding: 9px 11px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--surface-2);
-}
-
-.wz-cap-icon {
-  display: grid;
-  width: 30px;
-  height: 30px;
-  place-items: center;
-  border-radius: 7px;
-  background: var(--surface-3);
-  color: var(--muted);
-}
-
-.wz-cap-main {
-  min-width: 0;
-  flex: 1;
-}
-
-.wz-cap-main strong {
-  display: block;
-  overflow: hidden;
-  font-size: 12px;
-  font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.wz-cap-main div {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin-top: 4px;
-}
-
-.wz-cap-main code {
-  overflow: hidden;
-  color: var(--muted);
-  font-size: 10.5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .wz-foot {

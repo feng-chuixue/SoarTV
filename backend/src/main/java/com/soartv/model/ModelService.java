@@ -212,6 +212,8 @@ public class ModelService {
             throw BizException.badRequest("先填服务地址，再读取模型目录");
         }
         channel.setBaseUrl(normalizeBaseUrl(baseUrl));
+        // 「目录接口格式」决定读目录走哪套协议：OpenAI 兼容的 /models，还是 Gemini 原生的 /v1beta/models。
+        channel.setProtocol(normalizeCatalogProtocol(req.protocol()));
         return new ModelDtos.CatalogResult(fetchRemoteCatalog(channel));
     }
 
@@ -267,6 +269,7 @@ public class ModelService {
 
     /**
      * 读取服务商模型目录：
+     * - GEMINI 协议走 Gemini 原生目录 /v1beta/models，鉴权用 x-goog-api-key，见 {@link #fetchGeminiCatalog}；
      * - 聚创引擎（api.tokengo.love）的 /v1/models 需要密钥，官方另有公开只读 /v1/logical-models，
      *   返回里带 category，能力不用靠模型名猜；
      * - 其它 OpenAI 兼容渠道走 /models。两种情况的版本前缀都交给 ChannelUrl 统一处理：
@@ -274,9 +277,12 @@ public class ModelService {
      */
     private List<ModelDtos.CatalogItem> fetchRemoteCatalog(ModelChannel channel) {
         String base = channel.getBaseUrl() == null ? "" : normalizeBaseUrl(channel.getBaseUrl());
+        String apiKey = cryptoService.decrypt(channel.getApiKeyCipher());
+        if (isGeminiProtocol(channel.getProtocol())) {
+            return fetchGeminiCatalog(base, apiKey);
+        }
         boolean tokengo = isTokengoGateway(base);
         String url = ChannelUrl.join(base, tokengo ? "/v1/logical-models" : "/models");
-        String apiKey = cryptoService.decrypt(channel.getApiKeyCipher());
         try {
             JsonNode body = restClient.get()
                     .uri(url)
@@ -327,6 +333,91 @@ public class ModelService {
             throw new BizException(ErrorCode.BAD_REQUEST,
                     "无法连接该渠道，请检查 Base URL 与网络" + (reason.isBlank() ? "" : "：" + reason));
         }
+    }
+
+    /**
+     * Gemini 原生模型目录：GET {base}/v1beta/models，鉴权用 x-goog-api-key（而不是 Bearer）。
+     *
+     * <p>返回体是 {@code models[]}，每项 {@code name} 形如 {@code models/gemini-2.5-flash}，
+     * 入库前要剥掉 {@code models/} 前缀；能力按 {@code supportedGenerationMethods} 推断，
+     * 只有嵌入类模型（embedContent）不进可选列表。
+     */
+    private List<ModelDtos.CatalogItem> fetchGeminiCatalog(String base, String apiKey) {
+        String url = ChannelUrl.join(base, "/models", "/v1beta") + "?pageSize=1000";
+        try {
+            JsonNode body = restClient.get()
+                    .uri(url)
+                    .headers(h -> {
+                        if (apiKey != null && !apiKey.isBlank()) {
+                            h.set("x-goog-api-key", apiKey);
+                        }
+                    })
+                    .retrieve()
+                    .body(JsonNode.class);
+            List<ModelDtos.CatalogItem> items = new ArrayList<>();
+            if (body == null) {
+                return items;
+            }
+            for (JsonNode node : body.path("models")) {
+                String name = node.path("name").asText("");
+                if (name.isBlank()) {
+                    continue;
+                }
+                String id = name.startsWith("models/") ? name.substring("models/".length()) : name;
+                String capability = capabilityOfGemini(node);
+                if (capability != null) {
+                    items.add(new ModelDtos.CatalogItem(id, capability));
+                }
+            }
+            return items;
+        } catch (RestClientResponseException e) {
+            int status = e.getStatusCode().value();
+            log.warn("拉取 Gemini 模型目录失败 url={} status={}", url, status);
+            String hint = switch (status) {
+                case 400, 401, 403 -> "Gemini 拒绝了请求（" + status + "），请检查 API Key 是否有效";
+                case 404 -> "该地址没有 Gemini 模型目录（404），服务地址填 https://generativelanguage.googleapis.com 即可";
+                default -> "Gemini 返回 HTTP " + status;
+            };
+            throw new BizException(ErrorCode.BAD_REQUEST, hint);
+        } catch (RestClientException e) {
+            String reason = rootMessage(e);
+            log.warn("拉取 Gemini 模型目录失败 url={} err={}", url, reason);
+            throw new BizException(ErrorCode.BAD_REQUEST,
+                    "无法连接 Gemini，请检查服务地址与网络" + (reason.isBlank() ? "" : "：" + reason));
+        }
+    }
+
+    /** Gemini 目录只给 supportedGenerationMethods，按生成方法还原能力，忽略纯嵌入模型。 */
+    private String capabilityOfGemini(JsonNode node) {
+        boolean text = false;
+        boolean image = false;
+        boolean video = false;
+        for (JsonNode method : node.path("supportedGenerationMethods")) {
+            switch (method.asText("")) {
+                case "generateContent", "streamGenerateContent" -> text = true;
+                case "predictLongRunning" -> video = true;
+                case "predict" -> image = true;
+                default -> {
+                    // embedContent / countTokens 等不进可选模型列表
+                }
+            }
+        }
+        if (video) {
+            return "VIDEO";
+        }
+        if (image) {
+            return "IMAGE";
+        }
+        return text ? "TEXT" : null;
+    }
+
+    private boolean isGeminiProtocol(String protocol) {
+        return protocol != null && "GEMINI".equalsIgnoreCase(protocol.trim());
+    }
+
+    /** 只认「OpenAI 兼容 / Gemini 原生」两种目录格式，其它值（含空）一律按 OpenAI 兼容处理。 */
+    private String normalizeCatalogProtocol(String protocol) {
+        return isGeminiProtocol(protocol) ? "GEMINI" : "OPENAI";
     }
 
     /** 聚创引擎网关：文档站 token6688.com，API 网关 tokengo.love。 */

@@ -1164,19 +1164,63 @@
     "configFields": 1
   },
   {
-    "dir": "openai-audio",
-    "id": "openai-audio",
-    "name": "OpenAI Audio Speech",
-    "version": "2.1.0",
+    "dir": "openai",
+    "id": "openai",
+    "name": "OpenAI",
+    "version": "2.2.0",
     "author": "影策 / Open AI Canvas contributors",
-    "description": "OpenAI Audio Speech 独立请求协议插件。",
+    "description": "OpenAI 接口协议合集：Chat Completions / Responses / Images / Videos / Audio Speech 五个 provider 合并在一个插件里，共用一把 API Key 与同一套 baseUrl 约定。",
     "apiVersion": "beeftv.plugin/v3",
     "providers": [
+      {
+        "id": "chat-completion",
+        "label": "OpenAI Chat Completions",
+        "capabilities": [
+          "TEXT"
+        ],
+        "presets": 18,
+        "create": "POST /chat/completions",
+        "authType": "bearer",
+        "baseUrl": "https://api.openai.com"
+      },
+      {
+        "id": "openai-response",
+        "label": "OpenAI Responses",
+        "capabilities": [
+          "TEXT"
+        ],
+        "presets": 0,
+        "create": "POST /responses",
+        "authType": "bearer",
+        "baseUrl": "https://api.openai.com"
+      },
+      {
+        "id": "openai-image",
+        "label": "OpenAI Images",
+        "capabilities": [
+          "IMAGE"
+        ],
+        "presets": 0,
+        "create": "POST /v1/images/generations",
+        "authType": "bearer",
+        "baseUrl": "https://api.openai.com"
+      },
+      {
+        "id": "newapi",
+        "label": "OpenAI Videos / Sora",
+        "capabilities": [
+          "VIDEO"
+        ],
+        "presets": 0,
+        "create": "POST /v1/videos",
+        "authType": "bearer",
+        "baseUrl": "https://api.openai.com"
+      },
       {
         "id": "openai-audio",
         "label": "OpenAI Audio Speech",
         "capabilities": [
-          "audio"
+          "AUDIO"
         ],
         "presets": 0,
         "create": "POST /v1/audio/speech",
@@ -1185,137 +1229,12 @@
       }
     ],
     "capabilities": [
-      "audio"
-    ],
-    "presets": 0,
-    "hasDocumentation": true,
-    "permissions": [
-      "generation.run",
-      "media.read"
-    ],
-    "configFields": 1
-  },
-  {
-    "dir": "openai-chat-completions",
-    "id": "openai-chat-completions",
-    "name": "OpenAI Chat Completions",
-    "version": "2.0.0",
-    "author": "影策 / Open AI Canvas contributors",
-    "description": "OpenAI Chat Completions 独立请求协议插件。",
-    "apiVersion": "beeftv.plugin/v2",
-    "providers": [
-      {
-        "id": "chat-completion",
-        "label": "OpenAI Chat Completions",
-        "capabilities": [
-          "text"
-        ],
-        "presets": 18,
-        "create": "POST /chat/completions",
-        "authType": "bearer",
-        "baseUrl": "https://api.openai.com"
-      }
-    ],
-    "capabilities": [
-      "text"
+      "AUDIO",
+      "IMAGE",
+      "TEXT",
+      "VIDEO"
     ],
     "presets": 18,
-    "hasDocumentation": true,
-    "permissions": [
-      "generation.run",
-      "media.read"
-    ],
-    "configFields": 1
-  },
-  {
-    "dir": "openai-images",
-    "id": "openai-images",
-    "name": "OpenAI Images",
-    "version": "2.0.0",
-    "author": "影策 / Open AI Canvas contributors",
-    "description": "OpenAI Images 独立请求协议插件。",
-    "apiVersion": "beeftv.plugin/v2",
-    "providers": [
-      {
-        "id": "openai-image",
-        "label": "OpenAI Images",
-        "capabilities": [
-          "image"
-        ],
-        "presets": 0,
-        "create": "POST /v1/images/generations",
-        "authType": "bearer",
-        "baseUrl": "https://api.openai.com"
-      }
-    ],
-    "capabilities": [
-      "image"
-    ],
-    "presets": 0,
-    "hasDocumentation": true,
-    "permissions": [
-      "generation.run",
-      "media.read"
-    ],
-    "configFields": 1
-  },
-  {
-    "dir": "openai-responses",
-    "id": "openai-responses",
-    "name": "OpenAI Responses",
-    "version": "2.0.0",
-    "author": "影策 / Open AI Canvas contributors",
-    "description": "OpenAI Responses 独立请求协议插件。",
-    "apiVersion": "beeftv.plugin/v2",
-    "providers": [
-      {
-        "id": "openai-response",
-        "label": "OpenAI Responses",
-        "capabilities": [
-          "text"
-        ],
-        "presets": 0,
-        "create": "POST /responses",
-        "authType": "bearer",
-        "baseUrl": "https://api.openai.com"
-      }
-    ],
-    "capabilities": [
-      "text"
-    ],
-    "presets": 0,
-    "hasDocumentation": true,
-    "permissions": [
-      "generation.run",
-      "media.read"
-    ],
-    "configFields": 1
-  },
-  {
-    "dir": "openai-videos",
-    "id": "openai-videos",
-    "name": "OpenAI Videos / Sora",
-    "version": "2.0.4",
-    "author": "影策 / Open AI Canvas contributors",
-    "description": "OpenAI Videos / Sora 独立请求协议插件。",
-    "apiVersion": "beeftv.plugin/v2",
-    "providers": [
-      {
-        "id": "newapi",
-        "label": "OpenAI Videos / Sora",
-        "capabilities": [
-          "video"
-        ],
-        "presets": 0,
-        "create": "POST /v1/videos",
-        "authType": "bearer",
-        "baseUrl": "https://api.openai.com"
-      }
-    ],
-    "capabilities": [
-      "video"
-    ],
-    "presets": 0,
     "hasDocumentation": true,
     "permissions": [
       "generation.run",

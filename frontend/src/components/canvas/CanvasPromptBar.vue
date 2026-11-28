@@ -259,7 +259,7 @@
             title="生成参数"
             @click.stop="cfgOpen = !cfgOpen"
           >
-            <span class="pill-shape" :style="shapeStyle(ratioLabel)" />
+            <span class="pill-shape" :style="shapeStyle(ratioLabel, String(data.size || ''), 14)" />
             <span>{{ ratioLabel }}</span>
             <i class="pill-sep" />
             <span>{{ qualityLabel }}</span>
@@ -282,7 +282,9 @@
                 :class="{ on: sizeValue === item.value }"
                 @click="pickRatio(item.value)"
               >
-                <span class="cfp-shape" :style="shapeStyle(item.label)" />
+                <span class="cfp-shape-box">
+                  <span class="cfp-shape" :style="shapeStyle(item.label, item.value)" />
+                </span>
                 <em>{{ item.label }}</em>
               </button>
             </div>
@@ -583,6 +585,9 @@ const titleIndex = computed(() => {
   return map
 })
 
+/** 素材标题按长度从长到短：@ 后面优先认最长的那个（「赵宏山办公室」先于「赵宏山」）。 */
+const mentionTitles = computed(() => [...titleIndex.value.keys()].sort((a, b) => b.length - a.length))
+
 function makeChip(title: string, url?: string): HTMLElement {
   const chip = document.createElement('span')
   chip.className = 'mention-chip'
@@ -602,28 +607,48 @@ function makeChip(title: string, url?: string): HTMLElement {
   return chip
 }
 
-/** 纯文本 → 「文本 + chip」结构。 */
+/**
+ * 纯文本 → 「文本 + chip」结构。
+ * 只有 @ 后面确实是某个素材标题时才做成胶囊；对不上素材的 @（手打正文、
+ * 还没选完的半截名字）原样保留成普通文本 —— 以前按「@ 到行尾」整段吞，
+ * 会把「@赵宏山 的上半身在画面上部」这种正文也塞进胶囊里。
+ */
 function renderRich() {
   const el = editorBoxRef.value
   if (!el) {
     return
   }
   const text = editorText.value
+  const titles = mentionTitles.value
   el.innerHTML = ''
-  const regex = /@([^\n@]+)/g
-  let last = 0
-  let match: RegExpExecArray | null
-  while ((match = regex.exec(text))) {
-    if (match.index > last) {
-      el.appendChild(document.createTextNode(text.slice(last, match.index)))
+  let plain = ''
+  const flushPlain = () => {
+    if (!plain) {
+      return
     }
-    const title = match[1].trim()
+    el.appendChild(document.createTextNode(plain))
+    plain = ''
+  }
+  let cursor = 0
+  while (cursor < text.length) {
+    const at = text.indexOf('@', cursor)
+    if (at < 0) {
+      plain += text.slice(cursor)
+      break
+    }
+    plain += text.slice(cursor, at)
+    const rest = text.slice(at + 1)
+    const title = titles.find((item) => rest.startsWith(item))
+    if (!title) {
+      plain += '@'
+      cursor = at + 1
+      continue
+    }
+    flushPlain()
     el.appendChild(makeChip(title, titleIndex.value.get(title)?.url))
-    last = match.index + match[0].length
+    cursor = at + 1 + title.length
   }
-  if (last < text.length) {
-    el.appendChild(document.createTextNode(text.slice(last)))
-  }
+  flushPlain()
 }
 
 /** DOM → 纯文本：chip 还原成 @标题，<br> 还原成换行。 */
@@ -1133,8 +1158,12 @@ const fromProvider = (list: ModelOptionItem[]): SelectOption[] =>
 const ratioOptions = computed<SelectOption[]>(() => {
   const provider = fromProvider(modelOptions.value?.ratios ?? [])
   if (provider.length) {
-    // 官方给的是比例（如 16:9），节点 size 仍用像素值，映射常用比例到默认像素。
-    return provider.map((item) => ({ value: pixelForRatio(item.value), label: item.label }))
+    // 官方给的是比例（如 16:9，label 常写成「横屏 16:9」），节点 size 仍用像素值，
+    // 映射常用比例到默认像素；label 解析不出比例时才退回 value。
+    return provider.map((item) => {
+      const ratio = looksLikePixels(item.value) ? item.value : ratioText(item.label) || item.value
+      return { value: pixelForRatio(ratio), label: item.label || ratio }
+    })
   }
   if (props.data.type === 'VIDEO' || props.data.type === 'IMAGE') {
     // 对齐 libTV 的七档比例：Auto 表示交给模型自己定（仍带一个默认像素尺寸兜底）
@@ -1158,6 +1187,8 @@ function pixelForRatio(ratio: string): string {
     '1:1': '1024x1024',
     '4:3': '1024x768',
     '3:4': '768x1024',
+    '3:2': props.data.type === 'VIDEO' ? '1280x854' : '1536x1024',
+    '2:3': props.data.type === 'VIDEO' ? '854x1280' : '1024x1536',
     '21:9': '1792x768'
   }
   return map[ratio] ?? ratio
@@ -1232,15 +1263,48 @@ const qualityLabel = computed(
 
 const countLabel = computed(() => `${Number(props.data.count || 1)}${countUnit.value}`)
 
-/** 按比例标签画一个小框，九宫格里一眼能认。 */
-function shapeStyle(label: string): Record<string, string> {
-  const [w, h] = String(label)
-    .split(':')
-    .map((part) => Number(part))
-  if (!w || !h) {
+/** 从标签／像素串里取出比例数字，兼容「横屏 16:9」「16:9」「1280x720」这几种写法。 */
+function ratioPair(text: string): [number, number] | null {
+  const source = String(text ?? '')
+  const match =
+    source.match(/(\d+(?:\.\d+)?)\s*[:：]\s*(\d+(?:\.\d+)?)/) ??
+    source.match(/(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)/i)
+  if (!match) {
+    return null
+  }
+  const w = Number(match[1])
+  const h = Number(match[2])
+  return w > 0 && h > 0 ? [w, h] : null
+}
+
+/** 只认「w:h」的比例写法，像素串（1280x720）不动，免得把像素归一成 1280:720。 */
+function ratioText(text: string): string {
+  const match = String(text ?? '').match(/(\d+(?:\.\d+)?)\s*[:：]\s*(\d+(?:\.\d+)?)/)
+  if (!match) {
+    return ''
+  }
+  const w = Number(match[1])
+  const h = Number(match[2])
+  return w > 0 && h > 0 ? `${w}:${h}` : ''
+}
+
+/** 像素串（1280x720）原样保留，官方给的尺寸优先于我们自己的默认档位。 */
+function looksLikePixels(text: string): boolean {
+  return /^\d+(?:\.\d+)?\s*[x×*]\s*\d+(?:\.\d+)?$/i.test(String(text ?? '').trim())
+}
+
+/**
+ * 按比例画一个小框，九宫格里一眼能认。
+ * 官方目录给的标签是「横屏 16:9」这种带方向的口语写法，不能直接 split(':')，
+ * 否则前缀吃掉了数字，所有档位都退回同一个占位框。
+ */
+function shapeStyle(label: string, fallback = '', maxSide = 16): Record<string, string> {
+  const pair = ratioPair(label) ?? ratioPair(fallback)
+  if (!pair) {
     return { width: '16px', height: '12px' }
   }
-  const scale = 18 / Math.max(w, h)
+  const [w, h] = pair
+  const scale = maxSide / Math.max(w, h)
   return {
     width: `${Math.max(6, Math.round(w * scale))}px`,
     height: `${Math.max(6, Math.round(h * scale))}px`
@@ -2371,9 +2435,20 @@ function run() {
 .pill-shape,
 .cfp-shape {
   display: inline-block;
+  flex: 0 0 auto;
+  box-sizing: border-box;
   border: 1.2px solid currentColor;
   border-radius: 2px;
   opacity: 0.85;
+}
+
+/* 图标区固定高度：7 档比例的小框高度不一样，没有这层的话文字会被顶得忽高忽低 */
+.cfp-shape-box {
+  display: flex;
+  width: 100%;
+  height: 18px;
+  align-items: center;
+  justify-content: center;
 }
 
 /* 配置面板：向上弹出 */

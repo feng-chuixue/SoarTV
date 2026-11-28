@@ -18,7 +18,7 @@ public final class PluginDtos {
 
     public record PluginView(Long id, String pluginId, String name, String version, String author,
                              String description, String source, String origin, boolean enabled,
-                             boolean builtin, String group, List<String> capabilities,
+                             boolean builtin, boolean overridden, String group, List<String> capabilities,
                              List<String> providerIds, int presetCount, boolean hasConfig,
                              String installedAt, String updatedAt, String loadError) {
     }

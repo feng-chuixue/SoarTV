@@ -73,6 +73,11 @@ dmg="$dmg_dir/SoarTV_1.0.0_aarch64.dmg"
 if [ -d "$app" ] && command -v hdiutil >/dev/null; then
   echo "==> 生成 dmg"
   mkdir -p "$dmg_dir"
+  # 上一次打好的 dmg 可能还挂在 /Volumes 里（双击预览过就会挂上），
+  # 带着挂载点重打会报 hdiutil: create failed - 目录非空。
+  for vol in /Volumes/SoarTV*; do
+    [ -d "$vol" ] && hdiutil detach "$vol" -force >/dev/null 2>&1 || true
+  done
   rm -f "$dmg"
   # 标准拖拽安装布局：app 旁边放一个 Applications 快捷方式，
   # 用户打开 dmg 就知道把 app 拖进去安装（否则找不到装哪）

@@ -277,6 +277,8 @@ export interface PluginView {
   origin: string
   enabled: boolean
   builtin: boolean
+  /** 内置插件被同 id 覆盖过：manifest 存在库里，可「还原官方」。 */
+  overridden: boolean
   group: 'builtin' | 'interface' | 'app'
   capabilities: string[]
   providerIds: string[]

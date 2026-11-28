@@ -631,7 +631,7 @@
             <span class="np-hint">滚轮缩放 · 放大后拖动 · 双击复位</span>
           </div>
           <span v-else-if="previewData?.versions && previewData.versions.length > 1">
-            第 {{ (previewData.versionIndex ?? 0) + 1 }} / {{ previewData.versions.length }} 版
+            第 {{ (previewData.versionIndex ?? previewData.versions.length - 1) + 1 }} / {{ previewData.versions.length }} 版
           </span>
           <button type="button" class="np-btn" @click="previewOpen = false">关闭</button>
         </div>
@@ -648,7 +648,7 @@
         <div v-if="infoData.modelKey"><dt>模型</dt><dd>{{ infoData.modelKey }}</dd></div>
         <div v-if="infoData.quality"><dt>清晰度</dt><dd>{{ infoData.quality }}</dd></div>
         <div v-if="infoData.duration && infoData.type === 'VIDEO'"><dt>时长</dt><dd>{{ infoData.duration }}s</dd></div>
-        <div v-if="infoData.versions && infoData.versions.length"><dt>产物版本</dt><dd>{{ infoData.versions.length }} 版（当前第 {{ (infoData.versionIndex ?? 0) + 1 }} 版）</dd></div>
+        <div v-if="infoData.versions && infoData.versions.length"><dt>产物版本</dt><dd>{{ infoData.versions.length }} 版（当前第 {{ (infoData.versionIndex ?? infoData.versions.length - 1) + 1 }} 版）</dd></div>
         <div v-if="infoData.assetId"><dt>关联资产</dt><dd>资产 #{{ infoData.assetId }}（已入库）</dd></div>
         <div v-if="infoLinked.length"><dt>连线资产</dt><dd>{{ infoLinked.map((item) => item.title || mediaLabel(item.type)).join('、') }}</dd></div>
         <div class="ni-prompt"><dt>提示词</dt><dd>{{ infoData.prompt || infoData.text || '—' }}</dd></div>

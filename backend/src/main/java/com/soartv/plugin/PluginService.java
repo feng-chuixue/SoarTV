@@ -35,6 +35,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -62,14 +63,39 @@ public class PluginService {
         this.json = json;
     }
 
-    /** 首次访问时把随应用发布的内置接口补进当前用户的注册表；用户已有的启停状态不覆盖。 */
+    /**
+     * 首次访问时把随应用发布的内置接口补进当前用户的注册表；用户已有的启停状态不覆盖。
+     *
+     * <p>版本策略（A 方案）：内置插件允许同 id 覆盖，覆盖清单存在 manifest 列；
+     * 一旦应用发布的官方版本更高，就回收覆盖层回到官方清单，保证所有人始终跟官方最新。
+     * 用户自己的版本如果不低于官方，覆盖层保留，不打断他的手工修改。
+     */
     public synchronized void ensureBuiltins(Long userId) {
-        Set<String> existing = new HashSet<>();
+        Set<String> builtinIds = new HashSet<>();
+        for (BuiltinCatalog.Builtin item : builtins.items()) {
+            builtinIds.add(item.id());
+        }
+        Map<String, PluginRegistry> existing = new LinkedHashMap<>();
+        List<Long> retired = new ArrayList<>();
         for (PluginRegistry row : rows(userId)) {
-            existing.add(row.getPluginId());
+            // 随应用下线或合并进新插件的旧内置 id：清掉残留行，
+            // 否则老用户的插件中心会留下没有清单、点开一片空白的空壳。
+            if ("builtin".equals(row.getSource()) && !builtinIds.contains(row.getPluginId())) {
+                retired.add(row.getId());
+                continue;
+            }
+            existing.put(row.getPluginId(), row);
+        }
+        if (!retired.isEmpty()) {
+            mapper.deleteBatchIds(retired);
         }
         for (BuiltinCatalog.Builtin item : builtins.items()) {
-            if (existing.contains(item.id())) {
+            PluginRegistry current = existing.get(item.id());
+            if (current != null && "builtin".equals(current.getSource())) {
+                syncBuiltin(current, item);
+                continue;
+            }
+            if (current != null) {
                 continue;
             }
             PluginRegistry row = new PluginRegistry();
@@ -89,6 +115,76 @@ public class PluginService {
             } catch (DuplicateKeyException ignored) {
                 // 并发请求下同一个人重复播种，已有行保留。
             }
+        }
+    }
+
+    /**
+     * 内置插件与官方清单对齐：没有覆盖层时刷新元数据；有覆盖层时按版本决定保留还是回收。
+     * 只在字段真的变化时写库，避免每个请求都 UPDATE 一遍。
+     */
+    private void syncBuiltin(PluginRegistry row, BuiltinCatalog.Builtin item) {
+        boolean dirty = false;
+        boolean overridden = row.getManifest() != null && !row.getManifest().isBlank();
+        if (overridden && compareVersion(item.version(), row.getVersion()) > 0) {
+            log.info("内置插件升级到 {}，回收本地覆盖 id={} 覆盖版本={}",
+                    item.version(), item.id(), row.getVersion());
+            row.setManifest(null);
+            row.setLoadError(null);
+            overridden = false;
+            dirty = true;
+        }
+        if (!overridden) {
+            if (!Objects.equals(item.version(), row.getVersion())) {
+                row.setVersion(item.version());
+                dirty = true;
+            }
+            if (!Objects.equals(item.name(), row.getName())) {
+                row.setName(item.name());
+                dirty = true;
+            }
+            if (!Objects.equals(item.author(), row.getAuthor())) {
+                row.setAuthor(item.author());
+                dirty = true;
+            }
+            if (!Objects.equals(item.description(), row.getDescription())) {
+                row.setDescription(item.description());
+                dirty = true;
+            }
+            if (!"official".equals(row.getOrigin())) {
+                row.setOrigin("official");
+                dirty = true;
+            }
+        }
+        if (dirty) {
+            row.setUpdatedAt(LocalDateTime.now());
+            mapper.updateById(row);
+        }
+    }
+
+    /** 语义化版本比较：2.10.0 > 2.9.0；非数字段按 0 处理。 */
+    private static int compareVersion(String left, String right) {
+        String[] a = left == null ? new String[0] : left.trim().split("\\.");
+        String[] b = right == null ? new String[0] : right.trim().split("\\.");
+        int size = Math.max(a.length, b.length);
+        for (int i = 0; i < size; i++) {
+            int x = i < a.length ? versionPart(a[i]) : 0;
+            int y = i < b.length ? versionPart(b[i]) : 0;
+            if (x != y) {
+                return Integer.compare(x, y);
+            }
+        }
+        return 0;
+    }
+
+    private static int versionPart(String part) {
+        String digits = part.replaceAll("\\D", "");
+        if (digits.isEmpty()) {
+            return 0;
+        }
+        try {
+            return Integer.parseInt(digits);
+        } catch (NumberFormatException e) {
+            return 0;
         }
     }
 
@@ -275,9 +371,6 @@ public class PluginService {
         if (manifest.path("name").asText("").isBlank()) {
             throw BizException.badRequest("插件清单缺少 name");
         }
-        if (builtins.find(id) != null) {
-            throw BizException.badRequest("同名内置接口已随应用发布，无需安装；如需换用自定义版本请先停用内置接口");
-        }
         String manifestText;
         try {
             manifestText = json.writeValueAsString(manifest);
@@ -305,22 +398,30 @@ public class PluginService {
             row.setSource(source);
             row.setEnabled(1);
             row.setInstalledAt(LocalDateTime.now());
-        } else if (isBuiltin(row)) {
-            throw BizException.badRequest("内置接口不可被覆盖，可先停用再安装自定义版本");
         }
+        // 内置插件允许同 id 覆盖：清单写进 manifest 作为覆盖层，source 仍是 builtin，
+        // 插件中心仍归「内置接口」组；官方版本更高时 ensureBuiltins 自动回收（版本策略 A）。
         row.setName(manifest.path("name").asText(id));
         row.setVersion(manifest.path("version").asText("1.0.0"));
         row.setAuthor(manifest.path("author").asText(""));
         row.setDescription(manifest.path("description").asText(""));
         row.setManifest(manifestText);
         row.setLoadError(loadError);
-        row.setOrigin(origin);
+        if (!isBuiltin(row)) {
+            row.setOrigin(origin);
+        }
         row.setEnabled(1);
         row.setUpdatedAt(LocalDateTime.now());
         if (row.getId() == null) {
             mapper.insert(row);
         } else {
             mapper.updateById(row);
+        }
+        // 同 id 覆盖内置时立刻按版本策略过一遍：上传的版本比官方低就别留覆盖层，
+        // 否则用户会看到"装成功了"，下一次刷新又被官方版本顶回去。
+        BuiltinCatalog.Builtin builtin = builtins.find(id);
+        if (builtin != null && "builtin".equals(row.getSource())) {
+            syncBuiltin(row, builtin);
         }
         log.info("安装插件 userId={} id={} version={}", userId, id, row.getVersion());
         return view(row);
@@ -388,6 +489,22 @@ public class PluginService {
         ensureBuiltins(userId);
         PluginRegistry row = require(userId, pluginId);
         if (isBuiltin(row)) {
+            // 覆盖过的内置插件：撤掉覆盖层回到官方清单；官方版本来就没覆盖层，只能停用。
+            if (row.getManifest() != null && !row.getManifest().isBlank()) {
+                BuiltinCatalog.Builtin item = builtins.find(pluginId);
+                row.setManifest(null);
+                row.setLoadError(null);
+                if (item != null) {
+                    row.setVersion(item.version());
+                    row.setName(item.name());
+                    row.setAuthor(item.author());
+                    row.setDescription(item.description());
+                }
+                row.setOrigin("official");
+                row.setUpdatedAt(LocalDateTime.now());
+                mapper.updateById(row);
+                return;
+            }
             throw BizException.badRequest("内置接口不能卸载，停用后它就不再出现在接口格式里");
         }
         mapper.deleteById(row.getId());
@@ -444,6 +561,7 @@ public class PluginService {
                 row.getOrigin(),
                 isEnabled(row),
                 isBuiltin(row),
+                isBuiltin(row) && row.getManifest() != null && !row.getManifest().isBlank(),
                 group,
                 new ArrayList<>(caps),
                 providerIds,
@@ -496,7 +614,9 @@ public class PluginService {
     }
 
     private JsonNode manifestOf(PluginRegistry row) {
-        if (isBuiltin(row)) {
+        // 内置插件默认随应用走 classpath；manifest 列有内容说明被同 id 覆盖过，按覆盖版执行。
+        // 官方版本更高时 ensureBuiltins 会把覆盖层清掉，这里不用再判断。
+        if (isBuiltin(row) && (row.getManifest() == null || row.getManifest().isBlank())) {
             return builtins.manifest(row.getPluginId());
         }
         if (row.getManifest() == null || row.getManifest().isBlank()) {
