@@ -187,11 +187,31 @@ public class ModelService {
         return new ModelDtos.SyncResult(added, remote.size());
     }
 
-    /** 向导第二步用：只用填好的连接信息读一次模型目录，不创建渠道也不写模型表。 */
-    public ModelDtos.CatalogResult previewCatalog(ModelDtos.CatalogRequest req) {
+    /**
+     * 向导第二步用：读一次模型目录，不创建渠道也不写模型表。
+     *
+     * <p>编辑已有渠道时前端拿不到明文密钥（接口只回掩码），apiKey 一定是空的，
+     * 这时按 channelId 借库里那把，否则读取模型必然 401。
+     */
+    public ModelDtos.CatalogResult previewCatalog(Long userId, ModelDtos.CatalogRequest req) {
         ModelChannel channel = new ModelChannel();
-        channel.setBaseUrl(normalizeBaseUrl(req.baseUrl().trim()));
-        channel.setApiKeyCipher(cryptoService.encrypt(trimToNull(req.apiKey())));
+        String baseUrl = req.baseUrl() == null ? "" : req.baseUrl().trim();
+        String apiKey = trimToNull(req.apiKey());
+        if (apiKey == null && req.channelId() != null) {
+            ModelChannel owned = channelMapper.selectById(req.channelId());
+            if (owned != null && userId != null && userId.equals(owned.getUserId())) {
+                channel.setApiKeyCipher(owned.getApiKeyCipher());
+                if (baseUrl.isBlank() && owned.getBaseUrl() != null) {
+                    baseUrl = owned.getBaseUrl();
+                }
+            }
+        } else if (apiKey != null) {
+            channel.setApiKeyCipher(cryptoService.encrypt(apiKey));
+        }
+        if (baseUrl.isBlank()) {
+            throw BizException.badRequest("先填服务地址，再读取模型目录");
+        }
+        channel.setBaseUrl(normalizeBaseUrl(baseUrl));
         return new ModelDtos.CatalogResult(fetchRemoteCatalog(channel));
     }
 

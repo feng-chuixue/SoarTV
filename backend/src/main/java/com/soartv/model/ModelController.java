@@ -76,7 +76,7 @@ public class ModelController {
 
     @PostMapping("/model-channels/catalog")
     public ApiResponse<ModelDtos.CatalogResult> catalog(@Valid @RequestBody ModelDtos.CatalogRequest req) {
-        return ApiResponse.ok(modelService.previewCatalog(req));
+        return ApiResponse.ok(modelService.previewCatalog(SecurityUtils.currentUserId(), req));
     }
 
     @GetMapping("/models")

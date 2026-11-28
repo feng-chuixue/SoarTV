@@ -55,7 +55,9 @@ public final class ModelDtos {
     public record CatalogRequest(
             @NotBlank(message = "不能为空") String baseUrl,
             String apiKey,
-            String protocol) {
+            String protocol,
+            /** 编辑已有渠道时传渠道 ID：apiKey 留空就用库里存的那把 */
+            Long channelId) {
     }
 
     public record CatalogItem(String id, String capability) {

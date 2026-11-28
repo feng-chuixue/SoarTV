@@ -29,7 +29,6 @@
             <button class="btn-ghost" :disabled="testing === channel.id" @click="probe(channel)">
               {{ testing === channel.id ? '测试中…' : '测试连接' }}
             </button>
-            <button class="btn-ghost" @click="sync(channel)">同步模型</button>
             <button class="btn-ghost" @click="openChannel(channel)">编辑</button>
             <button class="icon-btn" @click="removeChannel(channel)">
               <el-icon><Delete /></el-icon>
@@ -49,7 +48,7 @@
         </p>
 
         <div class="models">
-          <div v-for="model in channel.models" :key="model.id" class="model">
+          <div v-for="model in channel.models.filter((item) => item.enabled !== false)" :key="model.id" class="model">
             <span class="cap" :class="model.capability.toLowerCase()">{{ model.capability }}</span>
             <span class="model-key">{{ model.modelKey }}</span>
             <span v-if="model.isDefault" class="model-default">默认</span>
@@ -57,8 +56,8 @@
               <el-icon><Close /></el-icon>
             </button>
           </div>
-          <p v-if="channel.models.length === 0" class="no-model">
-            还没有模型。点「同步模型」拉取，或手动添加。
+          <p v-if="channel.models.filter((item) => item.enabled !== false).length === 0" class="no-model">
+            还没有选中模型。点「编辑」进入第二步勾选，或手动添加。
           </p>
         </div>
 
@@ -81,7 +80,7 @@
     <el-dialog
       v-model="channelVisible"
       :title="editingChannel ? `管理 ${editingChannel.name}` : '连接你的模型服务'"
-      width="1010px"
+      width="min(1240px, 94vw)"
       class="wz-dialog"
       :close-on-click-modal="false"
     >
@@ -239,7 +238,7 @@
         </div>
       </div>
 
-      <div v-else v-loading="catalogLoading" class="wz-body">
+      <div v-else v-loading="catalogLoading" class="wz-body wz-split-body">
         <header class="wz-catalog-head">
           <div>
             <h3>选择你要使用的模型</h3>
@@ -251,87 +250,87 @@
           <button class="btn-ghost" :disabled="catalogLoading" @click="readCatalog">读取模型</button>
         </header>
 
-        <div class="wz-filter">
-          <el-input v-model="query" placeholder="搜索模型名称" clearable style="width: 260px" />
-          <div class="wz-seg">
-            <button v-for="item in CAPS_FILTER" :key="item.value" type="button" :class="{ on: filter === item.value }" @click="filter = item.value">
-              {{ item.label }}
-            </button>
-          </div>
-          <span class="wz-count">已选 {{ selectedIds.length }} 个</span>
-        </div>
+        <div class="wz-split">
+          <section class="wz-pane wz-pane-list">
+            <div class="wz-filter">
+              <el-input v-model="query" placeholder="搜索模型名称" clearable style="width: 220px" />
+              <div class="wz-seg">
+                <button v-for="item in CAPS_FILTER" :key="item.value" type="button" :class="{ on: filter === item.value }" @click="filter = item.value">
+                  {{ item.label }}
+                </button>
+              </div>
+              <span class="wz-count">已选 {{ selectedIds.length }} 个</span>
+            </div>
 
-        <div class="wz-catalog">
-          <label v-for="row in visibleRows" :key="row.id" class="wz-row">
-            <input type="checkbox" :checked="selectedIds.includes(row.id)" @change="toggleModel(row.id, ($event.target as HTMLInputElement).checked)" />
-            <span class="wz-name">
-              <strong>{{ row.displayName || row.id }}<em v-if="row.featured" class="wz-star" title="文档对接时点名的模型">★</em></strong>
-              <small v-if="row.displayName && row.displayName !== row.id">{{ row.id }}</small>
-              <small v-if="row.interfaceType" class="wz-iface" :title="row.interfaceType">
-                接口类型：{{ pluginInterfaceLabel(row.interfaceType) }}<span v-if="row.providerName"> · {{ row.providerName }}</span>
-              </small>
-            </span>
-            <select v-model="capabilities[row.id]" class="wz-cap" @click.stop>
-              <option v-for="cap in CAPS" :key="cap.value" :value="cap.value">{{ cap.label }}</option>
-            </select>
-            <!-- 同一个渠道里每个模型可以走不同端点：文本 chat、图片 images、视频 videos -->
-            <select
-              class="wz-ifmt"
-              :value="modelPluginOf(row.id)"
-              :title="`接口格式：${modelPluginOf(row.id) || '跟随渠道默认'}`"
-              @click.stop
-              @change="setModelPlugin(row.id, ($event.target as HTMLSelectElement).value)"
-            >
-              <option value="">跟随渠道默认</option>
-              <option v-for="opt in pluginOptionsFor(row.id)" :key="opt.value" :value="opt.value">
-                {{ opt.label }}
-              </option>
-            </select>
-            <small class="wz-test" :class="{ pass: profileOf(row.id)?.tested }">
-              {{ profileOf(row.id)?.tested ? '测试通过' : '未测试' }}
-            </small>
-            <button v-if="row.manual" type="button" class="wz-mini danger" title="删除手动添加的模型" @click.stop.prevent="removeManual(row.id)">×</button>
-          </label>
-          <div v-if="visibleRows.length === 0" class="wz-empty">
-            {{ query ? '没有找到匹配的模型，换个关键词或在下方手动添加。' : '点「读取模型」拉取目录，或在下方手动输入模型 ID。' }}
-          </div>
-        </div>
+            <div class="wz-catalog">
+              <label v-for="row in visibleRows" :key="row.id" class="wz-row">
+                <input type="checkbox" :checked="selectedIds.includes(row.id)" @change="toggleModel(row.id, ($event.target as HTMLInputElement).checked)" />
+                <span class="wz-name">
+                  <strong>{{ row.displayName || row.id }}<em v-if="row.featured" class="wz-star" title="文档对接时点名的模型">★</em></strong>
+                  <small v-if="row.displayName && row.displayName !== row.id">{{ row.id }}</small>
+                  <small v-if="row.interfaceType" class="wz-iface" :title="row.interfaceType">
+                    接口类型：{{ pluginInterfaceLabel(row.interfaceType) }}<span v-if="row.providerName"> · {{ row.providerName }}</span>
+                  </small>
+                </span>
+                <select v-model="capabilities[row.id]" class="wz-cap" @click.stop>
+                  <option v-for="cap in CAPS" :key="cap.value" :value="cap.value">{{ cap.label }}</option>
+                </select>
+                <!-- 同一个渠道里每个模型可以走不同端点：文本 chat、图片 images、视频 videos -->
+                <select
+                  class="wz-ifmt"
+                  :value="modelPluginOf(row.id)"
+                  :title="`接口格式：${modelPluginOf(row.id) || '跟随渠道默认'}`"
+                  @click.stop
+                  @change="setModelPlugin(row.id, ($event.target as HTMLSelectElement).value)"
+                >
+                  <option value="">跟随渠道默认</option>
+                  <option v-for="opt in pluginOptionsFor(row.id)" :key="opt.value" :value="opt.value">
+                    {{ opt.label }}
+                  </option>
+                </select>
+                <small class="wz-test" :class="{ pass: profileOf(row.id)?.tested }">
+                  {{ profileOf(row.id)?.tested ? '测试通过' : '未测试' }}
+                </small>
+                <button v-if="row.manual" type="button" class="wz-mini danger" title="删除手动添加的模型" @click.stop.prevent="removeManual(row.id)">×</button>
+              </label>
+              <div v-if="visibleRows.length === 0" class="wz-empty">
+                {{ query ? '没有找到匹配的模型，换个关键词或在下方手动添加。' : '点「读取模型」拉取目录，或在下方手动输入模型 ID。' }}
+              </div>
+            </div>
 
-        <div class="wz-manual">
-          <el-input v-model="manualName" placeholder="手动输入模型 ID" @keyup.enter="addManual" />
-          <el-select v-model="manualCapability" placeholder="选择类型" style="width: 130px">
-            <el-option v-for="cap in CAPS" :key="cap.value" :label="cap.label" :value="cap.value" />
-          </el-select>
-          <button class="btn-ghost" :disabled="!manualName.trim()" @click="addManual">添加</button>
-        </div>
+            <div class="wz-manual">
+              <el-input v-model="manualName" placeholder="手动输入模型 ID" @keyup.enter="addManual" />
+              <el-select v-model="manualCapability" placeholder="选择类型" style="width: 120px">
+                <el-option v-for="cap in CAPS" :key="cap.value" :label="cap.label" :value="cap.value" />
+              </el-select>
+              <button class="btn-ghost" :disabled="!manualName.trim()" @click="addManual">添加</button>
+            </div>
+          </section>
 
-        <template v-if="selectedIds.length > 0">
-          <button type="button" class="adv-toggle" @click="advancedModels = !advancedModels">
-            <el-icon :size="13"><Setting /></el-icon>
-            <span>高级模型设置与测试</span>
-            <el-icon class="adv-chev" :class="{ open: advancedModels }" :size="11"><ArrowDown /></el-icon>
-          </button>
-          <div v-if="advancedModels" class="wz-capabilities">
+          <aside class="wz-pane wz-pane-side">
             <div class="wz-cap-head">
               <div>
-                <strong>模型能力</strong>
-                <p>按服务商要求调整参数，也可以生成一次来验证连接。</p>
+                <strong>模型能力与协议</strong>
+                <p>逐个模型指定协议，同渠道不同模型可以走不同端点。</p>
               </div>
-              <span>{{ selectedIds.length }} 个模型</span>
+              <span>{{ selectedIds.length }} 个</span>
             </div>
-            <div v-for="id in selectedIds" :key="id" class="wz-cap-row">
-              <span class="wz-cap-icon"><el-icon :size="15"><Setting /></el-icon></span>
-              <div class="wz-cap-main">
-                <strong>{{ id }}</strong>
-                <div>
-                  <em class="cap" :class="String(capabilities[id] || 'TEXT').toLowerCase()">{{ capLabel(capabilities[id]) }}</em>
-                  <code>{{ interfacePath(profileOf(id)) }}</code>
+            <div v-if="selectedIds.length === 0" class="wz-side-empty">先在左侧勾选模型</div>
+            <div v-else class="wz-cap-list">
+              <div v-for="id in selectedIds" :key="id" class="wz-cap-row">
+                <span class="wz-cap-icon"><el-icon :size="15"><Setting /></el-icon></span>
+                <div class="wz-cap-main">
+                  <strong>{{ id }}</strong>
+                  <div>
+                    <em class="cap" :class="String(capabilities[id] || 'TEXT').toLowerCase()">{{ capLabel(capabilities[id]) }}</em>
+                    <code>{{ interfacePath(profileOf(id)) }}</code>
+                  </div>
                 </div>
+                <button type="button" class="btn-ghost" @click="openProfile(id)">配置使用 ›</button>
               </div>
-              <button type="button" class="btn-ghost" @click="openProfile(id)">配置使用 ›</button>
             </div>
-          </div>
-        </template>
+          </aside>
+        </div>
       </div>
 
       <template #footer>
@@ -1004,7 +1003,9 @@ async function readCatalog() {
       : (await modelApi.catalog({
           baseUrl: channelForm.baseUrl.trim(),
           apiKey: channelForm.apiKey.trim() || undefined,
-          protocol: channelForm.protocol
+          protocol: channelForm.protocol,
+          // 编辑已有渠道时输入框是空的（接口只回掩码），让后端按 ID 取库里那把密钥
+          channelId: editingChannel.value?.id
         })).models
     catalog.value = rows
     catalogRead.value = true
@@ -2077,6 +2078,47 @@ async function removeModel(model: ModelView) {
   background: var(--surface-2);
   color: var(--text);
   font-family: inherit;
+  font-size: 11px;
+}
+
+.wz-split-body {
+  display: flex;
+  flex-direction: column;
+}
+
+/* 选择模型与模型能力左右分栏：左边勾模型，右边逐个调协议，不用来回折 */
+.wz-split {
+  display: grid;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 16px;
+}
+
+.wz-pane-list {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.wz-pane-side {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  padding-left: 16px;
+  border-left: 1px solid var(--border);
+}
+
+.wz-cap-list {
+  display: flex;
+  max-height: 460px;
+  flex-direction: column;
+  gap: 6px;
+  overflow: auto;
+}
+
+.wz-side-empty {
+  padding: 22px 0;
+  color: var(--muted);
   font-size: 11px;
 }
 

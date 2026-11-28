@@ -130,7 +130,7 @@ export const modelApi = {
   removeChannel: (id: number) => http.delete(`/model-channels/${id}`),
   sync: (id: number) => unwrap<{ added: number; total: number }>(http.post(`/model-channels/${id}/sync-models`)),
   /** 向导第二步：只读取服务商 /models 目录，不落库。 */
-  catalog: (payload: { baseUrl: string; apiKey?: string; protocol?: string }) =>
+  catalog: (payload: { baseUrl: string; apiKey?: string; protocol?: string; channelId?: number }) =>
     unwrap<ModelCatalogResult>(http.post('/model-channels/catalog', payload)),
   models: (capability?: string) => unwrap<ModelView[]>(http.get('/models', { params: { capability } })),
   /** 按所选模型从官方目录返回画幅 / 清晰度 / 时长可选项。 */
