@@ -1,17 +1,20 @@
 package com.soartv.project;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.soartv.cloud.client.CloudCanvasSyncService;
 import com.soartv.collab.CanvasCollabHub;
 import com.soartv.common.ApiResponse;
 import com.soartv.common.PageResult;
 import com.soartv.project.entity.Canvas;
 import com.soartv.project.entity.CanvasEdge;
 import com.soartv.project.entity.CanvasNode;
+import com.soartv.project.entity.Project;
 import com.soartv.project.mapper.CanvasEdgeMapper;
 import com.soartv.project.mapper.CanvasMapper;
 import com.soartv.project.mapper.CanvasNodeMapper;
 import com.soartv.security.SecurityUtils;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -41,11 +44,14 @@ public class ProjectController {
     private final CanvasNodeMapper nodeMapper;
     private final CanvasEdgeMapper edgeMapper;
     private final CanvasCollabHub collabHub;
+    /** 云端画布列表同步按条件装配（服务端部署/未开云同步时不存在），延迟取。 */
+    private final ObjectProvider<CloudCanvasSyncService> cloudCanvasSyncProvider;
 
     public ProjectController(ProjectService projectService, ProjectMemberService memberService,
                              CanvasExportService exportService, CanvasMapper canvasMapper,
                              CanvasNodeMapper nodeMapper, CanvasEdgeMapper edgeMapper,
-                             CanvasCollabHub collabHub) {
+                             CanvasCollabHub collabHub,
+                             ObjectProvider<CloudCanvasSyncService> cloudCanvasSyncProvider) {
         this.projectService = projectService;
         this.memberService = memberService;
         this.exportService = exportService;
@@ -53,6 +59,7 @@ public class ProjectController {
         this.nodeMapper = nodeMapper;
         this.edgeMapper = edgeMapper;
         this.collabHub = collabHub;
+        this.cloudCanvasSyncProvider = cloudCanvasSyncProvider;
     }
 
     @GetMapping("/projects")
@@ -83,14 +90,29 @@ public class ProjectController {
 
     @GetMapping("/projects/{id}/canvases")
     public ApiResponse<List<ProjectDtos.CanvasView>> canvases(@PathVariable Long id) {
-        return ApiResponse.ok(projectService.listCanvases(SecurityUtils.currentUserId(), id));
+        Long userId = SecurityUtils.currentUserId();
+        // 协同项目：先把云端新出现的画布补到本地（别人新建的那张），否则列表永远只有绑定时那几张
+        Project project = projectService.requireProject(userId, id, ProjectService.ROLE_VIEWER);
+        CloudCanvasSyncService cloudSync = cloudCanvasSyncProvider.getIfAvailable();
+        if (cloudSync != null) {
+            cloudSync.syncFromCloud(project);
+        }
+        return ApiResponse.ok(projectService.listCanvases(userId, id));
     }
 
     @PostMapping("/projects/{id}/canvases")
     public ApiResponse<ProjectDtos.CanvasView> createCanvas(@PathVariable Long id,
                                                            @RequestBody(required = false) CanvasNameRequest req) {
-        return ApiResponse.ok(projectService.createCanvas(SecurityUtils.currentUserId(), id,
-                req == null ? null : req.name()));
+        Long userId = SecurityUtils.currentUserId();
+        Project project = projectService.requireProject(userId, id, ProjectService.ROLE_EDITOR);
+        ProjectDtos.CanvasView view = projectService.createCanvas(userId, id,
+                req == null ? null : req.name());
+        // 协同项目：新建的画布立刻在云端建一张同名画布并起桥接，否则协作者看不到这张
+        CloudCanvasSyncService cloudSync = cloudCanvasSyncProvider.getIfAvailable();
+        if (cloudSync != null) {
+            cloudSync.publishNewCanvas(project, view.id());
+        }
+        return ApiResponse.ok(view);
     }
 
     @GetMapping("/canvases/{id}")
@@ -118,9 +140,17 @@ public class ProjectController {
     public ApiResponse<Void> deleteCanvas(@PathVariable Long id) {
         Long userId = SecurityUtils.currentUserId();
         Canvas canvas = projectService.requireCanvas(userId, id, ProjectService.ROLE_EDITOR);
+        Long cloudCanvasId = canvas.getCloudCanvasId();
         nodeMapper.delete(new LambdaQueryWrapper<CanvasNode>().eq(CanvasNode::getCanvasId, canvas.getId()));
         edgeMapper.delete(new LambdaQueryWrapper<CanvasEdge>().eq(CanvasEdge::getCanvasId, canvas.getId()));
         canvasMapper.deleteById(canvas.getId());
+        // 协同画布：云端同步删，否则下次拉列表又会把这张补建回本地
+        if (cloudCanvasId != null) {
+            CloudCanvasSyncService cloudSync = cloudCanvasSyncProvider.getIfAvailable();
+            if (cloudSync != null) {
+                cloudSync.deleteCloudCanvas(cloudCanvasId);
+            }
+        }
         return ApiResponse.ok();
     }
 

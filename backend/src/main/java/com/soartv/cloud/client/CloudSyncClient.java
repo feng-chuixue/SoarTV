@@ -117,6 +117,16 @@ public class CloudSyncClient {
         return data == null || data.isNull() || data.isMissingNode() ? null : data;
     }
 
+    /** 云端历史版本列表（不含 payload），按新到旧。 */
+    public JsonNode listSnapshots(long cloudCanvasId, int limit) throws Exception {
+        return call("GET", "/api/cloud/canvas/" + cloudCanvasId + "/snapshots?limit=" + limit, null);
+    }
+
+    /** 云端某一版快照（含 payload），用于恢复历史版本。 */
+    public JsonNode snapshotVersion(long cloudCanvasId, int version) throws Exception {
+        return call("GET", "/api/cloud/canvas/" + cloudCanvasId + "/snapshot/" + version, null);
+    }
+
     /** 云端项目列表（自己的），绑定 / 恢复入口用。 */
     public JsonNode listProjects() throws Exception {
         return call("GET", "/api/projects?page=1&size=100", null);
@@ -149,6 +159,11 @@ public class CloudSyncClient {
         return call("GET", "/api/projects/" + cloudProjectId + "/canvases", null);
     }
 
+    /** 删除云端画布（本地删画布时同步，避免下次列表同步又把它补回来）。 */
+    public void deleteCanvas(long cloudCanvasId) throws Exception {
+        call("DELETE", "/api/canvases/" + cloudCanvasId, null);
+    }
+
     /** 项目所有者生成/重置邀请码（云端 /api/invites/create）。 */
     public JsonNode createInvite(long cloudProjectId, String role, boolean reset) throws Exception {
         String body = objectMapper.writeValueAsString(java.util.Map.of(
@@ -163,10 +178,36 @@ public class CloudSyncClient {
         return call("GET", "/api/invites/current?projectId=" + cloudProjectId, null);
     }
 
-    /** 用自己的云端账号凭邀请码加入项目（云端 /api/invites/join）。 */
+    /** 用自己的云端账号凭邀请码申请加入项目（云端 /api/invites/join，返回 status=JOINED/PENDING）。 */
     public JsonNode joinInvite(String code) throws Exception {
         String body = objectMapper.writeValueAsString(java.util.Map.of("code", code));
         return call("POST", "/api/invites/join", body);
+    }
+
+    /** 申请人轮询自己的加入状态（云端 /api/invites/join-status）。 */
+    public JsonNode joinStatus(String code) throws Exception {
+        String encoded = java.net.URLEncoder.encode(code, java.nio.charset.StandardCharsets.UTF_8);
+        return call("GET", "/api/invites/join-status?code=" + encoded, null);
+    }
+
+    /** 项目所有者查看待审批的加入申请（云端 /api/invites/requests）。 */
+    public JsonNode joinRequests(long cloudProjectId) throws Exception {
+        return call("GET", "/api/invites/requests?projectId=" + cloudProjectId, null);
+    }
+
+    /** 批准 / 拒绝一条加入申请（云端 /api/invites/requests/{id}/approve|reject）。 */
+    public JsonNode decideJoinRequest(long requestId, boolean approve) throws Exception {
+        return call("POST", "/api/invites/requests/" + requestId + (approve ? "/approve" : "/reject"), "{}");
+    }
+
+    /** 云端项目成员列表（成员面板用）。 */
+    public JsonNode projectMembers(long cloudProjectId) throws Exception {
+        return call("GET", "/api/projects/" + cloudProjectId + "/members", null);
+    }
+
+    /** 把某个成员移出云端项目（踢出协作）。 */
+    public void removeProjectMember(long cloudProjectId, long memberUserId) throws Exception {
+        call("DELETE", "/api/projects/" + cloudProjectId + "/members/" + memberUserId, null);
     }
 
     /** 云端协同票据（桥接 WS 握手用），绑定了 canvasId 的短时 token。 */

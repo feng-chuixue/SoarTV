@@ -567,11 +567,20 @@ public class AssetService {
      * 上传当时的 URL，只改素材表的话，协作者拿到的画布仍然指向本机的 /files（对端 404）。
      */
     public Map<String, Object> publishAllToCloud(Long userId, Long projectId) {
+        // 画布上的素材很多是从「存素材」进的公用资产库（projectId 为空）。
+        // 只按项目过滤资产会把它们漏掉——节点里引用的仍是本机 /files，协作者照样看不到。
+        Set<String> referencedLocalUrls = projectId == null ? Set.of() : collectReferencedLocalUrls(projectId);
         LambdaQueryWrapper<Asset> query = new LambdaQueryWrapper<Asset>()
                 .eq(Asset::getUserId, userId)
                 .orderByDesc(Asset::getCreatedAt);
         if (projectId != null) {
-            query.eq(Asset::getProjectId, projectId);
+            if (referencedLocalUrls.isEmpty()) {
+                query.eq(Asset::getProjectId, projectId);
+            } else {
+                query.and(w -> w.eq(Asset::getProjectId, projectId)
+                        .or()
+                        .and(x -> x.isNull(Asset::getProjectId).in(Asset::getUrl, referencedLocalUrls)));
+            }
         }
         List<Asset> assets = assetMapper.selectList(query);
         int published = 0;
@@ -619,8 +628,45 @@ public class AssetService {
         out.put("failed", failed);
         out.put("skipped", skipped);
         out.put("nodesUpdated", nodesUpdated);
+        // 旧本地地址 → 云端地址：前端拿它同步内存里的画布节点，
+        // 免得本地仍是旧地址、下次保存又把服务端刚改好的 URL 盖回去
+        out.put("rewrites", rewrites);
         out.put("errors", errors);
         return out;
+    }
+
+    /**
+     * 收集项目画布节点里出现的本机素材地址。
+     * 公用素材（projectId 为空）只有被这个项目的画布真正引用时才值得补传，
+     * 不然会把整个公用资产库都传一遍。
+     */
+    private Set<String> collectReferencedLocalUrls(Long projectId) {
+        Set<String> urls = new LinkedHashSet<>();
+        List<Canvas> canvases = canvasMapper.selectList(new LambdaQueryWrapper<Canvas>()
+                .eq(Canvas::getDeleted, 0)
+                .eq(Canvas::getProjectId, projectId));
+        if (canvases.isEmpty()) {
+            return urls;
+        }
+        List<Long> canvasIds = new java.util.ArrayList<>();
+        for (Canvas canvas : canvases) {
+            canvasIds.add(canvas.getId());
+        }
+        List<CanvasNode> nodes = nodeMapper.selectList(new LambdaQueryWrapper<CanvasNode>()
+                .eq(CanvasNode::getDeleted, 0)
+                .in(CanvasNode::getCanvasId, canvasIds));
+        java.util.regex.Pattern pattern = java.util.regex.Pattern.compile("/(?:files|uploads)/[^\"'\\\\\\s]+");
+        for (CanvasNode node : nodes) {
+            String data = node.getData();
+            if (data == null || data.isEmpty()) {
+                continue;
+            }
+            java.util.regex.Matcher matcher = pattern.matcher(data);
+            while (matcher.find()) {
+                urls.add(matcher.group());
+            }
+        }
+        return urls;
     }
 
     /**

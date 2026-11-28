@@ -301,14 +301,41 @@
           <button type="button" class="tb-btn" :disabled="exporting" title="导出画布压缩包（canvas.json + 全部素材）" @click="exportCanvas">
             <el-icon :size="13"><Download /></el-icon> 导出
           </button>
-          <button type="button" class="tb-btn" title="协作成员与权限" @click="openMembers">
+          <button
+            type="button"
+            class="tb-btn tb-collab"
+            :class="{ 'has-badge': pendingJoinCount > 0 }"
+            title="协作成员与权限"
+            @click="openMembers"
+          >
             <el-icon :size="13"><User /></el-icon> 协作
+            <span v-if="pendingJoinCount > 0" class="tb-count" :title="`${pendingJoinCount} 条加入申请待审批`">{{ pendingJoinCount }}</span>
+          </button>
+          <button
+            v-if="isCollabProject"
+            type="button"
+            class="tb-btn"
+            :disabled="publishingAssets"
+            title="把这个项目的素材上传到云存储：协作者才能看到图片，画布里的本机地址会一起换成云端地址"
+            @click="publishProjectAssets"
+          >
+            <el-icon :size="13"><Upload /></el-icon>
+            {{ publishingAssets ? '上云中…' : '素材上云' }}
           </button>
           <button type="button" class="tb-btn" @click="openAssets">
             <el-icon :size="13"><FolderOpened /></el-icon> 素材
           </button>
           <button type="button" class="tb-btn" @click="openHistory">
             <el-icon :size="13"><Clock /></el-icon> 历史
+          </button>
+          <button
+            v-if="isCollabProject"
+            type="button"
+            class="tb-btn"
+            title="云端历史版本：每次保存自动备份，保留最近 20 版，可恢复到某一版"
+            @click="openVersions"
+          >
+            <el-icon :size="13"><Refresh /></el-icon> 版本
           </button>
           <button type="button" class="tb-agent" :class="{ on: agentOpen }" title="Agent：用一句话改这张画布" @click="toggleAgent">
             <span class="orb"><el-icon :size="12"><MagicStick /></el-icon></span>
@@ -412,6 +439,13 @@
         :role="canvasRole"
       />
 
+      <CloudCollabPanel
+        v-if="cloudCollabOpen"
+        v-model="cloudCollabOpen"
+        :project-id="projectId"
+        @update:pending-count="onPanelPendingCount"
+      />
+
       <!-- 协作方式选择 -->
       <el-dialog
         v-model="collabModeOpen"
@@ -484,6 +518,28 @@
           <button type="button" class="invite-copy" :disabled="cloudConnecting || !joinCode.trim()" @click="doJoinCollab">
             加入协作
           </button>
+        </template>
+      </el-dialog>
+
+      <!-- 加入申请已提交：等创建者批准，批准后自动进入协同项目 -->
+      <el-dialog
+        v-model="joinWaitingOpen"
+        title="等待创建者批准"
+        width="min(92vw, 440px)"
+        class="collab-mode-dialog"
+        append-to-body
+        :close-on-click-modal="false"
+      >
+        <div class="invite-result">
+          <p>
+            已把加入申请发给「{{ joinPendingProject || '协作项目' }}」的创建者。
+            对方在画布的「协作」里批准后会自动进入项目，不用再输邀请码。
+          </p>
+          <p class="invite-note">窗口可以关掉（取消等待）；之后凭同一个邀请码可以重新申请。</p>
+          <span class="waiting-dots"><i /><i /><i /></span>
+        </div>
+        <template #footer>
+          <button type="button" class="invite-copy" @click="cancelJoinWaiting">取消等待</button>
         </template>
       </el-dialog>
 
@@ -575,6 +631,45 @@
         </div>
       </div>
     </el-drawer>
+
+    <!-- 云端历史版本：找回被删/被覆盖的那一版 -->
+    <el-dialog
+      v-model="versionsOpen"
+      title="云端历史版本"
+      width="min(92vw, 620px)"
+      class="canvas-versions-dialog"
+      destroy-on-close
+    >
+      <p class="ver-hint">
+        这个画布每次保存后会自动备份一版到云端，保留最近 20 版。恢复会用选中的版本覆盖当前画布，
+        覆盖前会先把当前内容备份一版，选错了还能再找回。
+      </p>
+      <div v-loading="versionsLoading" class="ver-list">
+        <button
+          v-for="item in versions"
+          :key="item.version"
+          type="button"
+          class="ver-row"
+          :class="{ picked: pickedVersion === item.version }"
+          @click="pickedVersion = item.version"
+        >
+          <span class="ver-no">第 {{ item.version }} 版</span>
+          <span class="ver-meta">{{ item.nodeCount }} 个节点 · {{ formatBytes(item.byteSize) }}</span>
+          <span class="ver-time">{{ formatVersionTime(item.createdAt) }}</span>
+        </button>
+        <p v-if="!versionsLoading && versions.length === 0" class="ver-empty">
+          还没有历史版本。画布保存后会自动备份，稍等几秒再打开。
+        </p>
+      </div>
+      <template #footer>
+        <div class="ver-foot">
+          <button type="button" class="np-btn" @click="versionsOpen = false">关闭</button>
+          <button type="button" class="np-btn primary" :disabled="!pickedVersion || restoring" @click="restoreVersion">
+            {{ restoring ? '恢复中…' : '恢复这一版' }}
+          </button>
+        </div>
+      </template>
+    </el-dialog>
 
     <!-- 节点产物放大预览 -->
     <el-dialog
@@ -679,7 +774,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ConnectionLineType, ConnectionMode, SelectionMode, VueFlow, useVueFlow, type Edge, type Node } from '@vue-flow/core'
 import { Background } from '@vue-flow/background'
 import { MiniMap } from '@vue-flow/minimap'
-import { ElLoading, ElMessage, ElMessageBox } from 'element-plus'
+import { ElLoading, ElMessage, ElMessageBox, ElNotification } from 'element-plus'
 import {
   Aim,
   ArrowDown,
@@ -714,7 +809,7 @@ import dayjs from 'dayjs'
 import { assetApi, canvasApi, desktopApi, jobApi, modelApi, projectApi, skillApi } from '@/api'
 import { apiErrorStatus } from '@/api/http'
 import { apiErrorMessage } from '@/api/http'
-import type { AssetView, CanvasNodeDto, JobView, ModelView, MySkillView } from '@/api/types'
+import type { AssetView, CanvasNodeDto, CanvasVersionBrief, JobView, ModelView, MySkillView } from '@/api/types'
 import CanvasNodeCard from '@/components/canvas/CanvasNodeCard.vue'
 import CanvasDock from '@/components/canvas/CanvasDock.vue'
 import CanvasAddMenu from '@/components/canvas/CanvasAddMenu.vue'
@@ -727,6 +822,7 @@ import CanvasGenerationHistory from '@/components/canvas/CanvasGenerationHistory
 import CanvasContextMenu from '@/components/canvas/CanvasContextMenu.vue'
 import CanvasAgentPanel from '@/components/canvas/CanvasAgentPanel.vue'
 import CanvasMembersDialog from '@/components/canvas/CanvasMembersDialog.vue'
+import CloudCollabPanel from '@/components/canvas/CloudCollabPanel.vue'
 import CanvasPresence from '@/components/canvas/CanvasPresence.vue'
 import { ACTION_LABEL, type AgentAction } from '@/components/canvas/agent'
 import type { ContextItem } from '@/components/canvas/contextMenu'
@@ -774,6 +870,9 @@ const nodeTypes: Record<string, any> = markRaw(
 const loading = ref(true)
 const projectId = ref<number | null>(null)
 const projectName = ref('')
+/** 当前项目绑了云端项目（协同项目）才需要把素材补传云存储 */
+const isCollabProject = ref(false)
+const publishingAssets = ref(false)
 const canvasName = ref('')
 const editingProject = ref(false)
 const projectNameDraft = ref('')
@@ -879,6 +978,14 @@ const shortcutsOpen = ref(false)
 const historyOpen = ref(false)
 const assetsVisible = ref(false)
 const membersOpen = ref(false)
+/** 已绑定云端的协作成员面板（成员 / 邀请码 / 待审申请） */
+const cloudCollabOpen = ref(false)
+/** 待审批的加入申请数量：顶栏「协作」按钮角标，只有云端项目所有者会 >0 */
+const pendingJoinCount = ref(0)
+/** 凭邀请码提交申请后，等创建者批准的弹窗与轮询 */
+const joinWaitingOpen = ref(false)
+const joinPendingCode = ref('')
+const joinPendingProject = ref('')
 
 /** 协作方式选择：局域网共享 / 云端创建 / 云端加入 */
 const collabModeOpen = ref(false)
@@ -888,7 +995,7 @@ const inviteCode = ref('')
 const joinCollabOpen = ref(false)
 const joinCode = ref('')
 
-/** 协作说明提示：首次点击弹出说明，之后直接进入方式选择 */
+/** 协作说明提示：首次点击弹出说明；之后已绑定云端项目直接看成员，否则先选协作方式。 */
 const COLLAB_TIP_KEY = 'soartv.collab.tip.v4.seen'
 function openMembers() {
   let seen = false
@@ -897,15 +1004,23 @@ function openMembers() {
   } catch {
     seen = false
   }
-  if (seen) {
+  const openAfterTip = () => {
+    // 已经绑定云端项目：点「协作」直接看成员、审批与邀请码
+    if (isCollabProject.value) {
+      cloudCollabOpen.value = true
+      return
+    }
     collabModeOpen.value = true
+  }
+  if (seen) {
+    openAfterTip()
     return
   }
   ElMessageBox.confirm(
     '协作让多人实时编辑同一张画布，有两种方式：<br><br>' +
       '<b>局域网共享</b>：同一 Wi-Fi / 网线下，开启共享后把地址发给同事即可一起改。<br>' +
-      '<b>云端协同</b>：不在同一网络时用这个。发起方创建一个邀请码发给同事，同事输入邀请码即可进入同一个项目一起改。<br><br>' +
-      '云端协同时每人用自己的账号，靠邀请码进入同一个项目；项目内容自动同步，视频等素材走云存储。',
+      '<b>云端协同</b>：不在同一网络时用这个。发起方创建邀请码，同事凭码<b>提交加入申请</b>，创建者在「协作」里<b>批准后</b>才会进入同一个项目一起改。<br><br>' +
+      '云端协同时每人用自己的账号；项目内容自动同步，视频等素材走云存储。',
     '协作说明',
     {
       dangerouslyUseHTMLString: true,
@@ -920,10 +1035,82 @@ function openMembers() {
       } catch {
         // localStorage 不可用时忽略，下次仍会提示
       }
-      collabModeOpen.value = true
+      openAfterTip()
     })
     .catch(() => {})
 }
+
+/* ---------- 云端协作：待审申请实时提醒 ---------- */
+let collabPollTimer: ReturnType<typeof setInterval> | null = null
+let lastPendingJoinIds = new Set<number>()
+/** 轮询请求序号：面板里刚批准/拒绝过时，丢弃还在路上的旧结果，避免角标回跳到旧数字。 */
+let collabPollSeq = 0
+
+function stopCollabPolling() {
+  if (collabPollTimer) {
+    clearInterval(collabPollTimer)
+    collabPollTimer = null
+  }
+}
+
+/**
+ * 轮询待审批申请（5 秒一次）。云端项目所有者的画布才会真正有数据；
+ * 发现新申请时弹通知，同时顶栏「协作」按钮上显示角标。
+ */
+async function refreshPendingJoins(notifyNew: boolean) {
+  if (!projectId.value || !isCollabProject.value) {
+    return
+  }
+  const seq = ++collabPollSeq
+  try {
+    const state = await desktopApi.cloudCollab(projectId.value)
+    if (seq !== collabPollSeq) {
+      return
+    }
+    if (!state.isOwner) {
+      stopCollabPolling()
+      pendingJoinCount.value = 0
+      lastPendingJoinIds = new Set()
+      return
+    }
+    const list = state.pending ?? []
+    if (notifyNew) {
+      const fresh = list.filter((item) => !lastPendingJoinIds.has(item.id))
+      if (fresh.length > 0) {
+        const who = fresh.slice(0, 2).map((item) => item.nickname || item.username).join('、')
+        ElNotification({
+          title: '有人申请加入协作',
+          message: `${who}${fresh.length > 2 ? ` 等 ${fresh.length} 人` : ''}想加入「${projectName.value || '这个项目'}」，点顶部「协作」审批。`,
+          type: 'info',
+          duration: 9000
+        })
+      }
+    }
+    lastPendingJoinIds = new Set(list.map((item) => item.id))
+    pendingJoinCount.value = list.length
+  } catch {
+    // 云端暂时不可达：下一轮再试，不打扰用户
+  }
+}
+
+function startCollabPolling() {
+  stopCollabPolling()
+  if (!projectId.value || !isCollabProject.value) {
+    pendingJoinCount.value = 0
+    lastPendingJoinIds = new Set()
+    return
+  }
+  void refreshPendingJoins(false)
+  collabPollTimer = setInterval(() => void refreshPendingJoins(true), 5000)
+}
+
+/** 面板内批准/拒绝后由它回传数量：立即更新角标，并丢弃可能晚到的旧轮询结果。 */
+function onPanelPendingCount(count: number) {
+  pendingJoinCount.value = count
+  collabPollSeq += 1
+}
+
+watch([projectId, isCollabProject], () => startCollabPolling())
 
 /** 局域网共享：关掉方式选择，打开本地成员面板 */
 function chooseLocalCollab() {
@@ -979,8 +1166,14 @@ async function doJoinCollab() {
     }
     // projectId 传 null：后端凭码从云端拉取项目，在本地新建一个「与云端同名」的承接项目。
     // 传当前项目 id 会把对方的内容塞进这个本地画布，项目库里也不会多出协同项目。
-    const r = await desktopApi.cloudJoinInvite({ code: joinCode.value.trim(), projectId: null })
+    const code = joinCode.value.trim()
+    const r = await desktopApi.cloudJoinInvite({ code, projectId: null })
     joinCollabOpen.value = false
+    // 邀请码只提交了申请：不建本地项目、不拉数据，等创建者批准
+    if (r.status === 'PENDING') {
+      startJoinWaiting(code, r.cloudProjectName || '')
+      return
+    }
     ElMessage.success(`已加入「${r.cloudProjectName || r.projectName || '协作项目'}」`)
     const target = r.canvases?.[0]?.canvasId
     if (target) {
@@ -998,6 +1191,93 @@ async function doJoinCollab() {
   } finally {
     loading.close()
     cloudConnecting.value = false
+  }
+}
+
+/* ---------- 加入申请：等创建者批准，批准后自动进入 ---------- */
+let joinStatusTimer: ReturnType<typeof setTimeout> | null = null
+let joinStatusAttempts = 0
+
+function stopJoinStatusPolling() {
+  if (joinStatusTimer) {
+    clearTimeout(joinStatusTimer)
+    joinStatusTimer = null
+  }
+}
+
+function startJoinWaiting(code: string, project: string) {
+  joinPendingCode.value = code
+  joinPendingProject.value = project
+  joinWaitingOpen.value = true
+  joinStatusAttempts = 0
+  stopJoinStatusPolling()
+  ElMessage.info('已提交加入申请，等创建者批准后自动进入')
+  const tick = async () => {
+    if (!joinWaitingOpen.value) {
+      return
+    }
+    try {
+      const status = await desktopApi.cloudJoinStatus(code)
+      if (status.status === 'JOINED') {
+        stopJoinStatusPolling()
+        joinWaitingOpen.value = false
+        await finishApprovedJoin(code)
+        return
+      }
+      if (status.status === 'REJECTED') {
+        stopJoinStatusPolling()
+        joinWaitingOpen.value = false
+        ElMessage.warning('创建者拒绝了这次加入申请')
+        return
+      }
+      if (status.status === 'NONE') {
+        stopJoinStatusPolling()
+        joinWaitingOpen.value = false
+        ElMessage.info('申请已失效，请重新用邀请码加入')
+        return
+      }
+    } catch {
+      // 网络抖动：保持等待，下一轮再查
+    }
+    joinStatusAttempts += 1
+    if (joinStatusAttempts >= 240) {
+      // 3 秒 × 240 ≈ 12 分钟：再久就没必要一直占着弹窗
+      stopJoinStatusPolling()
+      joinWaitingOpen.value = false
+      ElMessage.info('等待超时，之后可以用同一个邀请码重新申请')
+      return
+    }
+    joinStatusTimer = setTimeout(tick, 3000)
+  }
+  joinStatusTimer = setTimeout(tick, 1500)
+}
+
+function cancelJoinWaiting() {
+  stopJoinStatusPolling()
+  joinWaitingOpen.value = false
+}
+
+/** 批准后把本地承接项目补上：云端此时会返回 JOINED，再走一次完整加入。 */
+async function finishApprovedJoin(code: string) {
+  const loading = ElLoading.service({ text: '已批准，正在进入协同项目…', background: 'rgba(0,0,0,.35)' })
+  try {
+    const r = await desktopApi.cloudJoinInvite({ code, projectId: null })
+    ElMessage.success(`已加入「${r.cloudProjectName || r.projectName || '协作项目'}」`)
+    const target = r.canvases?.[0]?.canvasId
+    if (target) {
+      router.push(`/canvas/${target}`)
+      return
+    }
+    if (r.projectId != null) {
+      const canvases = await projectApi.canvases(r.projectId)
+      if (canvases.length > 0) {
+        router.push(`/canvas/${canvases[0].id}`)
+      }
+    }
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  } finally {
+    loading.close()
   }
 }
 
@@ -1387,6 +1667,8 @@ onBeforeUnmount(() => {
   }
   pollTimers.forEach((timer) => clearTimeout(timer))
   pollTimers.clear()
+  stopCollabPolling()
+  stopJoinStatusPolling()
   stopCollab()
 })
 
@@ -1538,7 +1820,9 @@ async function load() {
       .catch(() => undefined)
     canvases.value = await projectApi.canvases(detail.canvas.projectId)
     const projects = await projectApi.list({ page: 1, size: 100 })
-    projectName.value = projects.records.find((p) => p.id === detail.canvas.projectId)?.name ?? ''
+    const currentProject = projects.records.find((p) => p.id === detail.canvas.projectId)
+    projectName.value = currentProject?.name ?? ''
+    isCollabProject.value = !!currentProject?.cloudProjectId
     hydrated = false
     await nextTick()
     hydrated = true
@@ -2143,6 +2427,84 @@ async function reloadFromServer() {
   saveState.value = 'saved'
   await load()
   ElMessage.success('已载入最新版本')
+}
+
+/**
+ * 协同项目：把项目素材批量转传云存储，并把画布节点里写死的本机 /files 地址换成云端地址。
+ * 协作者机器上没有这些文件，节点不换成云端地址他们只会看到黑图。
+ */
+async function publishProjectAssets() {
+  if (!projectId.value || publishingAssets.value) {
+    return
+  }
+  publishingAssets.value = true
+  try {
+    const result = await assetApi.publishAllCloud(projectId.value)
+    const nodeHint = result.nodesUpdated > 0 ? `，画布上 ${result.nodesUpdated} 个节点已换成云端地址` : ''
+    if (result.published > 0 && result.failed === 0) {
+      ElMessage.success(`已上传 ${result.published} 个素材到云存储${nodeHint}`)
+    } else if (result.published > 0) {
+      ElMessage.warning(`上传 ${result.published} 个成功，${result.failed} 个失败${nodeHint}`)
+    } else if (result.failed > 0) {
+      ElMessage.error(result.errors[0] || `上传失败（${result.failed} 个）`)
+    } else {
+      ElMessage.info(result.skipped > 0 ? '素材都已在云端或无需上传' : '这个项目还没有素材')
+    }
+    // 后端已把节点地址改写进库；本地这份也必须换，
+    // 否则下一次保存会用内存里的旧地址把它盖回本机路径，协作者又看不到图
+    if (result.rewrites && Object.keys(result.rewrites).length > 0) {
+      applyUrlRewrites(result.rewrites)
+    }
+  } catch (error) {
+    ElMessage.error(apiErrorMessage(error))
+  } finally {
+    publishingAssets.value = false
+  }
+}
+
+/** 递归替换节点 data 里命中的地址（url、thumbUrl、versions 里的都覆盖），返回是否改过。 */
+function replaceUrlsIn(value: unknown, rewrites: Record<string, string>): boolean {
+  if (!value || typeof value !== 'object') {
+    return false
+  }
+  if (Array.isArray(value)) {
+    let changed = false
+    for (const item of value) {
+      changed = replaceUrlsIn(item, rewrites) || changed
+    }
+    return changed
+  }
+  let changed = false
+  const target = value as Record<string, unknown>
+  for (const key of Object.keys(target)) {
+    const current = target[key]
+    if (typeof current === 'string') {
+      const next = rewrites[current]
+      if (next) {
+        target[key] = next
+        changed = true
+      }
+    } else {
+      changed = replaceUrlsIn(current, rewrites) || changed
+    }
+  }
+  return changed
+}
+
+/**
+ * 上云后把本地节点上的旧地址换掉。只改字段值、不重铺节点：
+ * 协同按字段级 patch 广播，协作者那边会跟着变成云端地址，不用等重新打开。
+ */
+function applyUrlRewrites(rewrites: Record<string, string>) {
+  let touched = 0
+  for (const node of nodes.value) {
+    if (replaceUrlsIn(node.data, rewrites)) {
+      touched += 1
+    }
+  }
+  if (touched > 0) {
+    scheduleCollabFlush()
+  }
 }
 
 /** 冲突后仍然要保留本地这份：不带版本比对直接覆盖，并把版本推到服务端新值。 */
@@ -4613,6 +4975,73 @@ async function removeAsset(id: number) {
   }
 }
 
+/* ---------- 云端历史版本（找回被删 / 被覆盖的画布） ---------- */
+
+const versionsOpen = ref(false)
+const versionsLoading = ref(false)
+const versions = ref<CanvasVersionBrief[]>([])
+const pickedVersion = ref<number | null>(null)
+const restoring = ref(false)
+
+async function openVersions() {
+  versionsOpen.value = true
+  pickedVersion.value = null
+  versions.value = []
+  versionsLoading.value = true
+  try {
+    versions.value = await desktopApi.cloudCanvasVersions(canvasId.value)
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  } finally {
+    versionsLoading.value = false
+  }
+}
+
+function formatBytes(bytes?: number | null) {
+  const value = bytes ?? 0
+  if (value <= 0) {
+    return '0 B'
+  }
+  const units = ['B', 'KB', 'MB', 'GB']
+  let size = value
+  let index = 0
+  while (size >= 1024 && index < units.length - 1) {
+    size /= 1024
+    index++
+  }
+  return `${size.toFixed(index === 0 ? 0 : 1)} ${units[index]}`
+}
+
+function formatVersionTime(value?: string | null) {
+  return value ? dayjs(value).format('MM-DD HH:mm:ss') : '—'
+}
+
+async function restoreVersion() {
+  if (!pickedVersion.value || restoring.value) {
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      `用第 ${pickedVersion.value} 版覆盖当前画布？当前内容会先备份一版到云端。`,
+      '恢复历史版本',
+      { type: 'warning', confirmButtonText: '恢复', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  restoring.value = true
+  try {
+    const result = await desktopApi.cloudRestoreCanvas(canvasId.value, pickedVersion.value)
+    versionsOpen.value = false
+    ElMessage.success(`已恢复到第 ${result.restoredVersion} 版（${result.nodeCount} 个节点）`)
+    await load()
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  } finally {
+    restoring.value = false
+  }
+}
+
 /* ---------- 生成历史 ---------- */
 
 function toggleHistory() {
@@ -4967,9 +5396,17 @@ const renamingCanvasId = ref<number | null>(null)
 const canvasNameDraft = ref('')
 const canvasBusy = ref(false)
 
-function toggleCanvasMenu() {
+async function toggleCanvasMenu() {
   canvasMenuOpen.value = !canvasMenuOpen.value
   canvasActionId.value = null
+  // 协同项目：打开菜单顺手拉一次列表，别人刚新建的画布在这里就能看到
+  if (canvasMenuOpen.value && isCollabProject.value && projectId.value) {
+    try {
+      canvases.value = await projectApi.canvases(projectId.value)
+    } catch {
+      // 拉不到就继续用现有列表，不打断菜单
+    }
+  }
 }
 
 function closeCanvasMenu() {
@@ -6211,6 +6648,7 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
 }
 
 .tb-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -6222,6 +6660,27 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   color: var(--cv-muted);
   font-size: 11.5px;
   cursor: pointer;
+}
+
+/* 协作按钮上的待审角标：有新加入申请时提醒创建者 */
+.tb-btn.has-badge {
+  color: var(--cv-text);
+}
+
+.tb-count {
+  position: absolute;
+  top: -4px;
+  right: -3px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: #f87171;
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
 }
 
 .tb-btn:hover {
@@ -6686,6 +7145,41 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   border-color: var(--cv-accent-line);
 }
 
+/* 等待创建者批准：三个呼吸的小点，避免弹窗看着像卡住 */
+.waiting-dots {
+  display: inline-flex;
+  gap: 5px;
+  padding: 2px 0;
+}
+
+.waiting-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--cv-accent);
+  animation: waiting-dot 1.2s ease-in-out infinite;
+}
+
+.waiting-dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.waiting-dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes waiting-dot {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 .invite-copy {
   align-self: flex-start;
   height: 34px;
@@ -6872,6 +7366,85 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
 
 .np-btn:hover {
   background: rgba(127, 127, 127, 0.12);
+}
+
+.np-btn.primary {
+  border-color: transparent;
+  background: var(--cv-accent, #4c8dff);
+  color: #fff;
+}
+
+.np-btn.primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 云端历史版本 */
+.ver-hint {
+  margin: 0 0 12px;
+  color: var(--cv-muted, #9aa0ad);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.ver-list {
+  min-height: 120px;
+  max-height: min(46vh, 380px);
+  overflow: auto;
+}
+
+.ver-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--cv-divider, rgba(17, 24, 39, 0.08));
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ver-row:hover {
+  background: rgba(127, 127, 127, 0.08);
+}
+
+.ver-row.picked {
+  border-color: var(--cv-accent, #4c8dff);
+  background: var(--cv-accent-soft, rgba(76, 141, 255, 0.12));
+}
+
+.ver-no {
+  flex: none;
+  font-weight: 600;
+}
+
+.ver-meta {
+  flex: 1;
+  color: var(--cv-muted, #9aa0ad);
+}
+
+.ver-time {
+  flex: none;
+  color: var(--cv-muted, #9aa0ad);
+  font-variant-numeric: tabular-nums;
+}
+
+.ver-empty {
+  padding: 40px 0;
+  color: var(--cv-muted, #9aa0ad);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+.ver-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
 }
 
 .ni-list {

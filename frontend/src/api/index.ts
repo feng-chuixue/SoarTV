@@ -14,9 +14,12 @@ import type {
   ChannelView,
   CloudBinding,
   CloudConfig,
+  CloudCollabState,
   CloudJoinInvite,
+  CloudJoinRequest,
   CloudRemoteProject,
   CloudStartInvite,
+  CanvasVersionBrief,
   CollabTicket,
   DesktopInfo,
   DesktopRelayState,
@@ -116,9 +119,15 @@ export const assetApi = {
     unwrap<AssetView>(http.post(`/assets/${id}/cloud`)),
   /** 批量上云：自己名下（可按项目过滤）仍是本地地址的素材全部转传七牛。 */
   publishAllCloud: (projectId?: number) =>
-    unwrap<{ published: number; failed: number; skipped: number; nodesUpdated: number; errors: string[] }>(
-      http.post('/assets/cloud-publish', { projectId })
-    ),
+    unwrap<{
+      published: number
+      failed: number
+      skipped: number
+      nodesUpdated: number
+      /** 旧本地地址 → 云端地址，用于同步改写画布内存里的节点 */
+      rewrites: Record<string, string>
+      errors: string[]
+    }>(http.post('/assets/cloud-publish', { projectId })),
   remove: (id: number) => http.delete(`/assets/${id}`)
 }
 
@@ -178,6 +187,24 @@ export const desktopApi = {
   /** 加入云端协作：用自己的云端账号凭邀请码加入对方项目并绑定。 */
   cloudJoinInvite: (payload: { code: string; projectId: number | null; url?: string }) =>
     unwrap<CloudJoinInvite>(http.post('/cloud/join-invite', payload)),
+  /** 协作面板：成员 + 邀请码 + 待审申请（所有者）。 */
+  cloudCollab: (projectId: number) => unwrap<CloudCollabState>(http.get('/cloud/collab', { params: { projectId } })),
+  /** 批准 / 拒绝一条加入申请。 */
+  cloudDecideJoinRequest: (requestId: number, approve: boolean) =>
+    unwrap<CloudJoinRequest>(http.post(`/cloud/join-requests/${requestId}/decide`, { approve })),
+  /** 踢出协作成员（云端项目成员表删除）。 */
+  cloudRemoveMember: (projectId: number, userId: number) =>
+    http.delete(`/cloud/members/${userId}`, { params: { projectId } }),
+  /** 申请人轮询自己的加入状态。 */
+  cloudJoinStatus: (code: string) => unwrap<CloudJoinInvite>(http.get('/cloud/join-status', { params: { code } })),
+  /** 协同画布：云端历史版本（最近 20 版，按新到旧）。 */
+  cloudCanvasVersions: (canvasId: number) =>
+    unwrap<CanvasVersionBrief[]>(http.get(`/cloud/canvases/${canvasId}/versions`)),
+  /** 协同画布：把云端某一版写回本地画布（覆盖当前内容）。 */
+  cloudRestoreCanvas: (canvasId: number, version: number) =>
+    unwrap<{ version: number; restoredVersion: number; nodeCount: number }>(
+      http.post(`/cloud/canvases/${canvasId}/restore`, { version })
+    ),
   /** 当前生效的前端版本（热更新用）。 */
   updateCurrent: () => unwrap<UpdateCurrent>(http.get('/desktop/update/current')),
   /** 拉取更新清单并比较版本；远端不可达会抛错。 */

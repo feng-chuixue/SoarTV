@@ -8,6 +8,7 @@ import com.soartv.common.ApiResponse;
 import com.soartv.common.BizException;
 import com.soartv.common.ErrorCode;
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.soartv.project.ProjectDtos;
 import com.soartv.project.ProjectService;
 import com.soartv.project.entity.Canvas;
@@ -20,10 +21,13 @@ import com.soartv.security.SecurityUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Conditional;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.ArrayList;
@@ -263,6 +267,17 @@ public class CloudBindController {
             cloudProjectId = joined.path("projectId").asLong();
             remoteName = joined.path("projectName").asText("云端项目");
             role = joined.path("role").asText("EDITOR");
+            // 邀请码只提交申请：不建承接项目、不拉数据，等创建者批准后由前端再走一次完整加入
+            if ("PENDING".equalsIgnoreCase(joined.path("status").asText("JOINED"))) {
+                Map<String, Object> waiting = new LinkedHashMap<>();
+                waiting.put("configured", true);
+                waiting.put("status", "PENDING");
+                waiting.put("cloudProjectId", cloudProjectId);
+                waiting.put("cloudProjectName", remoteName);
+                waiting.put("role", role);
+                waiting.put("cloudUsername", account);
+                return ApiResponse.ok(waiting);
+            }
         } catch (Exception ex) {
             throw new BizException(ErrorCode.BAD_REQUEST, "加入失败：" + ex.getMessage());
         }
@@ -366,9 +381,115 @@ public class CloudBindController {
         out.put("cloudProjectName", remoteName);
         out.put("role", role);
         out.putAll(bound);
+        out.put("status", "JOINED");
         out.put("projectId", localProject.getId());
         out.put("projectName", localProject.getName());
         return ApiResponse.ok(out);
+    }
+
+    /** 协作面板一次拿齐：云端成员、邀请码、待审批申请。 */
+    @GetMapping("/collab")
+    public ApiResponse<Map<String, Object>> collab(@RequestParam Long projectId) {
+        long userId = SecurityUtils.currentUserId();
+        Project project = requireLocalProject(userId, projectId);
+        Long cloudProjectId = project.getCloudProjectId();
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("configured", settings.configured());
+        out.put("cloudProjectId", cloudProjectId);
+        out.put("isOwner", false);
+        out.put("inviteCode", null);
+        out.put("members", List.of());
+        out.put("pending", List.of());
+        if (cloudProjectId == null || cloudProjectId <= 0 || !settings.configured()) {
+            return ApiResponse.ok(out);
+        }
+        try {
+            JsonNode members = client.projectMembers(cloudProjectId);
+            out.put("members", members);
+            // 云端成员表里按用户名找到「我」，面板据此显示自己的角色（加入方只看不管理）
+            String cloudUsername = settings.username();
+            if (members != null && members.isArray()) {
+                for (JsonNode member : members) {
+                    if (cloudUsername != null && cloudUsername.equals(member.path("username").asText())) {
+                        out.put("myRole", member.path("role").asText("EDITOR"));
+                        break;
+                    }
+                }
+            }
+        } catch (Exception ex) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "读取云端成员失败：" + ex.getMessage());
+        }
+        // 邀请码与待审申请只有云端项目所有者能取；非所有者会被云端 403，这里按「不是所有者」处理
+        try {
+            JsonNode invite = client.currentInvite(cloudProjectId);
+            out.put("isOwner", true);
+            if (invite != null && !invite.isNull() && invite.hasNonNull("code")) {
+                out.put("inviteCode", invite.path("code").asText());
+                out.put("inviteRole", invite.path("role").asText("EDITOR"));
+            }
+        } catch (Exception ignore) {
+            // 不是所有者：面板只展示成员
+        }
+        if (Boolean.TRUE.equals(out.get("isOwner"))) {
+            try {
+                out.put("pending", client.joinRequests(cloudProjectId));
+            } catch (Exception ignore) {
+                // 云端还是旧版本（没有审批接口）：当作没有待审
+            }
+        }
+        return ApiResponse.ok(out);
+    }
+
+    public record DecideJoinRequest(Boolean approve) {
+    }
+
+    /** 批准或拒绝一条加入申请（只有项目所有者能操作，云端二次校验）。 */
+    @PostMapping("/join-requests/{requestId}/decide")
+    public ApiResponse<JsonNode> decideJoinRequest(@PathVariable Long requestId, @RequestBody DecideJoinRequest req) {
+        try {
+            return ApiResponse.ok(client.decideJoinRequest(requestId, Boolean.TRUE.equals(req.approve())));
+        } catch (Exception ex) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "处理加入申请失败：" + ex.getMessage());
+        }
+    }
+
+    /** 踢出协作成员：删除云端项目里的成员行，对方立刻失去项目访问权。 */
+    @DeleteMapping("/members/{memberUserId}")
+    public ApiResponse<Void> removeCloudMember(@PathVariable Long memberUserId, @RequestParam Long projectId) {
+        long userId = SecurityUtils.currentUserId();
+        Project project = requireLocalProject(userId, projectId);
+        Long cloudProjectId = project.getCloudProjectId();
+        if (cloudProjectId == null || cloudProjectId <= 0) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "这个项目还没有绑定云端协作");
+        }
+        try {
+            client.removeProjectMember(cloudProjectId, memberUserId);
+        } catch (Exception ex) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "移除成员失败：" + ex.getMessage());
+        }
+        return ApiResponse.ok();
+    }
+
+    /** 申请人轮询自己的加入状态：JOINED / PENDING / REJECTED / NONE。 */
+    @GetMapping("/join-status")
+    public ApiResponse<JsonNode> joinStatus(@RequestParam String code) {
+        try {
+            return ApiResponse.ok(client.joinStatus(code));
+        } catch (Exception ex) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "查询加入状态失败：" + ex.getMessage());
+        }
+    }
+
+    private Project requireLocalProject(long userId, Long projectId) {
+        if (projectId == null) {
+            throw BizException.badRequest("缺少项目 id");
+        }
+        Project project = projectMapper.selectById(projectId);
+        if (project == null || project.getDeleted() != null && project.getDeleted() == 1
+                || !java.util.Objects.equals(project.getUserId(), userId)) {
+            throw BizException.notFound("项目");
+        }
+        return project;
     }
 
     /** 已绑定的项目与画布映射，附带桥接实时状态。 */
@@ -563,6 +684,110 @@ public class CloudBindController {
             log.warn("云端快照写入本地失败 canvasId={}: {}", canvasId, ex.getMessage());
             return false;
         }
+    }
+
+    // ---------- 云端历史版本 ----------
+
+    public record RestoreVersionRequest(Integer version) {
+    }
+
+    /** 协同画布的云端历史版本（最近 20 版，按新到旧，不含快照正文）。 */
+    @GetMapping("/canvases/{canvasId}/versions")
+    public ApiResponse<JsonNode> canvasVersions(@PathVariable Long canvasId) {
+        long userId = SecurityUtils.currentUserId();
+        Canvas canvas = projectService.requireCanvas(userId, canvasId, ProjectService.ROLE_VIEWER);
+        Long cloudCanvasId = canvas.getCloudCanvasId();
+        if (cloudCanvasId == null) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "这张画布没有绑定云端，没有历史版本");
+        }
+        try {
+            JsonNode list = client.listSnapshots(cloudCanvasId, 20);
+            return ApiResponse.ok(list == null || list.isNull() ? objectMapper.createArrayNode() : list);
+        } catch (Exception ex) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "读取云端历史版本失败: " + ex.getMessage());
+        }
+    }
+
+    /** 把云端某一版快照写回本地画布（覆盖当前内容，恢复前会先把当前状态推一版留底）。 */
+    @PostMapping("/canvases/{canvasId}/restore")
+    public ApiResponse<Map<String, Object>> restoreCanvas(@PathVariable Long canvasId,
+                                                          @RequestBody RestoreVersionRequest req) {
+        long userId = SecurityUtils.currentUserId();
+        Canvas canvas = projectService.requireCanvas(userId, canvasId, ProjectService.ROLE_EDITOR);
+        Long cloudCanvasId = canvas.getCloudCanvasId();
+        if (cloudCanvasId == null) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "这张画布没有绑定云端，没有历史版本");
+        }
+        if (req == null || req.version() == null || req.version() < 1) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "请选择要恢复的版本");
+        }
+        // 先把当前状态推一版：万一手滑选错版本，还能从这个版本再找回来
+        backupCurrentSnapshot(userId, canvas, cloudCanvasId);
+        JsonNode payload = readSnapshotPayload(cloudCanvasId, req.version());
+        try {
+            List<ProjectDtos.NodeView> nodes = objectMapper.convertValue(
+                    payload.path("nodes"), new TypeReference<List<ProjectDtos.NodeView>>() { });
+            List<ProjectDtos.EdgeView> edges = objectMapper.convertValue(
+                    payload.path("edges"), new TypeReference<List<ProjectDtos.EdgeView>>() { });
+            JsonNode viewportNode = payload.path("viewport");
+            String viewport = viewportNode.isMissingNode() || viewportNode.isNull() ? null
+                    : (viewportNode.isValueNode() ? viewportNode.asText() : objectMapper.writeValueAsString(viewportNode));
+            // baseVersion 传 null：恢复是明确覆盖，不做冲突检测
+            int newVersion = projectService.saveGraph(userId, canvasId,
+                    new ProjectDtos.SaveGraphRequest(nodes, edges, viewport, null));
+            log.info("画布 {} 已从云端 version={} 恢复，新版本 {}", canvasId, req.version(), newVersion);
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("version", newVersion);
+            out.put("restoredVersion", req.version());
+            out.put("nodeCount", nodes.size());
+            return ApiResponse.ok(out);
+        } catch (BizException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "恢复失败: " + ex.getMessage());
+        }
+    }
+
+    /** 恢复前把当前画布推一版快照，避免选错版本后当前内容丢失。 */
+    private void backupCurrentSnapshot(long userId, Canvas canvas, long cloudCanvasId) {
+        try {
+            ProjectDtos.CanvasDetail detail = projectService.getCanvas(userId, canvas.getId());
+            ObjectNode payload = objectMapper.createObjectNode();
+            payload.set("nodes", objectMapper.valueToTree(detail.nodes()));
+            payload.set("edges", objectMapper.valueToTree(detail.edges()));
+            if (canvas.getViewport() != null && !canvas.getViewport().isBlank()) {
+                payload.set("viewport", objectMapper.readTree(canvas.getViewport()));
+            }
+            int version = canvas.getVersion() == null ? 1 : canvas.getVersion();
+            client.pushSnapshot(cloudCanvasId, version, payload.toString(), detail.nodes().size());
+        } catch (Exception ex) {
+            log.warn("恢复前备份当前版本失败 canvasId={}: {}", canvas.getId(), ex.getMessage());
+        }
+    }
+
+    /** 读云端某一版快照的 payload（统一成对象，兼容 payload 是 JSON 字符串的情况）。 */
+    private JsonNode readSnapshotPayload(long cloudCanvasId, int version) {
+        JsonNode view;
+        try {
+            view = client.snapshotVersion(cloudCanvasId, version);
+        } catch (Exception ex) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "读取云端快照失败: " + ex.getMessage());
+        }
+        if (view == null || view.path("payload").isMissingNode()) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "云端没有第 " + version + " 版快照");
+        }
+        JsonNode payload = view.path("payload");
+        try {
+            if (payload.isTextual() && !payload.asText().isBlank()) {
+                payload = objectMapper.readTree(payload.asText());
+            }
+        } catch (Exception ex) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "快照内容解析失败: " + ex.getMessage());
+        }
+        if (!payload.path("nodes").isArray()) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "这一版快照里没有节点内容");
+        }
+        return payload;
     }
 
     /** 解绑：清掉映射、停掉桥接。云端项目与快照保留不动。 */

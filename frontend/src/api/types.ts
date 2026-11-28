@@ -487,17 +487,54 @@ export interface CloudStartInvite {
   projectId: number
 }
 
-/** 加入云端协作结果。 */
+/** 加入云端协作结果：status=PENDING 表示只提交了加入申请，等创建者批准。 */
 export interface CloudJoinInvite {
   configured: boolean
+  status?: 'JOINED' | 'PENDING' | 'REJECTED' | 'NONE'
   cloudUsername: string
   cloudProjectName: string
   role: string
   cloudProjectId: number
-  projectId: number
+  projectId?: number
   /** 本地承接项目名（= 云端项目名；后端新建时返回） */
   projectName?: string
   canvases?: CloudBoundCanvas[]
+}
+
+/** 一条待审批的加入申请。 */
+export interface CloudJoinRequest {
+  id: number
+  projectId: number
+  userId: number
+  username: string
+  nickname?: string | null
+  avatarUrl?: string | null
+  role: string
+  status: string
+  createdAt?: string | null
+}
+
+/** 协作面板里的成员（来自云端项目成员表）。 */
+export interface CloudCollabMember {
+  userId: number
+  username: string
+  nickname?: string | null
+  avatarUrl?: string | null
+  role: string
+  joinedAt?: string | null
+}
+
+/** 协作面板一次拉齐的数据：成员 + 邀请码 + 待审申请（邀请码/待审只有所有者能取到）。 */
+export interface CloudCollabState {
+  configured: boolean
+  cloudProjectId: number | null
+  isOwner: boolean
+  /** 自己在这个云端项目里的角色（EDITOR/VIEWER/OWNER） */
+  myRole?: string | null
+  inviteCode?: string | null
+  inviteRole?: string | null
+  members: CloudCollabMember[]
+  pending: CloudJoinRequest[]
 }
 
 /** 已绑定项目：本地项目 ↔ 云端项目，画布按名称对齐到云端同一张。 */
@@ -514,6 +551,15 @@ export interface CloudBoundCanvas {
   cloudCanvasId: number
   bridging: boolean
   bridgeError: string
+}
+
+/** 协同画布的云端历史版本（列表项，不含快照正文）。 */
+export interface CanvasVersionBrief {
+  version: number
+  nodeCount: number
+  byteSize: number
+  uploadedBy?: number | null
+  createdAt?: string | null
 }
 
 /** 存储清理：孤儿文件（无任何引用）预览与执行结果。 */

@@ -273,6 +273,11 @@ async function doJoin() {
     // projectId 传 null：后端凭码拉取云端项目，并自动建一个本地承接项目
     const result = await desktopApi.cloudJoinInvite({ code, projectId: null })
     joinOpen.value = false
+    // 邀请码只提交申请：创建者批准后才会出现协同项目
+    if (result.status === 'PENDING') {
+      ElMessage.info('已提交加入申请，创建者批准后重新打开项目库就能看到协同项目')
+      return
+    }
     ElMessage.success(`已加入「${result.cloudProjectName || result.projectName || '协作项目'}」`)
     // 清掉搜索与分页：新项目必须能在列表里立刻看到，而不是藏在搜索结果或第二页
     keyword.value = ''
