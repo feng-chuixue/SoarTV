@@ -822,9 +822,25 @@ public class PluginRuntime {
             return hit;
         }
         boolean video = "VIDEO".equalsIgnoreCase(capability);
-        String[] fallbacks = video
-                ? new String[]{"text-to-video", "reference", "first-frame", "first-last"}
-                : new String[]{"text-to-image", "image-edit", "multi-reference"};
+        // 回退顺序必须跟着参考图数量走：原来固定先试 text-to-video，
+        // 2 张图 + 只支持 text-to-video/first-frame/reference 的模型会落成「文生视频」，
+        // 上游看到「有参考图却声明文生」直接 400。
+        String[] fallbacks;
+        if (video) {
+            if (referenceCount <= 0) {
+                fallbacks = new String[]{"text-to-video", "reference", "first-frame", "first-last"};
+            } else if (referenceCount == 1) {
+                fallbacks = new String[]{"first-frame", "image-to-video", "reference", "first-last", "text-to-video"};
+            } else {
+                fallbacks = new String[]{"reference", "first-last", "first-frame", "text-to-video"};
+            }
+        } else if (referenceCount <= 0) {
+            fallbacks = new String[]{"text-to-image", "image-edit", "multi-reference"};
+        } else if (referenceCount == 1) {
+            fallbacks = new String[]{"image-edit", "text-to-image", "multi-reference"};
+        } else {
+            fallbacks = new String[]{"multi-reference", "image-edit", "text-to-image"};
+        }
         for (String fallback : fallbacks) {
             String matched = matchEnum(fallback, enums);
             if (!matched.isBlank()) {
