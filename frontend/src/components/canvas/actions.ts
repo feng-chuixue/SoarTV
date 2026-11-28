@@ -171,6 +171,8 @@ export interface CanvasNodeData {
   error: string
   /** 生成流程所处阶段：节点遮罩里按「提取资产 → 核对字段 → 提交模型 → 等待结果」展示 */
   genStage?: 'assets' | 'fields' | 'submit' | 'waiting' | ''
+  /** 产物正在转传云存储（后端置位）：遮罩显示「上传素材」 */
+  uploading?: boolean
   /** 提示词编辑区是否展开 */
   promptOpen?: boolean
   /** libTV 式提示词条：清晰度、数量、参考模式、负面词与参考素材 */

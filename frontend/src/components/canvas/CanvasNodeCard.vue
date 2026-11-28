@@ -321,8 +321,9 @@
       <span class="run-title">生成中</span>
       <span class="run-elapsed">已用 {{ runElapsed }} 秒</span>
       <div class="run-steps">
-        <span class="run-step now">{{ GEN_STEPS[stageIndex].label }}</span>
+        <span class="run-step now">{{ stageLabel }}</span>
       </div>
+      <span v-if="uploading" class="run-sub">上传到云存储，协作者需要公网地址</span>
       <div class="run-actions">
         <button type="button" class="run-cancel nodrag" @click.stop="actions.info(id)">详情</button>
         <button type="button" class="run-cancel nodrag" @click.stop="actions.cancel(id)">取消</button>
@@ -443,6 +444,9 @@ const stageIndex = computed(() => {
   const index = GEN_STEPS.findIndex((step) => step.key === key)
   return index < 0 ? GEN_STEPS.length - 1 : index
 })
+/** 后端把产物转传云存储时置位：这一步要单独显示，否则用户以为卡在「等待结果」。 */
+const uploading = computed(() => Boolean(props.data.uploading))
+const stageLabel = computed(() => (uploading.value ? '上传素材' : GEN_STEPS[stageIndex.value].label))
 /** 已用时间：从这次进入 RUNNING 开始算，节点卸载或状态变化即停。 */
 const runElapsed = ref(0)
 let runTimer: ReturnType<typeof setInterval> | null = null
@@ -1695,6 +1699,12 @@ watch(toolsEl, (el) => {
   color: var(--cv-accent, #4c8dff);
   font-weight: 600;
   opacity: 1;
+}
+
+.run-sub {
+  color: var(--cv-muted);
+  font-size: 10px;
+  opacity: 0.75;
 }
 
 .run-actions {

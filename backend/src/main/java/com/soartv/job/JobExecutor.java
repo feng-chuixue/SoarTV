@@ -421,11 +421,32 @@ public class JobExecutor {
         } else {
             throw BizException.badRequest("渠道没有返回可用的生成结果");
         }
+        // 协同画布 + 桥接在线时把产物转传云存储：协作者那边没有本机文件，
+        // 节点地址必须是公网可达的，否则他们看到的是碎图。上传期间给节点推「上传中」。
+        markUploading(job, true);
+        String url = assetService.publishGenerated(job.getUserId(), stored);
+        markUploading(job, false);
         Asset asset = assetService.createGenerated(job.getUserId(), job.getProjectId(), type, name,
-                stored.url(), stored.mime() == null ? fallbackMime : stored.mime(), stored.size());
+                url, stored.mime() == null ? fallbackMime : stored.mime(), stored.size());
         job.setResultAssetId(asset.getId());
         job.setProgress(95);
         jobMapper.updateById(job);
+    }
+
+    /**
+     * 生成结果转传云存储的前后标记：节点上打 uploading 标记，
+     * 前端遮罩据此显示「上传中」，协作者也能看到这一步还没结束。
+     */
+    private void markUploading(GenerationJob job, boolean uploading) {
+        if (job.getCanvasId() == null || job.getNodeKey() == null) {
+            return;
+        }
+        Map<String, Object> extra = new LinkedHashMap<>();
+        extra.put("uploading", uploading);
+        if (uploading) {
+            extra.put("progress", 95);
+        }
+        nodeStateService.update(job.getCanvasId(), job.getNodeKey(), "RUNNING", extra, job.getUserId());
     }
 
     private void updateProgress(GenerationJob job, int percent) {

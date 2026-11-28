@@ -72,6 +72,23 @@ public class AssetService {
         return remote != null ? remote : stored.url();
     }
 
+    /**
+     * 生成产物落盘后上云：协同桥接在线且云存储启用时返回云端地址，否则保持本地。
+     *
+     * <p>与 {@link #publishOrLocal} 的区别是失败不抛：视频已经生成好了，
+     * 上传失败只该退回本地地址并记日志，不能让整个生成任务判失败。
+     * 之后仍可在画布点「素材上云」补传。
+     */
+    public String publishGenerated(Long userId, FileStorageService.StoredFile stored) {
+        try {
+            String remote = cloudPublisher.publish(userId, stored.path(), stored.mime(), stored.originalName());
+            return remote != null ? remote : stored.url();
+        } catch (Exception e) {
+            log.warn("生成产物上云失败，保留本地地址 {}: {}", stored.url(), e.getMessage());
+            return stored.url();
+        }
+    }
+
     public AssetDtos.AssetView upload(Long userId, Long projectId, MultipartFile file) {
         FileStorageService.StoredFile stored = storageService.store(file);
         Asset asset = new Asset();
