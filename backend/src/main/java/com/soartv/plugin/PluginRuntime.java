@@ -799,6 +799,16 @@ public class PluginRuntime {
         return "";
     }
 
+    /** 模式字段不一定叫 mode：少数目录写成 generation_mode / task_type，按出现顺序找。 */
+    private String modeFieldOf(Map<String, Object> schema) {
+        for (String name : new String[]{"mode", "generation_mode", "generationMode", "task_type", "taskType"}) {
+            if (schema.containsKey(name)) {
+                return name;
+            }
+        }
+        return "mode";
+    }
+
     /**
      * 参考模式（画布参数面板的「全能参考 / 仅首帧 / 首尾帧 / 主体参考」）决定生成模式，
      * 各模型统一走这套语义，再由 resolveMode 按模型支持的枚举回退。
@@ -820,7 +830,7 @@ public class PluginRuntime {
 
     private String resolveMode(Map<String, Object> params, String capability, int referenceCount,
                                Map<String, Object> schema) {
-        List<String> enums = enumOf(schema, "mode");
+        List<String> enums = enumOf(schema, modeFieldOf(schema));
         boolean video = "VIDEO".equalsIgnoreCase(capability);
         String referenceMode = firstText(params, "referenceMode");
         String candidate = firstText(params, "mode");
@@ -840,7 +850,7 @@ public class PluginRuntime {
         if (enums.isEmpty() || candidate.isBlank()) {
             return candidate;
         }
-        String hit = matchEnum(candidate, enums);
+        String hit = matchModeEnum(candidate, enums);
         if (!hit.isBlank()) {
             return hit;
         }
@@ -869,7 +879,7 @@ public class PluginRuntime {
             fallbacks = new String[]{"multi-reference", "image-edit", "text-to-image"};
         }
         for (String fallback : fallbacks) {
-            String matched = matchEnum(fallback, enums);
+            String matched = matchModeEnum(fallback, enums);
             if (!matched.isBlank()) {
                 return matched;
             }
@@ -1023,6 +1033,57 @@ public class PluginRuntime {
         }
         Object value = map.get("default");
         return value == null ? "" : String.valueOf(value);
+    }
+
+    /**
+     * 各家模型对生成模式的命名不一致：text-to-video / t2v、first-frame / image-to-video / i2v、
+     * reference / r2v …… 这里按语义给每个模式准备一组同义写法，
+     * 匹配时先精确（忽略大小写），再按下划线/连字符归一化后包含匹配。
+     */
+    private static final Map<String, List<String>> MODE_SYNONYMS = Map.ofEntries(
+            Map.entry("text-to-video", List.of("text-to-video", "text2video", "t2v", "text")),
+            Map.entry("first-frame", List.of("first-frame", "first_frame", "image-to-video", "image2video", "i2v", "first", "first-image")),
+            Map.entry("first-last", List.of("first-last", "first_last", "first-and-last", "firstandlast", "start-end", "start_end")),
+            Map.entry("reference", List.of("reference", "reference-to-video", "reference2video", "r2v", "ref", "multi-reference", "subject-reference", "subject")),
+            Map.entry("text-to-image", List.of("text-to-image", "text2image", "t2i")),
+            Map.entry("image-edit", List.of("image-edit", "image_edit", "edit", "image-to-image", "i2i")),
+            Map.entry("multi-reference", List.of("multi-reference", "multi_reference", "reference")));
+
+    /** 按语义匹配模型自己的 mode 枚举值；匹配不到返回空串。 */
+    private String matchModeEnum(String candidate, List<String> enums) {
+        if (candidate == null || candidate.isBlank() || enums.isEmpty()) {
+            return "";
+        }
+        String target = candidate.trim();
+        List<String> synonyms = MODE_SYNONYMS.getOrDefault(target.toLowerCase(Locale.ROOT), List.of(target));
+        for (String option : enums) {
+            for (String synonym : synonyms) {
+                if (option.equalsIgnoreCase(synonym)) {
+                    return option;
+                }
+            }
+        }
+        String normalized = normalizeMode(target);
+        if (normalized.length() < 3) {
+            return "";
+        }
+        for (String option : enums) {
+            String optionNormalized = normalizeMode(option);
+            for (String synonym : synonyms) {
+                String synonymNormalized = normalizeMode(synonym);
+                if (synonymNormalized.length() >= 3
+                        && (optionNormalized.equals(synonymNormalized)
+                        || optionNormalized.contains(synonymNormalized)
+                        || synonymNormalized.contains(optionNormalized))) {
+                    return option;
+                }
+            }
+        }
+        return "";
+    }
+
+    private String normalizeMode(String value) {
+        return value == null ? "" : value.toLowerCase(Locale.ROOT).replace("_", "-").replace(" ", "");
     }
 
     private String matchEnum(String raw, List<String> enums) {
