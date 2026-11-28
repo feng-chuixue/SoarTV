@@ -383,6 +383,8 @@ RELAY_TOKEN=你的长随机串 TLS_CERT=/path/fullchain.pem TLS_KEY=/path/privke
 | 接口插件 | 你自己上传或粘贴的接口包，安装后同样出现在接口格式里 | 插件中心「接口插件」组，可启停、设置、导出、卸载 |
 | 模型渠道 | 你填的连接实例（Base URL、API Key、模型 ID） | 设置 · 模型渠道 |
 
+**要自己写一个接口插件**：见 [docs/plugin-authoring.md](docs/plugin-authoring.md) —— 包结构、manifest 全部字段、`request.*` 标准参数名、表达式操作符、请求/轮询/响应映射、参考素材取法、常见坑与上线自检清单。
+
 **选一个接口让它真正生效**：设置 → 模型渠道 → 添加渠道 → 高级设置 → 「接口格式」选一条（例如 `chat-completion`、`openai-image`、`newapi`、`openai-audio`），保存。模型层面还能在第二步「配置使用」里为该模型单独覆盖。生成时后端按清单拼请求，认不出的接口直接报「接口类型未安装或已停用」，不会偷偷回退到别的格式。
 
 没选接口格式时仍走原来的内置 Provider，老渠道不受影响。渠道级配置写在 `app_setting(channel-plugins)`，模型级优先读 `app_setting(model-profiles)`。
