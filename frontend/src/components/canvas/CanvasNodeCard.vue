@@ -456,8 +456,10 @@ const portsActive = ref(false)
 const portFollowY = ref<number | null>(null)
 /** 鼠标在节点的哪一半：只有这一侧的「+」会显示（左半区→左端口，右半区→右端口）。 */
 const portSide = ref<'left' | 'right'>('right')
-/** 节点外的感应距离（屏幕 px）：端口本身在边缘外 12px，留 30px 够点。 */
-const PORT_KEEP_DISTANCE = 30
+/** 节点外的感应距离（屏幕 px）：端口热区现在铺到边缘外 56px，跟着放宽。 */
+const PORT_KEEP_DISTANCE = 56
+/** 端口只在中段活动：上下各留 22% 给圆角和右下角缩放手柄，不贴到上下角落。 */
+const PORT_EDGE_RATIO = 0.22
 
 const portStyle = computed(() =>
   portFollowY.value == null ? undefined : { top: `${portFollowY.value.toFixed(1)}px` }
@@ -469,7 +471,9 @@ function updatePortFollow(event: PointerEvent, el: HTMLElement) {
   const zoom = zoomLevel.value || 1
   const height = rect.height / zoom
   const y = (event.clientY - rect.top) / zoom
-  portFollowY.value = Math.min(Math.max(y, 16), Math.max(16, height - 16))
+  // 控制点落在一个「区域」里而不是贴着边线跑：上下各留一段，鼠标到角落时端口停在中段边界
+  const pad = Math.max(14, height * PORT_EDGE_RATIO)
+  portFollowY.value = Math.min(Math.max(y, pad), Math.max(pad, height - pad))
   // 以节点垂直中线分左右半圆：鼠标在哪半边就只出哪一侧的「+」
   portSide.value = event.clientX < rect.left + rect.width / 2 ? 'left' : 'right'
 }
@@ -2010,6 +2014,35 @@ watch(toolsEl, (el) => {
 :deep(.cv-port.on),
 :deep(.cv-port:hover) {
   opacity: 1;
+}
+
+/* 平时别让端口挡住卡片边缘的点击；只有跟随鼠标浮出时才接管 */
+:deep(.cv-port) {
+  pointer-events: none;
+}
+
+:deep(.cv-port.on) {
+  pointer-events: auto;
+}
+
+/* 热区做成一片区域而不是一个点：竖向从中段铺开 112px，横向伸到节点外 56px，
+   鼠标停在这片范围里就能直接按下拖线，不用精确点到 24px 的圆点上 */
+:deep(.cv-port::before) {
+  content: '';
+  position: absolute;
+  top: -56px;
+  bottom: -56px;
+  border-radius: 18px;
+}
+
+:deep(.cv-port.left::before) {
+  left: -56px;
+  right: -16px;
+}
+
+:deep(.cv-port.right::before) {
+  left: -16px;
+  right: -56px;
 }
 
 /* 鼠标在哪半边就只出那一侧的「+」：另一侧彻底让位，避免两个图标同时跟着鼠标跑 */

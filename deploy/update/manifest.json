@@ -1,5 +1,5 @@
 {
-  "version": "1.2.27",
-  "notes": "画布进入恢复上次位置：显式还原视口，平移缩放停 1.2 秒后自动保存",
+  "version": "1.2.28",
+  "notes": "连线端口：活动区改成右侧中段一片区域，不再贴到上下角落",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
