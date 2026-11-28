@@ -5,7 +5,7 @@
 
 - 技术栈：**Vue 3 + Spring Boot 3 + MySQL 8**，浏览器访问，多用户隔离；桌面端 Tauri 打包，数据可完全留在本机
 
-> **换模型 / 接手开发**：先读 `AGENTS.md`（工程约定与验证门禁）和 `HANDOFF.md`（交接快照、踩坑与待办），再按 `.workbuddy/memory/` 的逐日日志追溯过程。交接包不要带 `backend/.env`。
+> **换模型 / 接手开发**：按 `.workbuddy/memory/` 的逐日日志追溯过程与踩坑记录。交接包不要带 `backend/.env`。
 
 ---
 
