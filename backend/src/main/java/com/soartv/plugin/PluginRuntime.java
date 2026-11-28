@@ -800,21 +800,16 @@ public class PluginRuntime {
     }
 
     /**
-     * 参考模式（画布参数面板的「全能参考 / 仅首帧 / 首尾帧 / 主体参考」）决定生成模式，
-     * 各模型统一走这套语义，再由 resolveMode 按模型支持的枚举回退。
+     * 生成模式只由画布面板的「参考模式」决定，不看参考图数量：
+     * 数量不够或超限是素材与模式的匹配问题，交给模型/上游校验，不能在这里偷偷改模式。
      */
-    private String modeForReferenceMode(String referenceMode, int referenceCount) {
-        if (referenceCount <= 0) {
-            // 没有参考图时首帧/首尾帧没有意义，一律文生
-            return "text-to-video";
-        }
+    private String modeForReferenceMode(String referenceMode) {
         return switch (referenceMode == null ? "" : referenceMode) {
             case "first" -> "first-frame";
-            case "firstLast" -> referenceCount >= 2 ? "first-last" : "first-frame";
+            case "firstLast" -> "first-last";
             case "subject" -> "reference";
-            case "all" -> referenceCount >= 2 ? "reference" : "first-frame";
-            // 老数据没有 referenceMode：按数量给最自然的语义
-            default -> referenceCount >= 2 ? "reference" : "first-frame";
+            case "all" -> "reference";
+            default -> "";
         };
     }
 
@@ -825,8 +820,9 @@ public class PluginRuntime {
         String referenceMode = firstText(params, "referenceMode");
         String candidate = firstText(params, "mode");
         if (candidate.isBlank() && video) {
-            candidate = modeForReferenceMode(referenceMode, referenceCount);
+            candidate = modeForReferenceMode(referenceMode);
         }
+        // 老数据没有参考模式：只在这种情况下按素材数量兜底
         if (candidate.isBlank()) {
             if (video) {
                 candidate = referenceCount == 0 ? "text-to-video"
@@ -844,13 +840,10 @@ public class PluginRuntime {
         if (!hit.isBlank()) {
             return hit;
         }
-        // 回退顺序跟着用户选的参考模式走：模型没有该模式时退到语义最接近的一档，
-        // 而不是固定先试 text-to-video（那会发出「有参考图却声明文生」被上游 400）。
+        // 模型没有所选模式时按语义就近回退；仍然不看参考图数量。
         String[] fallbacks;
         if (video) {
-            if (referenceCount <= 0) {
-                fallbacks = new String[]{"text-to-video", "reference", "first-frame", "first-last"};
-            } else if ("first".equals(referenceMode)) {
+            if ("first".equals(referenceMode)) {
                 fallbacks = new String[]{"first-frame", "image-to-video", "reference", "first-last", "text-to-video"};
             } else if ("firstLast".equals(referenceMode)) {
                 fallbacks = new String[]{"first-last", "reference", "first-frame", "text-to-video"};
@@ -858,6 +851,8 @@ public class PluginRuntime {
                 fallbacks = new String[]{"reference", "first-last", "first-frame", "text-to-video"};
             } else if (referenceCount == 1) {
                 fallbacks = new String[]{"first-frame", "image-to-video", "reference", "first-last", "text-to-video"};
+            } else if (referenceCount <= 0) {
+                fallbacks = new String[]{"text-to-video", "reference", "first-frame", "first-last"};
             } else {
                 fallbacks = new String[]{"reference", "first-last", "first-frame", "text-to-video"};
             }
