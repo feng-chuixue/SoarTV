@@ -11,7 +11,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 按模型从服务商官方公开目录返回界面可选项（画幅 / 清晰度 / 时长）。
@@ -29,6 +31,8 @@ public class ModelOptionsService {
     private final RestClient restClient;
     private volatile JsonNode cachedCatalog;
     private volatile long cachedAt;
+    /** 目录刷新中标记：刷新放后台，生成请求只读缓存，绝不被网络拖住。 */
+    private final AtomicBoolean refreshing = new AtomicBoolean(false);
 
     public ModelOptionsService(RestClient restClient) {
         this.restClient = restClient;
@@ -214,31 +218,40 @@ public class ModelOptionsService {
         return null;
     }
 
+    /**
+     * 全量模型目录（约 700KB，来自服务商公开接口）。
+     *
+     * <p>缓存过期时只触发后台刷新、立刻返回旧缓存：这个目录原本在创建任务的同步路径上
+     * （字段核对要读 param_schema），一旦上游慢或不可达，创建接口会被网络请求阻塞，
+     * 前端 60 秒超时、任务根本没提交上去。改成后台拉取后，生成路径不再等网络。
+     */
     private JsonNode catalog() {
         long now = System.currentTimeMillis();
         JsonNode hit = cachedCatalog;
         if (hit != null && now - cachedAt < CACHE_TTL_MS) {
             return hit;
         }
-        synchronized (this) {
-            if (cachedCatalog != null && System.currentTimeMillis() - cachedAt < CACHE_TTL_MS) {
-                return cachedCatalog;
+        if (refreshing.compareAndSet(false, true)) {
+            CompletableFuture.runAsync(this::refreshCatalog);
+        }
+        return hit;
+    }
+
+    private void refreshCatalog() {
+        try {
+            JsonNode fresh = restClient.get()
+                    .uri(ChannelUrl.join(GATEWAY, CATALOG_PATH))
+                    .retrieve()
+                    .body(JsonNode.class);
+            if (fresh != null && fresh.path("models").isArray()) {
+                cachedCatalog = fresh;
+                cachedAt = System.currentTimeMillis();
             }
-            try {
-                JsonNode fresh = restClient.get()
-                        .uri(ChannelUrl.join(GATEWAY, CATALOG_PATH))
-                        .retrieve()
-                        .body(JsonNode.class);
-                if (fresh != null && fresh.path("models").isArray()) {
-                    cachedCatalog = fresh;
-                    cachedAt = System.currentTimeMillis();
-                    return fresh;
-                }
-            } catch (Exception e) {
-                log.warn("拉取官方模型目录失败，界面可选项暂不可用 err={}", e.getMessage());
-            }
-            // 拉取失败但手里有旧缓存时继续用旧数据，不因网络抖动清空。
-            return cachedCatalog;
+        } catch (Exception e) {
+            log.warn("拉取官方模型目录失败，界面可选项暂不可用 err={}", e.getMessage());
+        } finally {
+            refreshing.set(false);
         }
     }
+
 }
