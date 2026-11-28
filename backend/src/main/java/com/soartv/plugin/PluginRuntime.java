@@ -799,12 +799,35 @@ public class PluginRuntime {
         return "";
     }
 
+    /**
+     * 参考模式（画布参数面板的「全能参考 / 仅首帧 / 首尾帧 / 主体参考」）决定生成模式，
+     * 各模型统一走这套语义，再由 resolveMode 按模型支持的枚举回退。
+     */
+    private String modeForReferenceMode(String referenceMode, int referenceCount) {
+        if (referenceCount <= 0) {
+            // 没有参考图时首帧/首尾帧没有意义，一律文生
+            return "text-to-video";
+        }
+        return switch (referenceMode == null ? "" : referenceMode) {
+            case "first" -> "first-frame";
+            case "firstLast" -> referenceCount >= 2 ? "first-last" : "first-frame";
+            case "subject" -> "reference";
+            case "all" -> referenceCount >= 2 ? "reference" : "first-frame";
+            // 老数据没有 referenceMode：按数量给最自然的语义
+            default -> referenceCount >= 2 ? "reference" : "first-frame";
+        };
+    }
+
     private String resolveMode(Map<String, Object> params, String capability, int referenceCount,
                                Map<String, Object> schema) {
         List<String> enums = enumOf(schema, "mode");
+        boolean video = "VIDEO".equalsIgnoreCase(capability);
+        String referenceMode = firstText(params, "referenceMode");
         String candidate = firstText(params, "mode");
+        if (candidate.isBlank() && video) {
+            candidate = modeForReferenceMode(referenceMode, referenceCount);
+        }
         if (candidate.isBlank()) {
-            boolean video = "VIDEO".equalsIgnoreCase(capability);
             if (video) {
                 candidate = referenceCount == 0 ? "text-to-video"
                         : referenceCount == 1 ? "first-frame"
@@ -821,14 +844,18 @@ public class PluginRuntime {
         if (!hit.isBlank()) {
             return hit;
         }
-        boolean video = "VIDEO".equalsIgnoreCase(capability);
-        // 回退顺序必须跟着参考图数量走：原来固定先试 text-to-video，
-        // 2 张图 + 只支持 text-to-video/first-frame/reference 的模型会落成「文生视频」，
-        // 上游看到「有参考图却声明文生」直接 400。
+        // 回退顺序跟着用户选的参考模式走：模型没有该模式时退到语义最接近的一档，
+        // 而不是固定先试 text-to-video（那会发出「有参考图却声明文生」被上游 400）。
         String[] fallbacks;
         if (video) {
             if (referenceCount <= 0) {
                 fallbacks = new String[]{"text-to-video", "reference", "first-frame", "first-last"};
+            } else if ("first".equals(referenceMode)) {
+                fallbacks = new String[]{"first-frame", "image-to-video", "reference", "first-last", "text-to-video"};
+            } else if ("firstLast".equals(referenceMode)) {
+                fallbacks = new String[]{"first-last", "reference", "first-frame", "text-to-video"};
+            } else if ("all".equals(referenceMode) || "subject".equals(referenceMode)) {
+                fallbacks = new String[]{"reference", "first-last", "first-frame", "text-to-video"};
             } else if (referenceCount == 1) {
                 fallbacks = new String[]{"first-frame", "image-to-video", "reference", "first-last", "text-to-video"};
             } else {

@@ -108,7 +108,8 @@ public class PluginParamGuard {
         List<String> fixed = new ArrayList<>();
         List<String> notes = new ArrayList<>();
         // 参考模式（首帧/首尾帧）网关只允许 10 秒内，提交前就压住，别等上游报错
-        int durationCap = "first".equals(String.valueOf(source.get("referenceMode")))
+        String referenceMode = String.valueOf(source.get("referenceMode"));
+        int durationCap = "first".equals(referenceMode) || "firstLast".equals(referenceMode)
                 ? 10 : VIDEO_DURATION_MAX;
         List<String> resolutions = video
                 ? videoResolutions(def, schema) : List.of();
