@@ -15,6 +15,7 @@
       @pointermove="onStagePointerMove"
       @pointerleave="onStageLeave"
       @contextmenu.capture="onStageContextMenuCapture"
+      @wheel.capture="onStageWheelCapture"
     >
       <!-- selection-mode 用 Full：Partial 会让 Vue Flow 每次平移/缩放都遍历全部节点算相交，
            500 节点实测滚轮 P95 从 16.7ms 劣化到 50ms -->
@@ -824,6 +825,49 @@ const isMacPlatform = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigato
 const zoomActivationKey = computed(() =>
   zoomWithWheel.value ? null : (isMacPlatform ? 'Meta' : 'Alt')
 )
+
+/**
+ * Windows 上 Alt + 滚轮缩放。
+ *
+ * Vue Flow 内置的 zoom-activation-key 靠 keydown/keyup 记「Alt 是否按着」，
+ * 窗口还没被点过、或者先按住 Alt 再点回窗口时，那次 keydown 根本没进页面，
+ * 滚轮就退化成平移，得先点一下画布再重新按 Alt。
+ * 这里在捕获阶段直接读 wheel 事件自带的 altKey（系统给的实时状态），
+ * 不看焦点、不依赖键盘事件，任何时候按住 Alt 滚轮都能缩放。
+ */
+function onStageWheelCapture(event: WheelEvent) {
+  if (zoomWithWheel.value || isMacPlatform || !event.altKey) {
+    return
+  }
+  const target = event.target as HTMLElement | null
+  if (target?.closest('input, textarea, select, [contenteditable="true"], .nowheel, .vue-flow__minimap')) {
+    return
+  }
+  event.preventDefault()
+  event.stopPropagation()
+  const stage = stageRef.value
+  if (!stage) {
+    return
+  }
+  // getViewport 的坐标原点在 .vue-flow 容器左上角，缩放中心按它的 rect 算才不偏
+  const host = stage.querySelector<HTMLElement>('.vue-flow') ?? stage
+  const rect = host.getBoundingClientRect()
+  const current = getViewport()
+  // 和 d3-zoom 的 wheelDelta 同一套换算，缩放速度和内置行为保持一致
+  const normalize = event.deltaMode === 1 ? 0.05 : event.deltaMode ? 1 : 0.002
+  const zoom = Math.min(2.6, Math.max(0.12, current.zoom * Math.pow(2, -event.deltaY * normalize)))
+  if (!Number.isFinite(zoom) || zoom === current.zoom) {
+    return
+  }
+  const px = event.clientX - rect.left
+  const py = event.clientY - rect.top
+  const ratio = zoom / current.zoom
+  setViewport(
+    { x: px - (px - current.x) * ratio, y: py - (py - current.y) * ratio, zoom },
+    { duration: 0 }
+  )
+}
+
 const holdSpace = ref(false)
 const toolBeforeSpace = ref<CanvasToolMode>('box-select')
 
