@@ -1,5 +1,5 @@
 {
-  "version": "1.2.31",
-  "notes": "模型渠道：卡片只列已选模型、去掉同步模型；读取模型复用已存密钥；第二步左右分栏",
+  "version": "1.2.32",
+  "notes": "聚创插件同步：MAGI-2 / MAGI-2 特价参数按最新文档更新",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }

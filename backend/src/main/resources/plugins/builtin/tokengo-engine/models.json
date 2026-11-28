@@ -2,7 +2,7 @@
   "source": "https://nexhub.token6688.com/v1/logical-models",
   "guide": "https://nexhub.token6688.com/v1/skills/guide",
   "docs": "https://nexhub.token6688.com/zh-CN/api-docs",
-  "generatedAt": "2026-11-27T05:36:39.394Z",
+  "generatedAt": "2026-11-28T08:52:02.064Z",
   "total": 157,
   "counts": {
     "chat": 73,
@@ -1513,13 +1513,11 @@
       ],
       "params": [
         "aspect_ratio",
-        "audios",
         "count",
         "duration",
         "images",
         "mode",
-        "resolution",
-        "videos"
+        "resolution"
       ],
       "tags": [
         "video",
@@ -3759,7 +3757,7 @@
         "真人"
       ],
       "featured": false,
-      "description": "PixVerse C1：支持真人照片首帧生视频或纯文字生成，5 或 8 秒，720P 或 1080P。竖屏或横屏。"
+      "description": "PixVerse C1：支持真人照片首帧生视频或纯文字生成，3 到 15 秒，720P 或 1080P。竖屏或横屏。"
     },
     {
       "id": "grok-4-20-non-reasoning",
