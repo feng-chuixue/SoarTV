@@ -1075,6 +1075,11 @@ const connectMenu = ref<{
 const vp = ref({ x: 0, y: 0, zoom: 1 })
 /** 提示词放大编辑弹窗：打开时暂停画布快捷键，避免 Delete/Esc 误触发。 */
 const promptEditorOpen = ref(false)
+/**
+ * 右键唤起菜单期间不弹提示词条：右键只是为了操作节点，提示词条会贴着节点下方出现，
+ * 既挡住菜单视野，也让人以为右键带出了编辑框。下次左键交互时自动恢复。
+ */
+const promptBarMuted = ref(false)
 const pickConnectFor = ref<string | null>(null)
 function closePrompt() {
   promptEditorOpen.value = false
@@ -1102,7 +1107,7 @@ function togglePickConnect() {
 }
 
 const promptNode = computed<Node | null>(() => {
-  if (selectedIds.value.length !== 1) {
+  if (promptBarMuted.value || selectedIds.value.length !== 1) {
     return null
   }
   const node = nodes.value.find((item) => item.id === selectedIds.value[0]) ?? null
@@ -1355,6 +1360,7 @@ onMounted(async () => {
   window.addEventListener('keyup', onKeyup)
   window.addEventListener('pointerdown', closeFloating, true)
   window.addEventListener('pointerdown', onCanvasMenuPointerDown)
+  window.addEventListener('pointerdown', onPointerDownUnmutePromptBar)
   await load()
 })
 
@@ -1363,6 +1369,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('keyup', onKeyup)
   window.removeEventListener('pointerdown', closeFloating, true)
   window.removeEventListener('pointerdown', onCanvasMenuPointerDown)
+  window.removeEventListener('pointerdown', onPointerDownUnmutePromptBar)
   if (saveTimer) {
     clearTimeout(saveTimer)
   }
@@ -4696,6 +4703,8 @@ function closeFloating(event: PointerEvent) {
 function onNodeContextMenu(payload: { event: MouseEvent | TouchEvent; node: Node }) {
   const event = payload.event as MouseEvent
   event.preventDefault()
+  // 右键只是选一下目标节点给菜单用，不要连带把提示词条弹出来。
+  promptBarMuted.value = true
   // 右键落在已选中的节点上时要保留整个选区：多选后右键是为了一整套批量操作，
   // 不能一右键就把选区缩成单选（原来就是这样，导致多选后没有「删除选中的」）。
   if (!selectedIds.value.includes(payload.node.id)) {
@@ -4708,6 +4717,21 @@ function onNodeContextMenu(payload: { event: MouseEvent | TouchEvent; node: Node
     nodeId: payload.node.id,
     point: screenToFlowCoordinate({ x: event.clientX, y: event.clientY })
   }
+}
+
+/**
+ * 右键菜单是"临时态"：下一次左键（或点按）恢复提示词条。
+ * 点菜单里的项不算——菜单收起后节点还选着，提示词条会立刻压上来盖住刚操作的位置。
+ */
+function onPointerDownUnmutePromptBar(event: PointerEvent) {
+  if (event.button === 2) {
+    return
+  }
+  const target = event.target as HTMLElement | null
+  if (target?.closest?.('.context-menu')) {
+    return
+  }
+  promptBarMuted.value = false
 }
 
 /** 鼠标位置命中的节点 key（按 DOM 层叠顺序从后往前找，后面的节点压在上面）。 */

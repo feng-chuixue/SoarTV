@@ -12,13 +12,6 @@
     @pointermove="onRootPointerMove"
     @mouseleave="hovered = false"
   >
-    <div
-      v-if="selected && actions.canEdit"
-      class="resize-handle nodrag"
-      title="拖动调整节点大小"
-      @mousedown.stop.prevent="startResize"
-    />
-
     <!-- 打组背板：极简样式，标题可编辑，成员随背板整体拖动 -->
     <div v-if="type === 'FRAME'" class="group-plate">
       <input
@@ -1104,32 +1097,6 @@ const tools = computed<NodeTool[]>(() => {
   return list
 })
 
-/** 右下角手柄：按画布缩放换算位移，直接改节点容器尺寸，松手时记一步历史。 */
-function startResize(event: MouseEvent) {
-  const element = (event.currentTarget as HTMLElement).closest('.cv-node') as HTMLElement | null
-  if (!element) {
-    return
-  }
-  const zoom = actions.zoom() || 1
-  const startX = event.clientX
-  const startY = event.clientY
-  const startWidth = element.getBoundingClientRect().width / zoom
-  const startHeight = element.getBoundingClientRect().height / zoom
-
-  const onMove = (moveEvent: MouseEvent) => {
-    const width = startWidth + (moveEvent.clientX - startX) / zoom
-    const height = startHeight + (moveEvent.clientY - startY) / zoom
-    actions.resize(props.id, width, height)
-  }
-  const onUp = () => {
-    window.removeEventListener('mousemove', onMove)
-    window.removeEventListener('mouseup', onUp)
-    actions.commit()
-  }
-  window.addEventListener('mousemove', onMove)
-  window.addEventListener('mouseup', onUp)
-}
-
 /** 画布可视区会随窗口 / 侧栏变化，量一次不够；胶囊尺寸也要跟内容变化。 */
 let frameObserver: ResizeObserver | null = null
 let toolsObserver: ResizeObserver | null = null
@@ -2184,27 +2151,6 @@ watch(toolsEl, (el) => {
 
 :deep(.cv-port.right:hover) {
   transform: translate(50%, -50%) scale(calc(var(--cv-inv-zoom, 1) * 1.12));
-}
-
-/* 右下角缩放手柄 */
-.resize-handle {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  z-index: 9;
-  width: 12px;
-  height: 12px;
-  /* 手柄中心钉在节点右下角，尺寸按 1/zoom 抵消，缩到 16% 也还是 12px 好点 */
-  transform: translate(50%, 50%) scale(var(--cv-inv-zoom, 1));
-  transform-origin: center center;
-  border: 1.5px solid var(--cv-accent-line);
-  border-radius: 4px;
-  background: var(--cv-node);
-  cursor: nwse-resize;
-}
-
-.resize-handle:hover {
-  background: var(--cv-accent-soft);
 }
 
 /* 有画面的图片 / 视频：素材本体就是卡片，标题浮在它上方（对齐 libTV） */

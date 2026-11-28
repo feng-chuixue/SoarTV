@@ -1,5 +1,5 @@
 {
-  "version": "1.2.38",
-  "notes": "@ 引用支持中文标点触发；Windows 画布 Alt+滚轮缩放、空格平移；取消生成即时生效，不再卡在生成中",
+  "version": "1.2.39",
+  "notes": "右键节点不再弹提示词编辑框；移除节点右下角缩放手柄",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
