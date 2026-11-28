@@ -4,11 +4,17 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.soartv.asset.entity.Asset;
 import com.soartv.asset.mapper.AssetMapper;
+import com.soartv.cloud.client.CloudSyncService;
 import com.soartv.common.BizException;
 import com.soartv.common.ErrorCode;
 import com.soartv.common.PageResult;
+import com.soartv.project.entity.Canvas;
+import com.soartv.project.entity.CanvasNode;
+import com.soartv.project.mapper.CanvasMapper;
+import com.soartv.project.mapper.CanvasNodeMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -19,9 +25,12 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 @Service
@@ -32,16 +41,24 @@ public class AssetService {
     private final AssetMapper assetMapper;
     private final FileStorageService storageService;
     private final CloudAssetPublisher cloudPublisher;
+    /** 上云后回写画布节点，并按需把新快照推给云端（协同方重新拉图才能看到云端地址）。 */
+    private final CanvasMapper canvasMapper;
+    private final CanvasNodeMapper nodeMapper;
+    private final ObjectProvider<CloudSyncService> cloudSyncProvider;
     private final String ffmpegPath;
     private final String ffprobePath;
 
     public AssetService(AssetMapper assetMapper, FileStorageService storageService,
-                        CloudAssetPublisher cloudPublisher,
+                        CloudAssetPublisher cloudPublisher, CanvasMapper canvasMapper,
+                        CanvasNodeMapper nodeMapper, ObjectProvider<CloudSyncService> cloudSyncProvider,
                         @Value("${app.ffmpeg.path:ffmpeg}") String ffmpegPath,
                         @Value("${app.ffmpeg.probe-path:ffprobe}") String ffprobePath) {
         this.assetMapper = assetMapper;
         this.storageService = storageService;
         this.cloudPublisher = cloudPublisher;
+        this.canvasMapper = canvasMapper;
+        this.nodeMapper = nodeMapper;
+        this.cloudSyncProvider = cloudSyncProvider;
         this.ffmpegPath = ffmpegPath;
         this.ffprobePath = ffprobePath;
     }
@@ -545,6 +562,9 @@ public class AssetService {
     /**
      * 批量上云：自己名下（可按项目过滤）仍是本地 /files/ URL 的素材全部转传七牛。
      * 单个失败不中断，结果里给出成功/失败/跳过计数与失败明细。
+     *
+     * <p>素材表之外还要把画布节点里写死的本地地址一起换成云端地址：节点 data 里存的是
+     * 上传当时的 URL，只改素材表的话，协作者拿到的画布仍然指向本机的 /files（对端 404）。
      */
     public Map<String, Object> publishAllToCloud(Long userId, Long projectId) {
         LambdaQueryWrapper<Asset> query = new LambdaQueryWrapper<Asset>()
@@ -558,22 +578,32 @@ public class AssetService {
         int failed = 0;
         int skipped = 0;
         List<String> errors = new java.util.ArrayList<>();
+        // 旧本地地址 → 云端地址；按替换顺序保存，画布节点里命中的全部改写
+        Map<String, String> rewrites = new LinkedHashMap<>();
+        Set<Long> projectIds = new LinkedHashSet<>();
         for (Asset asset : assets) {
+            if (asset.getProjectId() != null) {
+                projectIds.add(asset.getProjectId());
+            }
             if (!isLocalFileUrl(asset.getUrl())) {
                 skipped++;
                 continue;
             }
             try {
-                String remote = publishAssetUrl(userId, asset.getUrl());
+                String oldUrl = asset.getUrl();
+                String remote = publishAssetUrl(userId, oldUrl);
                 if (remote == null) {
                     skipped++;   // 云存储未启用 / 超限等，保持本地
                     continue;
                 }
                 asset.setUrl(remote);
+                rewrites.put(oldUrl, remote);
                 if (asset.getThumbUrl() != null && isLocalFileUrl(asset.getThumbUrl())) {
-                    String thumb = publishAssetUrl(userId, asset.getThumbUrl());
+                    String oldThumb = asset.getThumbUrl();
+                    String thumb = publishAssetUrl(userId, oldThumb);
                     if (thumb != null) {
                         asset.setThumbUrl(thumb);
+                        rewrites.put(oldThumb, thumb);
                     }
                 }
                 assetMapper.updateById(asset);
@@ -583,12 +613,60 @@ public class AssetService {
                 errors.add(asset.getName() + "：" + e.getMessage());
             }
         }
+        int nodesUpdated = rewriteCanvasNodes(projectId == null ? projectIds : Set.of(projectId), rewrites);
         Map<String, Object> out = new java.util.LinkedHashMap<>();
         out.put("published", published);
         out.put("failed", failed);
         out.put("skipped", skipped);
+        out.put("nodesUpdated", nodesUpdated);
         out.put("errors", errors);
         return out;
+    }
+
+    /**
+     * 把画布节点 data 里的本地素材地址换成云端地址，并把改过的画布推一版云端快照。
+     * 云同步服务按条件装配（桌面端未开云端时不存在），用 Provider 容忍缺位。
+     */
+    private int rewriteCanvasNodes(Set<Long> projectIds, Map<String, String> rewrites) {
+        if (rewrites.isEmpty() || projectIds.isEmpty()) {
+            return 0;
+        }
+        List<Canvas> canvases = canvasMapper.selectList(new LambdaQueryWrapper<Canvas>()
+                .eq(Canvas::getDeleted, 0)
+                .in(Canvas::getProjectId, projectIds));
+        int changedNodes = 0;
+        for (Canvas canvas : canvases) {
+            List<CanvasNode> nodes = nodeMapper.selectList(new LambdaQueryWrapper<CanvasNode>()
+                    .eq(CanvasNode::getCanvasId, canvas.getId())
+                    .eq(CanvasNode::getDeleted, 0));
+            boolean changed = false;
+            for (CanvasNode node : nodes) {
+                String data = node.getData();
+                if (data == null || data.isEmpty()) {
+                    continue;
+                }
+                String next = data;
+                for (Map.Entry<String, String> rewrite : rewrites.entrySet()) {
+                    if (next.contains(rewrite.getKey())) {
+                        next = next.replace(rewrite.getKey(), rewrite.getValue());
+                    }
+                }
+                if (!next.equals(data)) {
+                    node.setData(next);
+                    nodeMapper.updateById(node);
+                    changedNodes++;
+                    changed = true;
+                }
+            }
+            if (changed) {
+                CloudSyncService sync = cloudSyncProvider.getIfAvailable();
+                if (sync != null) {
+                    sync.pushImmediately(canvas.getId());
+                }
+                log.info("素材上云：画布 {} 的节点地址已改写并推送云端快照", canvas.getId());
+            }
+        }
+        return changedNodes;
     }
 
     /** 本地 /files/ URL → 七牛公开 URL。非本地地址或未启用云存储返回 null（保持原样）。 */

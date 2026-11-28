@@ -393,10 +393,11 @@ async function publishAssets(binding: CloudBinding) {
   busyPublishId.value = binding.projectId
   try {
     const result = await assetApi.publishAllCloud(binding.projectId)
+    const nodes = result.nodesUpdated > 0 ? `，并更新了 ${result.nodesUpdated} 个画布节点` : ''
     if (result.published > 0 && result.failed === 0) {
-      ElMessage.success(`已上传 ${result.published} 个素材到云存储`)
+      ElMessage.success(`已上传 ${result.published} 个素材到云存储${nodes}`)
     } else if (result.published > 0) {
-      ElMessage.warning(`上传 ${result.published} 个成功，${result.failed} 个失败`)
+      ElMessage.warning(`上传 ${result.published} 个成功，${result.failed} 个失败${nodes}`)
     } else if (result.failed > 0) {
       ElMessage.error(result.errors[0] || `上传失败（${result.failed} 个）`)
     } else {

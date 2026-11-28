@@ -116,7 +116,7 @@ export const assetApi = {
     unwrap<AssetView>(http.post(`/assets/${id}/cloud`)),
   /** 批量上云：自己名下（可按项目过滤）仍是本地地址的素材全部转传七牛。 */
   publishAllCloud: (projectId?: number) =>
-    unwrap<{ published: number; failed: number; skipped: number; errors: string[] }>(
+    unwrap<{ published: number; failed: number; skipped: number; nodesUpdated: number; errors: string[] }>(
       http.post('/assets/cloud-publish', { projectId })
     ),
   remove: (id: number) => http.delete(`/assets/${id}`)
