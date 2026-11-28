@@ -8,6 +8,7 @@ import com.soartv.plugin.PluginDtos.InstallRequest;
 import com.soartv.plugin.PluginDtos.PluginDetail;
 import com.soartv.plugin.PluginDtos.PluginInterfaceItem;
 import com.soartv.plugin.PluginDtos.PluginModelItem;
+import com.soartv.plugin.PluginDtos.ParamCheckResult;
 import com.soartv.plugin.PluginDtos.PluginView;
 import com.soartv.plugin.PluginDtos.PresetView;
 import com.soartv.plugin.PluginDtos.ProtocolView;
@@ -39,10 +40,12 @@ public class PluginController {
 
     private final PluginService plugins;
     private final PluginRuntime runtime;
+    private final PluginParamGuard paramGuard;
 
-    public PluginController(PluginService plugins, PluginRuntime runtime) {
+    public PluginController(PluginService plugins, PluginRuntime runtime, PluginParamGuard paramGuard) {
         this.plugins = plugins;
         this.runtime = runtime;
+        this.paramGuard = paramGuard;
     }
 
     @GetMapping
@@ -116,6 +119,23 @@ public class PluginController {
                         "attachment; filename=\"" + pluginId.replaceAll("[^a-zA-Z0-9._-]", "_") + ".json\"")
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(body);
+    }
+
+    /**
+     * 提交流程第二步的可见版本：用插件清单核对待发字段，返回归一后的参数与丢弃/纠正明细。
+     * 生成任务在服务端自己也会跑一遍同样的核对，这里只是让人能提前看到结果。
+     */
+    @PostMapping("/param-check")
+    public ApiResponse<ParamCheckResult> checkParams(@RequestBody TryRequest request) {
+        Long userId = SecurityUtils.currentUserId();
+        ProviderDef def = request.protocol() == null || request.protocol().isBlank()
+                ? null : plugins.providerFor(userId, request.protocol());
+        java.util.Map<String, Object> options = request.options() == null
+                ? java.util.Map.of() : request.options();
+        PluginParamGuard.Report report = paramGuard.verify(def, request.model(), request.baseUrl(),
+                request.capability(), options);
+        return ApiResponse.ok(new ParamCheckResult(report.params(), report.dropped(), report.fixed(),
+                report.notes(), report.byPlugin(), report.providerId()));
     }
 
     /** 离线试跑：按插件清单拼出将要发出的请求，核对字段位置，不产生费用。 */

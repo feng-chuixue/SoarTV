@@ -13,6 +13,10 @@ import com.soartv.model.entity.ModelChannel;
 import com.soartv.model.entity.ModelEntry;
 import com.soartv.model.mapper.ModelChannelMapper;
 import com.soartv.model.mapper.ModelEntryMapper;
+import com.soartv.plugin.PluginDtos.ProviderDef;
+import com.soartv.plugin.PluginParamGuard;
+import com.soartv.plugin.PluginProtocolResolver;
+import com.soartv.plugin.PluginService;
 import com.soartv.project.NodeStateService;
 import com.soartv.project.ProjectService;
 import com.soartv.skill.SkillService;
@@ -38,10 +42,15 @@ public class JobService {
     private final SkillService skillService;
     private final ObjectMapper objectMapper;
     private final ProjectService projectService;
+    private final PluginProtocolResolver pluginResolver;
+    private final PluginService pluginService;
+    private final PluginParamGuard paramGuard;
 
     public JobService(GenerationJobMapper jobMapper, ModelChannelMapper channelMapper, ModelEntryMapper entryMapper,
                       NodeStateService nodeStateService, AssetService assetService, JobExecutor jobExecutor,
-                      SkillService skillService, ObjectMapper objectMapper, ProjectService projectService) {
+                      SkillService skillService, ObjectMapper objectMapper, ProjectService projectService,
+                      PluginProtocolResolver pluginResolver, PluginService pluginService,
+                      PluginParamGuard paramGuard) {
         this.jobMapper = jobMapper;
         this.channelMapper = channelMapper;
         this.entryMapper = entryMapper;
@@ -51,6 +60,9 @@ public class JobService {
         this.skillService = skillService;
         this.objectMapper = objectMapper;
         this.projectService = projectService;
+        this.pluginResolver = pluginResolver;
+        this.pluginService = pluginService;
+        this.paramGuard = paramGuard;
     }
 
     public JobDtos.JobView create(Long userId, JobDtos.CreateJobRequest req) {
@@ -79,7 +91,7 @@ public class JobService {
         job.setChannelId(channel.getId());
         job.setModelKey(model.getModelKey());
         job.setPrompt(promptWithSkill(userId, req));
-        job.setParams(writeParams(req));
+        job.setParams(writeParams(userId, channel, model.getModelKey(), capability, req));
         job.setStatus("QUEUED");
         job.setProgress(0);
         job.setRetryCount(0);
@@ -200,7 +212,12 @@ public class JobService {
         return "【技能指令】\n" + instruction + "\n\n【本次任务】\n" + base;
     }
 
-    private String writeParams(JobDtos.CreateJobRequest req) {
+    /**
+     * 提交流程第一步的收口：先按插件清单核对字段，归一后的参数再入库。
+     * 非法参数在创建任务时就报错（不会留下一个注定失败的任务），执行时还会再核对一次。
+     */
+    private String writeParams(Long userId, ModelChannel channel, String modelKey, String capability,
+                               JobDtos.CreateJobRequest req) {
         Map<String, Object> params = new java.util.LinkedHashMap<>();
         if (req.params() != null) {
             params.putAll(req.params());
@@ -211,6 +228,16 @@ public class JobService {
         if (req.skillId() != null) {
             params.put("skillId", req.skillId());
         }
+        ProviderDef def = null;
+        String protocol = pluginResolver.resolve(userId, channel, modelKey);
+        if (protocol != null) {
+            def = pluginService.providerFor(userId, protocol);
+        }
+        PluginParamGuard.Report report = paramGuard.verify(def, modelKey, channel.getBaseUrl(), capability, params);
+        if (!report.fixed().isEmpty() || !report.dropped().isEmpty()) {
+            log.info("提交前字段核对 userId={} 模型={} {}", userId, modelKey, report.summary());
+        }
+        params = new java.util.LinkedHashMap<>(report.params());
         try {
             return objectMapper.writeValueAsString(params);
         } catch (Exception e) {

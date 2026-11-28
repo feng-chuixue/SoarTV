@@ -498,7 +498,8 @@ node tools/verify-providers.mjs    # 终端 B：跑完整 21 项断言
 | DELETE | `/api/plugins/{id}` | 卸载（内置接口只能停用） |
 | GET | `/api/plugins/{id}/package` | 导出清单 JSON |
 | POST | `/api/plugins/try` | 离线试跑：拼出请求，不调用服务商 |
-| POST | `/api/jobs` | 提交生成任务 |
+| POST | `/api/plugins/param-check` | 字段核对：按插件清单比一遍待发参数，返回归一结果、丢弃与纠正明细 |
+| POST | `/api/jobs` | 提交生成任务（先按插件清单核对字段，参数不可用直接 400） |
 | GET | `/api/jobs/{id}`、`/api/jobs?canvasId=` | 任务详情 / 列表（可按画布过滤，供生成历史使用） |
 | POST | `/api/jobs/{id}/cancel` | 取消任务 |
 | GET/POST | `/api/assets` | 素材列表 / 上传 |

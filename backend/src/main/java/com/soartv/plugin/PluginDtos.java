@@ -55,6 +55,11 @@ public final class PluginDtos {
     public record ConfigRequest(Map<String, Object> config) {
     }
 
+    /** 字段核对结果：提交前用插件清单比一遍参数，插件不认识的不发、类型与枚举按声明纠正。 */
+    public record ParamCheckResult(Map<String, Object> params, List<String> dropped, List<String> fixed,
+                                   List<String> notes, boolean byPlugin, String providerId) {
+    }
+
     /** 离线试跑：只拼出将要发出的请求，不真的调用服务商。 */
     public record TryRequest(String protocol, String baseUrl, String apiKey, String model, String prompt,
                              String capability, Map<String, Object> options) {

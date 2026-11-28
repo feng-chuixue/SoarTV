@@ -22,6 +22,7 @@ import com.soartv.model.mapper.ModelChannelMapper;
 import com.soartv.plugin.PluginDtos.ProviderDef;
 import com.soartv.plugin.PluginProtocolResolver;
 import com.soartv.plugin.MediaReferenceResolver;
+import com.soartv.plugin.PluginParamGuard;
 import com.soartv.plugin.PluginRuntime;
 import com.soartv.plugin.PluginService;
 import com.soartv.project.NodeStateService;
@@ -65,6 +66,7 @@ public class JobExecutor {
     private final PluginService pluginService;
     private final PluginRuntime pluginRuntime;
     private final MediaReferenceResolver referenceResolver;
+    private final PluginParamGuard paramGuard;
 
     public JobExecutor(GenerationJobMapper jobMapper, ModelChannelMapper channelMapper, CryptoService cryptoService,
                        FileStorageService storageService, AssetService assetService, NodeStateService nodeStateService,
@@ -72,7 +74,7 @@ public class JobExecutor {
                        AppProperties appProperties, List<VideoProvider> videoProviders,
                        List<AudioProvider> audioProviders, PluginProtocolResolver pluginResolver,
                        PluginService pluginService, PluginRuntime pluginRuntime,
-                       MediaReferenceResolver referenceResolver) {
+                       MediaReferenceResolver referenceResolver, PluginParamGuard paramGuard) {
         this.jobMapper = jobMapper;
         this.channelMapper = channelMapper;
         this.cryptoService = cryptoService;
@@ -90,6 +92,7 @@ public class JobExecutor {
         this.pluginService = pluginService;
         this.pluginRuntime = pluginRuntime;
         this.referenceResolver = referenceResolver;
+        this.paramGuard = paramGuard;
     }
 
     @Async("generationExecutor")
@@ -110,18 +113,23 @@ public class JobExecutor {
             }
             String apiKey = cryptoService.decrypt(channel.getApiKeyCipher());
             Map<String, Object> params = readParams(job.getParams());
-            // 视频时长在服务端统一兜底：历史节点可能存着 30，走插件时不会有人再夹一次，
-            // 网关会直接 400「duration is outside the model's configured range」。
-            normalizeVideoDuration(job.getCapability(), params);
 
             // 选了具体接口插件时按清单执行；没选就走原来的内置 Provider，老配置不受影响。
             String pluginProtocol = pluginResolver.resolve(job.getUserId(), channel, job.getModelKey());
+            ProviderDef def = null;
             if (pluginProtocol != null) {
-                ProviderDef def = pluginService.providerFor(job.getUserId(), pluginProtocol);
+                def = pluginService.providerFor(job.getUserId(), pluginProtocol);
                 if (def == null) {
                     throw BizException.badRequest("接口类型未安装或已停用：" + pluginProtocol
                             + "，请到插件中心启用对应接口插件");
                 }
+            }
+
+            // 提交流程第二步：先拿插件清单核对待发字段，再提交模型。
+            // 历史节点存过 duration=30、resolution=2k 这类值，直接透传只会换来上游一句 400。
+            params = verifiedParams(job, def, channel.getBaseUrl(), params);
+
+            if (def != null) {
                 try {
                     runByPlugin(job, channel, apiKey, params, def);
                 } catch (BizException e) {
@@ -316,27 +324,32 @@ public class JobExecutor {
         }
     }
 
-    /** 把视频时长夹到网关允许的 1~15 整数（参考模式 1~10 由网关再收一次）。 */
-    private void normalizeVideoDuration(String capability, Map<String, Object> params) {
-        if (!"VIDEO".equalsIgnoreCase(String.valueOf(capability))) {
-            return;
-        }
-        Object raw = params.get("duration");
-        double value;
+    /**
+     * 提交流程第二步：字段核对。
+     *
+     * <p>有插件时按插件清单声明（provider.parameters + 模板里的 request.*）过滤：插件不认识的字段
+     * 不发给上游，类型与枚举按清单/模型目录纠正；没插件时按内置规则夹一遍 duration / resolution /
+     * aspectRatio。核对结果只写日志，不掩盖问题——上游真拒绝了照样报错。
+     */
+    private Map<String, Object> verifiedParams(GenerationJob job, ProviderDef def, String channelBaseUrl,
+                                               Map<String, Object> params) {
+        PluginParamGuard.Report report;
         try {
-            value = Double.parseDouble(String.valueOf(raw));
+            report = paramGuard.verify(def, job.getModelKey(), channelBaseUrl, job.getCapability(), params);
+        } catch (BizException e) {
+            // 字段核对明确判定参数不可用：直接失败并说清原因，不退回原始参数硬发
+            throw e;
         } catch (Exception e) {
-            value = 5;
+            log.warn("字段核对异常，按原参数提交 jobId={}: {}", job.getId(), e.getMessage());
+            return params;
         }
-        // 下界取 5：聚创 H3 实测提交 4 会回 400「duration is outside the model's configured range」，
-        // 目录里虽然写了 4~15，但实际线路上 4 不被接受。
-        int clamped = (int) Math.min(15, Math.max(5, Math.round(value)));
-        log.info("视频时长归一 jobId 由 {} → {}", raw, clamped);
-        params.put("duration", String.valueOf(clamped));
-        if (clamped > 10 && "first".equals(String.valueOf(params.get("referenceMode")))) {
-            // 参考模式（首帧/首尾帧）网关只允许 10 秒内
-            params.put("duration", "10");
+        log.info("字段核对 jobId={} 插件={} 能力={} 模型={} {}", job.getId(),
+                def == null ? "内置" : def.providerId(), job.getCapability(), job.getModelKey(),
+                report.summary());
+        if (!report.fixed().isEmpty() || !report.dropped().isEmpty()) {
+            log.info("字段核对结果 jobId={} 提交字段={}", job.getId(), report.params().keySet());
         }
+        return new LinkedHashMap<>(report.params());
     }
 
     /** 渠道回的错误是否属于「接口路径/协议不对」，可以用来决定回退。 */
