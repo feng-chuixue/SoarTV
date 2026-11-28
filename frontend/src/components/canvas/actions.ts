@@ -185,6 +185,8 @@ export interface CanvasNodeData {
   shots?: ShotRow[]
   /** 生成配置节点：下游参数 */
   config?: { size: string; duration: string; negativePrompt: string; suffix: string }
+  /** 创建者标记：协同画布上用来区分节点是谁建的（随画布数据保存并同步给协作者） */
+  createdBy?: { id: number; name: string; color: string } | null
   [key: string]: unknown
 }
 

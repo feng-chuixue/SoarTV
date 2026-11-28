@@ -109,6 +109,16 @@
           <el-icon :size="11"><ArrowRight /></el-icon>
         </button>
       </div>
+      <span
+        v-if="creator"
+        class="creator-badge nodrag"
+        :style="{ '--creator-color': creator.color }"
+        :title="`${creator.name} 创建`"
+        @mousedown.stop
+        @dblclick.stop
+      >
+        {{ creator.initial }}
+      </span>
       <span class="status-dot" :class="statusKey" :title="statusText" />
     </header>
 
@@ -963,6 +973,16 @@ function upscaleHint() {
   actions.notify('AI 超分通道尚未接入，先用「图生图」重新生成更高清的版本', 'info')
 }
 const promptShort = computed(() => (props.data.prompt || '').replace(/\s+/g, ' ').trim().slice(0, 54))
+/** 创建者徽标：协同画布上按人区分节点；旧数据没有 createdBy 就不显示 */
+const creator = computed(() => {
+  const raw = props.data.createdBy as { name?: string; color?: string } | null | undefined
+  const name = (raw?.name || '').trim()
+  if (!name) {
+    return null
+  }
+  return { name, color: raw?.color || '#6ea8ff', initial: (Array.from(name)[0] ?? '?').toUpperCase() }
+})
+
 const statusText = computed(
   () => ({ idle: '就绪', running: '生成中', done: '已完成', error: '生成失败' })[statusKey.value] ?? ''
 )
@@ -1328,6 +1348,25 @@ watch(toolsEl, (el) => {
   height: 6px;
   border-radius: 50%;
   background: var(--cv-faint);
+}
+
+/* 创建者徽标：协同画布上区分节点是谁建的，颜色跟着人走 */
+.creator-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: var(--creator-color, #6ea8ff);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0;
+  user-select: none;
+  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.22);
 }
 
 .status-dot.running {

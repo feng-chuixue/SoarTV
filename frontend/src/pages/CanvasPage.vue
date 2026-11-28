@@ -752,9 +752,11 @@ import type { CanvasToolMode } from '@/components/canvas/toolMode'
 import { useGraphHistory } from '@/composables/useGraphHistory'
 import { exportCanvasZip } from '@/utils/canvasFile'
 import { CanvasCollab, type CollabNodeState, type CollabOp, type CollabPeer, type CollabStatus } from '@/utils/collab'
+import { useAuthStore } from '@/stores/auth'
 
 const route = useRoute()
 const router = useRouter()
+const auth = useAuthStore()
 const { screenToFlowCoordinate, fitView, zoomIn, zoomOut, setViewport, getViewport, setCenter, updateNode, findNode: findGraphNode } =
   useVueFlow()
 
@@ -2267,6 +2269,26 @@ function ensureEditable(): boolean {
   return false
 }
 
+/** 节点创建者标记的配色：同一个 userId 在任何一端都得到同一个颜色 */
+const CREATOR_COLORS = ['#6ea8ff', '#f0a35e', '#7cc98d', '#c58cf0', '#e8799e', '#5fc7c7', '#d4b95e', '#9aa4f5']
+
+function colorOfCreator(userId: number): string {
+  return CREATOR_COLORS[Math.abs(Math.trunc(userId)) % CREATOR_COLORS.length]
+}
+
+/** 给新建节点打上「谁建的」标记：协同画布上按人显示不同颜色的小徽标 */
+function creatorTag(): { id: number; name: string; color: string } | null {
+  const user = auth.user
+  if (!user) {
+    return null
+  }
+  const name = (user.nickname || user.username || '').trim()
+  if (!name) {
+    return null
+  }
+  return { id: user.id, name, color: colorOfCreator(user.id) }
+}
+
 function addNode(type: string, preset: Partial<CanvasNodeData> = {}, position?: { x: number; y: number }) {
   const spec = specOf(type)
   const rect = stageRef.value?.getBoundingClientRect()
@@ -2282,7 +2304,7 @@ function addNode(type: string, preset: Partial<CanvasNodeData> = {}, position?: 
     type,
     position: { x: Math.round(center.x - spec.size.width / 2 + offset), y: Math.round(center.y - spec.size.height / 2 + offset) },
     style: { width: `${spec.size.width}px`, height: `${spec.size.height}px` },
-    data: { ...defaultData(type), title: '', ...preset }
+    data: { ...defaultData(type), title: '', ...preset, createdBy: preset.createdBy ?? creatorTag() }
   }
   // 选中态以 Vue Flow 的 node.selected 为准：直接在模型节点上标记，
   // 否则下方 selected 位图 watcher 会用全 false 位图把选中清掉，新节点不出浮层。
@@ -2946,6 +2968,8 @@ function cloneNodesWithEdges(sourceIds: string[], offset: { x: number; y: number
     copy.jobId = null
     // 副本加后缀，一眼能分清来源
     copy.title = copy.title?.trim() ? `${copy.title.trim()}_副本` : copy.title
+    // 副本算当前用户建的（复制别人的节点后，标记跟着变成自己）
+    copy.createdBy = creatorTag()
     const size = nodeSize(source)
     nodes.value.push({
       id: newId,
@@ -3094,6 +3118,8 @@ function pasteClipboard() {
     newIds.push(newId)
     const data = JSON.parse(JSON.stringify(item.data)) as CanvasNodeData
     data.title = data.title?.trim() ? `${data.title.trim()}_copy` : data.title
+    // 粘贴出来的节点算当前用户建的
+    data.createdBy = creatorTag()
     // 副本重新开始：不带原来的任务与进度，避免重复轮询
     data.status = 'IDLE'
     data.progress = 0
