@@ -32,7 +32,7 @@
         :selection-mode="SelectionMode.Full"
         :pan-on-scroll="!zoomWithWheel"
         :zoom-on-scroll="zoomWithWheel"
-        :zoom-activation-key-code="zoomWithWheel ? null : 'Meta'"
+        :zoom-activation-key-code="zoomActivationKey"
         :zoom-on-pinch="toolMode === 'box-select'"
         :delete-key-code="null"
         :multi-selection-key-code="['Meta', 'Control', 'Shift']"
@@ -813,11 +813,17 @@ const saveLabel = computed(() => {
 const appearance = ref<AppearanceState>(readAppearance())
 const toolMode = ref<CanvasToolMode>('box-select')
 /**
- * libTV 式交互：普通滚轮只平移画布，按住 ⌘/Ctrl 才缩放。
+ * libTV 式交互：普通滚轮只平移画布，按住缩放键才缩放。
  * 缩放每帧触发 Vue Flow 全图相交计算，资产多时明显卡顿，所以不再让普通滚轮直接缩放。
+ * 缩放键按平台取：macOS 是 ⌘（Meta）；Windows 上 Meta 是 Win 键、按不到也按不惯，
+ * 改用 Alt。空格键两边一致：按住切平移，松开回到原来的工具。
  * appearance.wheelZoom 保留为旧习惯开关（用户主动开启才生效）。
  */
 const zoomWithWheel = computed(() => appearance.value.wheelZoom)
+const isMacPlatform = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent)
+const zoomActivationKey = computed(() =>
+  zoomWithWheel.value ? null : (isMacPlatform ? 'Meta' : 'Alt')
+)
 const holdSpace = ref(false)
 const toolBeforeSpace = ref<CanvasToolMode>('box-select')
 
@@ -3386,7 +3392,8 @@ function pollJob(jobId: number, nodeId: string) {
   const started = Date.now()
   const tick = async () => {
     const node = findNode(nodeId)
-    if (!node) {
+    // 节点没了、或者 jobId 已经换过（取消后清空 / 重新发起），这一轮就作废
+    if (!node || Number(node.data.jobId ?? 0) !== jobId) {
       pollTimers.delete(nodeId)
       return
     }
@@ -3397,9 +3404,19 @@ function pollJob(jobId: number, nodeId: string) {
         pollTimers.delete(nodeId)
         return
       }
-      if (job.status === 'FAILED' || job.status === 'CANCELED') {
+      if (job.status === 'CANCELED') {
+        // 取消是用户主动行为，节点回到可再次生成的状态，不画成红色错误
+        node.data.status = 'IDLE'
+        node.data.progress = 0
+        node.data.jobId = null
+        node.data.error = ''
+        pollTimers.delete(nodeId)
+        commit()
+        return
+      }
+      if (job.status === 'FAILED') {
         node.data.status = 'ERROR'
-        node.data.error = job.errorMessage || '任务已取消'
+        node.data.error = job.errorMessage || '生成失败'
         ElMessage.error(node.data.error)
         pollTimers.delete(nodeId)
         commit()
@@ -3467,19 +3484,44 @@ function parseShots(text: string): ShotRow[] {
   }
 }
 
+function stopPolling(nodeId: string) {
+  const timer = pollTimers.get(nodeId)
+  if (timer) {
+    clearTimeout(timer)
+    pollTimers.delete(nodeId)
+  }
+}
+
+/** 取消生成：先停轮询再叫后端，避免本地轮询把状态又改回 RUNNING。 */
 function cancelRun(nodeId: string) {
   const node = findNode(nodeId)
-  if (!node?.data.jobId) {
+  if (!node) {
     return
   }
+  const releaseNode = () => {
+    stopPolling(nodeId)
+    node.data.status = 'IDLE'
+    node.data.progress = 0
+    node.data.jobId = null
+    node.data.error = ''
+    commit()
+    notify('已取消这次生成', 'info')
+  }
+  // 刷新后恢复出来的「生成中」节点可能没有 jobId：以前这里直接 return，点了毫无反应。
+  if (!node.data.jobId) {
+    releaseNode()
+    return
+  }
+  const jobId = node.data.jobId
+  stopPolling(nodeId)
   jobApi
-    .cancel(node.data.jobId)
-    .then(() => {
-      node.data.status = 'ERROR'
-      node.data.error = '已取消'
-      notify('已取消这次生成', 'info')
+    .cancel(jobId)
+    .then(releaseNode)
+    .catch((e) => {
+      // 取消失败时把轮询接回去，别让节点卡在「生成中」
+      pollJob(jobId, nodeId)
+      ElMessage.error(apiErrorMessage(e))
     })
-    .catch((e) => ElMessage.error(apiErrorMessage(e)))
 }
 
 /* ---------- 分镜派生 ---------- */
@@ -5152,7 +5194,8 @@ function onKeydown(event: KeyboardEvent) {
     }
     return
   }
-  if (event.code === 'Space') {
+  // 空格按住 = 临时平移（Windows / macOS 一致）；在输入框里要留给空格本身
+  if (event.code === 'Space' && !editing) {
     event.preventDefault()
     if (!holdSpace.value) {
       toolBeforeSpace.value = toolMode.value

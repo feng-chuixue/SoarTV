@@ -315,7 +315,7 @@ public class PluginRuntime {
                 if (aborted != null && aborted.getAsBoolean()) {
                     throw new JobCanceledException();
                 }
-                sleep(Math.max(500L, pollIntervalMillis));
+                sleep(Math.max(500L, pollIntervalMillis), aborted);
                 attempt++;
                 if (progress != null) {
                     progress.accept(Math.min(85, 20 + attempt * 5));
@@ -1156,11 +1156,26 @@ public class PluginRuntime {
         return current.getMessage() == null ? e.toString() : current.getMessage();
     }
 
-    private void sleep(long millis) {
-        try {
-            Thread.sleep(millis);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+    /**
+     * 可中断的等待：把整段轮询间隔切成 250ms 小片，每片先看一次取消标记。
+     * 否则用户点取消要等完整个 poll 间隔（常见 5–10 秒）才停，看起来像「取消失败」。
+     */
+    private void sleep(long millis, BooleanSupplier aborted) {
+        long end = System.currentTimeMillis() + Math.max(200L, millis);
+        long remaining = end - System.currentTimeMillis();
+        while (remaining > 0) {
+            if (aborted != null && aborted.getAsBoolean()) {
+                throw new JobCanceledException();
+            }
+            try {
+                Thread.sleep(Math.min(250L, remaining));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new JobCanceledException();
+            }
+            remaining = end - System.currentTimeMillis();
+        }
+        if (aborted != null && aborted.getAsBoolean()) {
             throw new JobCanceledException();
         }
     }

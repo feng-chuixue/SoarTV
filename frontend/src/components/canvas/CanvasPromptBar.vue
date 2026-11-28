@@ -749,7 +749,10 @@ function updateMentionPos() {
 function onRichInput() {
   syncFromDom()
   const before = textBeforeCaret()
-  const match = /(^|\s)@([^\s@]*)$/.exec(before)
+  // @ 的边界不能只认空格：中文稿子里「侧面平视，@机组」前面是逗号，
+  // 用 (^|\s) 会导致面板根本不弹。改成「前面不是字母/数字/@」即触发，
+  // 既能盖住中英文标点与汉字，又不会在邮箱 foo@bar 里误弹。
+  const match = /(^|[^\w@])@([^\s@]*)$/.exec(before)
   mentionWhere.value = 'bar'
   if (!match) {
     mentionOpen.value = false

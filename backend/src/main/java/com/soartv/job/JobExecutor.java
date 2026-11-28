@@ -145,6 +145,12 @@ public class JobExecutor {
                 runBuiltin(job, channel, apiKey, params);
             }
 
+            // 生成跑完但用户中途点了取消：结果直接丢弃，不回写节点也不改状态。
+            // 没有这一步的话，取消后正在收尾的任务仍会把产物落回画布，看起来像「取消没生效」。
+            if (isCanceled(jobId)) {
+                log.info("任务已被取消，丢弃本次生成结果 jobId={}", jobId);
+                return;
+            }
             job.setStatus("SUCCEEDED");
             job.setProgress(100);
             job.setFinishedAt(LocalDateTime.now());

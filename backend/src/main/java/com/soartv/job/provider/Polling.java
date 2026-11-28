@@ -46,16 +46,27 @@ public final class Polling {
             }
             attempt++;
             request.report(Math.min(85, 20 + attempt * 5));
-            sleep(request.pollIntervalMillis());
+            sleep(request.pollIntervalMillis(), request);
         }
     }
 
-    private static void sleep(long millis) {
-        try {
-            Thread.sleep(Math.max(200, millis));
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new JobCanceledException();
+    /**
+     * 可中断的等待：把轮询间隔切成 250ms 小片，每片先问一次取消标记。
+     * 整段 Thread.sleep 会让「取消」最多要等一个完整轮询间隔才生效。
+     */
+    private static void sleep(long millis, ProviderRequest request) {
+        long end = System.currentTimeMillis() + Math.max(200L, millis);
+        long remaining = end - System.currentTimeMillis();
+        while (remaining > 0) {
+            request.checkAborted();
+            try {
+                Thread.sleep(Math.min(250L, remaining));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new JobCanceledException();
+            }
+            remaining = end - System.currentTimeMillis();
         }
+        request.checkAborted();
     }
 }

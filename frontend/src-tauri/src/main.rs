@@ -38,7 +38,17 @@ fn main() {
     let backend: Arc<Mutex<Option<Backend>>> = Arc::new(Mutex::new(None));
     let backend_for_setup = Arc::clone(&backend);
 
-    let app = tauri::Builder::default()
+    // macOS 上 Tauri 默认会装一整套 AppKit 菜单，其中 Edit 里的
+    // Undo/Redo/Cut/Copy/Paste/Select All 绑定着 ⌘Z / ⇧⌘Z / ⌘X / ⌘C / ⌘V / ⌘A，
+    // 这些原生菜单项会在 responder chain 上先把按键吃掉，WKWebView 里的
+    // keydown 根本收不到 —— 画布的撤销、复制粘贴、全选因此全部失效。
+    // 所以这里自己拼一份不包含 Edit 的菜单，系统快捷键（⌘Q / ⌘W / ⌘M）保留。
+    #[cfg(target_os = "macos")]
+    let builder = tauri::Builder::default().menu(|handle| macos_menu(handle));
+    #[cfg(not(target_os = "macos"))]
+    let builder = tauri::Builder::default();
+
+    let app = builder
         .setup(move |app| {
             // 启动窗口：切到主窗口之前让用户看到「正在启动本地服务」
             let splash = WebviewWindowBuilder::new(app, SPLASH, WebviewUrl::App("splash.html".into()))
@@ -129,6 +139,67 @@ fn main() {
             }
         }
     });
+}
+
+/// macOS 菜单：保留 App / File / View / Window，唯独不建 Edit。
+///
+/// Edit 子菜单的 Undo/Redo/Cut/Copy/Paste/Select All 会抢占 ⌘Z、⌘C、⌘V、⌘A 等组合键，
+/// 网页里的 keydown 收不到，画布快捷键（撤销、复制粘贴节点、全选）就形同虚设；
+/// 输入框里的文本撤销/复制粘贴仍由 WKWebView 自己处理，不受影响。
+#[cfg(target_os = "macos")]
+fn macos_menu<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> tauri::Result<tauri::menu::Menu<R>> {
+    use tauri::menu::{AboutMetadata, Menu, PredefinedMenuItem, Submenu};
+
+    let info = app.package_info();
+    let name = info.name.clone();
+    let about = AboutMetadata {
+        name: Some(name.clone()),
+        version: Some(info.version.to_string()),
+        ..Default::default()
+    };
+
+    let app_menu = Submenu::with_items(
+        app,
+        name,
+        true,
+        &[
+            &PredefinedMenuItem::about(app, None, Some(about))?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::services(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::hide(app, None)?,
+            &PredefinedMenuItem::hide_others(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::quit(app, None)?,
+        ],
+    )?;
+    let file_menu = Submenu::with_items(
+        app,
+        "File",
+        true,
+        &[&PredefinedMenuItem::close_window(app, None)?],
+    )?;
+    let view_menu = Submenu::with_items(
+        app,
+        "View",
+        true,
+        &[&PredefinedMenuItem::fullscreen(app, None)?],
+    )?;
+    let window_menu = Submenu::with_items(
+        app,
+        "Window",
+        true,
+        &[
+            &PredefinedMenuItem::minimize(app, None)?,
+            &PredefinedMenuItem::maximize(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::close_window(app, None)?,
+        ],
+    )?;
+
+    Menu::with_items(app, &[&app_menu, &file_menu, &view_menu, &window_menu])
 }
 
 fn java_binary() -> &'static str {
