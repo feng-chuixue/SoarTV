@@ -23,3 +23,6 @@ backend/uploads/
 
 # 上游参考源码，不参与构建
 ref/
+
+# 本地后端运行时日志（cloud profile 默认写入 ./data/logs）
+data/
