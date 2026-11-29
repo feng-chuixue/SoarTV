@@ -4654,6 +4654,7 @@ async function downloadNode(nodeId: string) {
     document.body.appendChild(link)
     link.click()
     link.remove()
+    notify(`已开始下载：${name}`, 'success')
     return
   }
   // 云端地址：浏览器会忽略跨域链接的 download 属性，改成先取回二进制再保存，
@@ -4673,6 +4674,7 @@ async function downloadNode(nodeId: string) {
     link.click()
     link.remove()
     setTimeout(() => URL.revokeObjectURL(href), 10000)
+    notify(`已下载：${link.download}`, 'success')
   } catch (e) {
     notifyError(`下载失败：${apiErrorMessage(e)}。云端素材可以先点「存素材」转存到本地再下载`)
   }

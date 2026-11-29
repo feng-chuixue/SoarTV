@@ -1,5 +1,5 @@
 {
-  "version": "2.0.7",
-  "notes": "下载：协同项目优先用本地素材副本，没有才走云端；含本地副本查询接口",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.0.7.zip"
+  "version": "2.0.8",
+  "notes": "下载成功给出提示：已开始下载/已下载",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.0.8.zip"
 }
