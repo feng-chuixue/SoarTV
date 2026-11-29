@@ -1857,6 +1857,9 @@ async function load() {
     } else if (nodes.value.length > 0) {
       setTimeout(() => fitView({ padding: 0.16, duration: 280 }), 120)
     }
+    // 协同画布打开后自动对齐一次云端：以云端/资产表里的地址为准，
+    // 不用用户去找「云端对齐」按钮
+    void autoCloudAlign()
   } catch (e) {
     ElMessage.error(apiErrorMessage(e))
   } finally {
@@ -2507,6 +2510,35 @@ const resyncProgress = reactive({ active: false, phase: '', percent: 0 })
 function setResync(phase: string, percent: number) {
   resyncProgress.phase = phase
   resyncProgress.percent = percent
+}
+
+/** 每次打开画布自动对齐一次，避免重复触发。 */
+let cloudAlignRunning = false
+let cloudAlignDone = false
+
+/**
+ * 打开协同画布时静默对齐云端快照。
+ *
+ * 以云端地址为准：别端可能把 /files/ 本机路径写进了快照，
+ * 这里对齐后如果修正了节点或补了节点，就重新载入一次，用户不用手动点。
+ */
+async function autoCloudAlign() {
+  if (cloudAlignDone || cloudAlignRunning || !isCollabProject.value) {
+    return
+  }
+  cloudAlignRunning = true
+  try {
+    const r = await desktopApi.cloudMergeSnapshot(canvasId.value)
+    cloudAlignDone = true
+    if (r.addedNodes || r.addedEdges || r.fixedNodes) {
+      await load()
+    }
+  } catch {
+    // 云端不可达时保持本地，下次打开再试
+    cloudAlignDone = true
+  } finally {
+    cloudAlignRunning = false
+  }
 }
 
 /**

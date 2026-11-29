@@ -202,7 +202,13 @@ export const desktopApi = {
   cloudJoinStatus: (code: string) => unwrap<CloudJoinInvite>(http.get('/cloud/join-status', { params: { code } })),
   /** 协同画布：把云端最新快照与本地按节点 key 合并（取并集）。 */
   cloudMergeSnapshot: (canvasId: number) =>
-    unwrap<{ addedNodes: number; addedEdges: number; localNodes: number; cloudVersion: number }>(
+    unwrap<{
+      addedNodes: number
+      addedEdges: number
+      fixedNodes: number
+      localNodes: number
+      cloudVersion: number
+    }>(
       http.post(`/cloud/canvases/${canvasId}/merge-snapshot`)
     ),
   /** 协同画布：云端历史版本（最近 20 版，按新到旧）。 */

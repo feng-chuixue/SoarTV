@@ -3,6 +3,7 @@ package com.soartv.project;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.soartv.common.BizException;
 import com.soartv.common.ErrorCode;
@@ -33,6 +34,8 @@ import java.util.stream.Collectors;
 
 @Service
 public class ProjectService {
+
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(ProjectService.class);
 
     /** 角色从高到低，数值越大权限越大。 */
     public static final String ROLE_OWNER = "OWNER";
@@ -291,6 +294,47 @@ public class ProjectService {
      */
     @Transactional
     /**
+     * 同一个素材（assetId 相同）已经在服务端存了云端地址时，拒绝被本地路径覆盖。
+     *
+     * <p>各端协同保存都是整图覆盖，而别的机器手里仍是 /files/ 本机路径；
+     * 不拦一下，谁后保存谁把云端地址冲掉，对端就一直是空图。
+     * 只有 assetId 相同才拦——换了素材就该用新地址。
+     */
+    private Object keepCloudAssetUrl(String existingJson, Object incoming) {
+        if (!(incoming instanceof Map<?, ?> data) || existingJson == null || existingJson.isBlank()) {
+            return incoming;
+        }
+        Object incomingUrl = data.get("url");
+        Object incomingAsset = data.get("assetId");
+        if (!(incomingUrl instanceof String url) || !(url.startsWith("/files/") || url.startsWith("/uploads/"))
+                || !(incomingAsset instanceof Number assetId)) {
+            return incoming;
+        }
+        try {
+            JsonNode old = objectMapper.readTree(existingJson);
+            if (!old.isObject()) {
+                return incoming;
+            }
+            JsonNode oldUrl = old.get("url");
+            JsonNode oldAsset = old.get("assetId");
+            if (oldUrl == null || !oldUrl.isTextual()
+                    || !(oldUrl.asText().startsWith("http://") || oldUrl.asText().startsWith("https://"))) {
+                return incoming;
+            }
+            if (oldAsset == null || !oldAsset.canConvertToLong() || oldAsset.asLong() != assetId.longValue()) {
+                return incoming;
+            }
+            Map<String, Object> patched = new LinkedHashMap<>();
+            data.forEach((key, value) -> patched.put(String.valueOf(key), value));
+            patched.put("url", oldUrl.asText());
+            log.debug("拒绝用本地路径覆盖云端地址 node assetId={}", assetId);
+            return patched;
+        } catch (Exception e) {
+            return incoming;
+        }
+    }
+
+    /**
      * 节点里写的是 /files/ 本地地址、资产表里却已经是云端地址时，以资产表为准。
      *
      * <p>上传是「先本地返回、后台上云」，如果上云比节点入库还快，
@@ -397,7 +441,9 @@ public class ProjectService {
             if (node.status() != null) {
                 entity.setStatus(node.status());
             }
-            entity.setData(writeJson(node.data()));
+            // 以云存储地址为准：别的机器保存时还拿着本机 /files/ 路径，
+            // 不能让它把已经上云的地址覆盖回本地（否则对端永远是空图）。
+            entity.setData(writeJson(keepCloudAssetUrl(entity.getData(), node.data())));
             if (insert) {
                 nodeMapper.insert(entity);
             } else {
