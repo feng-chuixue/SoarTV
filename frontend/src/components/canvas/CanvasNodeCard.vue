@@ -1485,7 +1485,8 @@ watch(toolsEl, (el) => {
   background: rgba(10, 11, 14, 0.52);
   color: #fff;
   cursor: pointer;
-  transform: translate(-50%, -50%) scale(var(--cv-inv-zoom, 1));
+  /* 跟着节点/画布一起缩放：不再抵消画布缩放，缩小视图时不会显得又大又挡画面 */
+  transform: translate(-50%, -50%);
   transition: background 0.16s ease, transform 0.16s ease;
 }
 
@@ -1497,7 +1498,7 @@ watch(toolsEl, (el) => {
 
 .video-play-btn:hover {
   background: var(--node-accent, #a78bfa);
-  transform: translate(-50%, -50%) scale(calc(var(--cv-inv-zoom, 1) * 1.08));
+  transform: translate(-50%, -50%) scale(1.08);
 }
 
 .media-empty {

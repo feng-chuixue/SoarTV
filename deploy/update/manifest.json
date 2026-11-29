@@ -1,5 +1,5 @@
 {
-  "version": "1.2.54",
-  "notes": "画布媒体节点铺满卡片（不再留深色边）",
+  "version": "1.2.55",
+  "notes": "视频播放按钮跟随节点缩放，不再固定大小挡画面",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
