@@ -710,11 +710,13 @@
                 }
               }
             }
-          }
+          },
+          "defaultPathPrefix": ""
         },
         "poll": {
           "method": "GET",
-          "path": "/hd/tasks/{{taskId}}"
+          "path": "/hd/tasks/{{taskId}}",
+          "defaultPathPrefix": ""
         },
         "response": {
           "taskId": {

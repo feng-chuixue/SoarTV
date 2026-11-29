@@ -54,6 +54,10 @@ public final class ChannelUrl {
         if (pathPrefix != null) {
             return base + requestPath;
         }
+        // 显式空前缀：接口本身不带版本前缀（如 LL2 的 /hd/tasks），按原样拼接
+        if (defaultPrefix != null && defaultPrefix.isEmpty()) {
+            return base + requestPath;
+        }
         String prefix = defaultPrefix == null || defaultPrefix.isBlank() ? "/v1" : defaultPrefix.trim();
         if (!prefix.startsWith("/")) {
             prefix = "/" + prefix;
