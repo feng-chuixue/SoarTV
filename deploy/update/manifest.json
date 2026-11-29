@@ -1,5 +1,5 @@
 {
-  "version": "1.2.72",
-  "notes": "版本徽章胶囊缩小：22px→19px，箭头/图标/字号同步收小",
+  "version": "1.2.73",
+  "notes": "参考素材按类型提交：视频进 videos、音频进 audios，不再混进 images 被当成参考图；连线素材也收音频",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }

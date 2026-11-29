@@ -92,6 +92,9 @@ public class MediaReferenceResolver {
             }
             String role = item instanceof Map<?, ?> map ? text(map.get("role")) : "";
             String name = item instanceof Map<?, ?> map ? text(map.get("name")) : "";
+            // 前端提交的素材类型（IMAGE/VIDEO/AUDIO）：后面按它分 images/videos/audios，
+            // 不能只靠扩展名判断（云端地址可能带 query 或没有后缀）。
+            String type = item instanceof Map<?, ?> map ? text(map.get("type")) : "";
             Map<String, Object> media = new LinkedHashMap<>();
             String url = raw.trim();
             String dataUrl = "";
@@ -162,7 +165,14 @@ public class MediaReferenceResolver {
             media.put("dataUrl", dataUrl);
             media.put("mimeType", mime);
             media.put("name", name.isBlank() ? fileName(url, mime) : name);
-            media.put("role", role.isBlank() ? "reference" : role);
+            if (!type.isBlank()) {
+                media.put("type", type.toLowerCase(Locale.ROOT));
+            }
+            // role 留空时由 PluginRuntime 按素材类型补 reference_image / reference_video / reference_audio，
+            // 这里不要先写成 "reference"，否则上游不认识这个角色。
+            if (!role.isBlank()) {
+                media.put("role", role);
+            }
             media.put("order", order++);
             out.add(media);
         }

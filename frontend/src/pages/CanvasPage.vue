@@ -4033,7 +4033,11 @@ function buildParams(data: CanvasNodeData) {
     count: Number(data.count || 1) || 1,
     negativePrompt: data.negativePrompt || '',
     referenceMode: data.referenceMode || 'all',
-    references: (data.references ?? []).map((item) => item.url).filter(Boolean)
+    // 带类型提交：后端据此把素材分进 images / videos / audios，
+    // 否则视频会被当成「参考图」发给上游，直接被判格式不支持。
+    references: (data.references ?? [])
+      .filter((item) => !!item?.url)
+      .map((item) => ({ url: item.url, type: item.type, name: item.name }))
   }
   switch (data.type) {
     case 'IMAGE':
@@ -4087,15 +4091,25 @@ function collectContext(nodeId: string) {
   if (config?.negativePrompt) {
     params.negativePrompt = config.negativePrompt
   }
-  // 连线上的上游图片 / 视频就是这次生成的关联资产，作为参考素材一起提交；
-  // 之前只画了线却没进 references，模型拿不到任何参考图。
-  if (node.data.type === 'IMAGE' || node.data.type === 'VIDEO') {
+  // 连线上的上游素材就是这次生成的关联资产，作为参考素材一起提交（图片/视频/音频都收）：
+  // 之前只收图片和视频，音频连线被丢掉，模型拿不到参考音频。
+  if (['IMAGE', 'VIDEO', 'AUDIO'].includes(node.data.type)) {
     const linked = ups
-      .filter((item) => ['IMAGE', 'VIDEO'].includes(item.data.type) && item.data.url)
-      .map((item) => item.data.url as string)
+      .filter((item) => ['IMAGE', 'VIDEO', 'AUDIO'].includes(item.data.type) && item.data.url)
+      .map((item) => ({ url: item.data.url as string, type: item.data.type, name: item.data.title || '' }))
     if (linked.length) {
-      const merged = new Set<string>([...(params.references as string[]), ...linked])
-      params.references = [...merged]
+      const merged = new Map<string, { url: string; type?: string; name?: string }>()
+      for (const item of (params.references as Array<{ url: string; type?: string; name?: string }>) ?? []) {
+        if (item?.url) {
+          merged.set(item.url, item)
+        }
+      }
+      for (const item of linked) {
+        if (!merged.has(item.url)) {
+          merged.set(item.url, item)
+        }
+      }
+      params.references = [...merged.values()]
     }
   }
   const skillId = node.data.skillId ?? skillNode?.data.skillId ?? null

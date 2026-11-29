@@ -40,6 +40,11 @@ public class PluginRuntime {
 
     private static final Logger log = LoggerFactory.getLogger(PluginRuntime.class);
     private static final Pattern TOKEN = Pattern.compile("\\{\\{([^{}]+)\\}\\}");
+    /** 参考素材没有 mime 时按扩展名判断类型。 */
+    private static final List<String> VIDEO_SUFFIXES = List.of(
+            ".mp4", ".m4v", ".mov", ".webm", ".mkv", ".avi", ".flv", ".ts");
+    private static final List<String> AUDIO_SUFFIXES = List.of(
+            ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".amr", ".wma");
 
     public record Spec(String method, String url, String contentType, Map<String, String> headers,
                        Object body, List<String> notes) {
@@ -90,7 +95,12 @@ public class PluginRuntime {
         messages.add(Map.of("role", "user", "content", prompt == null ? "" : prompt));
         request.put("messages", messages);
 
-        List<Map<String, Object>> references = new ArrayList<>();
+        // 参考素材按类型分开：插件清单把 images 映射到 content[type=image_url]、
+        // videos 映射到 video_url、audios 映射到 audio_url。视频/音频混进 images，
+        // 上游会当成「第 N 张参考图」并报格式不受支持——之前 mp4 就是这样被拒的。
+        List<Map<String, Object>> images = new ArrayList<>();
+        List<Map<String, Object>> videos = new ArrayList<>();
+        List<Map<String, Object>> audios = new ArrayList<>();
         Object rawReferences = paramsMap.get("references");
         if (rawReferences instanceof Collection<?> items) {
             int order = 0;
@@ -105,16 +115,31 @@ public class PluginRuntime {
                 String mime = item instanceof Map<?, ?> map
                         ? firstNonBlank(text(map.get("mimeType")), text(map.get("mime"))) : "";
                 String name = item instanceof Map<?, ?> map ? text(map.get("name")) : "";
+                String declaredType = item instanceof Map<?, ?> map ? text(map.get("type")) : "";
                 Map<String, Object> media = new LinkedHashMap<>();
                 // value 是所有插件默认取用的地址；本地文件已在执行前换成公网地址或 data URL。
                 media.put("value", dataUrl.isBlank() ? url : dataUrl);
                 media.put("url", url);
                 media.put("dataUrl", dataUrl);
-                media.put("role", role.isBlank() ? "reference" : role);
                 media.put("mimeType", mime);
                 media.put("name", name);
+                if (!declaredType.isBlank()) {
+                    media.put("type", declaredType.toLowerCase(Locale.ROOT));
+                }
                 media.put("order", order++);
-                references.add(media);
+                String kind = mediaKind(media);
+                // 显式 role（first_frame/last_frame 等）原样保留，没给就按类型补默认值，
+                // 免得插件把空 role 当成未知值、或者把图片写成「reference」不被上游识别。
+                String defaultRole = "video".equals(kind) ? "reference_video"
+                        : "audio".equals(kind) ? "reference_audio" : "reference_image";
+                media.put("role", role.isBlank() ? defaultRole : role);
+                if ("video".equals(kind)) {
+                    videos.add(media);
+                } else if ("audio".equals(kind)) {
+                    audios.add(media);
+                } else {
+                    images.add(media);
+                }
             }
         }
 
@@ -124,11 +149,11 @@ public class PluginRuntime {
         String resolution = resolveResolution(paramsMap, schema);
         String quality = firstText(paramsMap, "quality");
         String qualityLevel = resolveQualityLevel(quality, schema);
-        String mode = resolveMode(paramsMap, capability, references.size(), schema);
+        String mode = resolveMode(paramsMap, capability, images.size(), schema);
 
-        request.put("images", references);
-        request.put("videos", new ArrayList<>());
-        request.put("audios", new ArrayList<>());
+        request.put("images", images);
+        request.put("videos", videos);
+        request.put("audios", audios);
         // aspectRatio 统一成比例（16:9），像素尺寸单独放 pixelSize；插件按文档各取所需。
         request.put("aspectRatio", ratio);
         request.put("ratio", ratio);
@@ -147,7 +172,7 @@ public class PluginRuntime {
         Map<String, Object> fields = new LinkedHashMap<>();
         schema.keySet().forEach(name -> fields.put(name, true));
         request.put("fields", fields);
-        request.put("modelParams", buildModelParams(schema, references, ratio, pixelSize,
+        request.put("modelParams", buildModelParams(schema, images, ratio, pixelSize,
                 resolution, qualityLevel, mode, paramsMap));
         request.put("output", new LinkedHashMap<>(paramsMap));
 
@@ -958,6 +983,49 @@ public class PluginRuntime {
             }
         }
         return out;
+    }
+
+    /**
+     * 参考素材属于图片、视频还是音频。
+     * 优先看 mime（本地素材由 MediaReferenceResolver 补齐），其次按地址扩展名兜底，
+     * 两个都没有按图片处理——历史数据里的参考都是图片。
+     */
+    private String mediaKind(Map<String, Object> media) {
+        // 前端给的节点类型最准（IMAGE/VIDEO/AUDIO），其次才是 mime 与扩展名。
+        String declared = text(media.get("type")).toLowerCase(Locale.ROOT);
+        if ("video".equals(declared) || "audio".equals(declared) || "image".equals(declared)) {
+            return declared;
+        }
+        String mime = text(media.get("mimeType")).toLowerCase(Locale.ROOT);
+        if (mime.startsWith("video/")) {
+            return "video";
+        }
+        if (mime.startsWith("audio/")) {
+            return "audio";
+        }
+        String raw = firstNonBlank(text(media.get("url")), text(media.get("value")));
+        String lower = raw.toLowerCase(Locale.ROOT);
+        int cut = lower.length();
+        int query = lower.indexOf('?');
+        if (query >= 0) {
+            cut = Math.min(cut, query);
+        }
+        int hash = lower.indexOf('#');
+        if (hash >= 0) {
+            cut = Math.min(cut, hash);
+        }
+        String path = lower.substring(0, cut);
+        for (String ext : VIDEO_SUFFIXES) {
+            if (path.endsWith(ext)) {
+                return "video";
+            }
+        }
+        for (String ext : AUDIO_SUFFIXES) {
+            if (path.endsWith(ext)) {
+                return "audio";
+            }
+        }
+        return "image";
     }
 
     private List<String> imageValues(List<Map<String, Object>> references) {
