@@ -640,7 +640,11 @@ function renderRich() {
     }
     plain += text.slice(cursor, at)
     const rest = text.slice(at + 1)
-    const title = titles.find((item) => rest.startsWith(item))
+    // @ 和标题之间常有空白（手打 @ 、输入法、粘贴都会带出来）：
+    // 跳过这段空白再匹配标题，否则「@   魏总」永远还原不成胶囊。
+    const gap = /^[ \t\u00a0]*/.exec(rest)?.[0] ?? ''
+    const afterGap = rest.slice(gap.length)
+    const title = titles.find((item) => afterGap.startsWith(item))
     if (!title) {
       plain += '@'
       cursor = at + 1
@@ -648,7 +652,7 @@ function renderRich() {
     }
     flushPlain()
     el.appendChild(makeChip(title, titleIndex.value.get(title)?.url))
-    cursor = at + 1 + title.length
+    cursor = at + 1 + gap.length + title.length
   }
   flushPlain()
 }
@@ -797,6 +801,11 @@ onMounted(() => {
 
 function onDocPointerDown(event: PointerEvent) {
   const target = event.target as HTMLElement | null
+  // 点面板外 / 输入框外立刻收起 @ 列表：之前只靠编辑器 blur 的 140ms 计时，
+  // 焦点不在编辑器时（点过面板按钮）就关不掉，面板会一直压在画布上。
+  if (mentionOpen.value && !target?.closest('.pb-mention') && !target?.closest('.pb-input')) {
+    closeMention()
+  }
   if (cfgOpen.value && !target?.closest('.cfg-pill-wrap')) {
     cfgOpen.value = false
   }

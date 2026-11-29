@@ -1,5 +1,5 @@
 {
-  "version": "1.2.74",
-  "notes": "@ 引用菜单按类型分组：音频/视频排在图片前面，搜角色名时音频节点不再被一堆图片压到列表最底部",
+  "version": "1.2.75",
+  "notes": "@ 引用胶囊还原不吃 @ 后的空白；点面板外立即收起 @ 列表",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
