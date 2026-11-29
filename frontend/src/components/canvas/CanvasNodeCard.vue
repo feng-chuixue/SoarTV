@@ -221,23 +221,6 @@
           <p>{{ running ? '超分中…' : '等待超分' }}</p>
           <span>选择目标清晰度后点「开始超分」</span>
         </div>
-        <div class="upscale-bar nodrag" @click.stop>
-          <select v-model="data.modelKey" class="upscale-select" title="超分模型" @change="actions.commit()">
-            <option v-if="!upscaleModels.length" value="">先配置超分模型</option>
-            <option v-for="item in upscaleModels" :key="item.id" :value="item.modelKey">
-              {{ item.displayName || item.modelKey }}
-            </option>
-          </select>
-          <select v-model="data.quality" class="upscale-select" title="目标清晰度" @change="actions.commit()">
-            <option value="720P">720P</option>
-            <option value="1080P">1080P</option>
-            <option value="2K">2K</option>
-            <option value="4K">4K</option>
-          </select>
-          <button type="button" class="upscale-run" :disabled="running" @click="actions.startUpscale(id)">
-            {{ running ? '超分中…' : '开始超分' }}
-          </button>
-        </div>
         <p v-if="data.error" class="upscale-error">{{ data.error }}</p>
       </div>
 
@@ -483,17 +466,6 @@ const props = defineProps<{
 
 const actions = inject(CANVAS_ACTIONS)!
 const hovered = ref(false)
-const upscaleModels = computed(() => actions.upscaleModels?.() ?? [])
-/** 节点上没选过超分模型时，默认用第一个可用项（不覆盖用户已选）。 */
-watch(
-  upscaleModels,
-  (list) => {
-    if (!props.data.modelKey && list.length) {
-      props.data.modelKey = list[0].modelKey
-    }
-  },
-  { immediate: true }
-)
 const titleEditing = ref(false)
 const titleDraft = ref('')
 const titleInput = ref<HTMLInputElement | null>(null)
@@ -1952,51 +1924,6 @@ watch(toolsEl, (el) => {
 
 .upscale-body {
   position: relative;
-}
-
-.upscale-bar {
-  position: absolute;
-  right: 8px;
-  bottom: 8px;
-  left: 8px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 6px;
-  border: 1px solid var(--cv-node-border);
-  border-radius: 8px;
-  background: rgba(10, 11, 14, 0.66);
-  backdrop-filter: blur(8px);
-}
-
-.upscale-select {
-  flex: 1;
-  min-width: 0;
-  height: 26px;
-  padding: 0 6px;
-  border: 1px solid var(--cv-node-border);
-  border-radius: 6px;
-  background: var(--cv-surface);
-  color: var(--cv-text);
-  font-size: 11px;
-}
-
-.upscale-run {
-  flex: 0 0 auto;
-  height: 26px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 6px;
-  background: var(--node-accent, #ff9f45);
-  color: #1a1208;
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.upscale-run:disabled {
-  opacity: 0.6;
-  cursor: default;
 }
 
 .upscale-error {

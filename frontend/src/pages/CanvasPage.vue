@@ -384,6 +384,16 @@
         />
       </div>
 
+      <CanvasUpscaleBar
+        v-if="upscaleNode && promptBarBox && canEdit && !nodeDragging"
+        :key="upscaleNode.id"
+        :node-id="upscaleNode.id"
+        :data="upscaleNode.data"
+        :left="promptBarBox.left"
+        :top="promptBarBox.top"
+        :width="promptBarBox.width"
+        @close="applySelection([])"
+      />
       <CanvasPromptBar
         v-if="promptNode && promptBarBox && !trimNodeId && canEdit && !nodeDragging"
         :key="promptNode.id"
@@ -852,6 +862,7 @@ import CanvasZoomBar from '@/components/canvas/CanvasZoomBar.vue'
 import CanvasAppearancePanel from '@/components/canvas/CanvasAppearancePanel.vue'
 import CanvasShortcutsPanel from '@/components/canvas/CanvasShortcutsPanel.vue'
 import CanvasPromptBar from '@/components/canvas/CanvasPromptBar.vue'
+import CanvasUpscaleBar from '@/components/canvas/CanvasUpscaleBar.vue'
 import CanvasTrimBar from '@/components/canvas/CanvasTrimBar.vue'
 import CanvasGenerationHistory from '@/components/canvas/CanvasGenerationHistory.vue'
 import CanvasContextMenu from '@/components/canvas/CanvasContextMenu.vue'
@@ -1453,6 +1464,18 @@ const promptNode = computed<Node | null>(() => {
   return node
 })
 
+/** 超分节点选中时的配置浮条（没有提示词，只放模型/清晰度/开始）。 */
+const upscaleNode = computed<Node | null>(() => {
+  if (promptBarMuted.value || selectedIds.value.length !== 1) {
+    return null
+  }
+  const node = nodes.value.find((item) => item.id === selectedIds.value[0]) ?? null
+  return node && node.data.type === 'UPSCALE' ? node : null
+})
+
+/** 浮条跟随的节点：普通生成节点用提示词条，超分节点用配置条，同一套位置算法。 */
+const floatingNode = computed(() => promptNode.value ?? upscaleNode.value)
+
 const PROMPT_BAR_GAP = 12
 const PROMPT_BAR_BOTTOM_MARGIN = 88
 
@@ -1474,7 +1497,7 @@ function promptBarLayout(node: Node) {
 }
 
 const promptBarBox = computed(() => {
-  const node = promptNode.value
+  const node = floatingNode.value
   if (!node) {
     return null
   }
@@ -1490,7 +1513,7 @@ const promptBarBox = computed(() => {
 
 /** 下方放不下时把画布往上挪，保证提示词条仍显示在节点下方且不挡住节点。 */
 function ensurePromptBarBelow() {
-  const node = promptNode.value
+  const node = floatingNode.value
   if (!node) {
     return
   }
@@ -1504,7 +1527,7 @@ function ensurePromptBarBelow() {
 }
 
 watch(
-  () => promptNode.value?.id ?? null,
+  () => floatingNode.value?.id ?? null,
   (id) => {
     if (id) {
       void nextTick(ensurePromptBarBelow)
