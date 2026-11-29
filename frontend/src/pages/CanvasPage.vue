@@ -6441,6 +6441,13 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   font-size: inherit;
   color: inherit;
   width: auto;
+  /* Vue Flow 默认给节点挂 grab（张开的小手），静止时看着像可抓取的按钮；
+     这里常态用箭头，只有真正拖动时才换成抓手。 */
+  cursor: default;
+}
+
+.stage :deep(.vue-flow__node.dragging) {
+  cursor: grabbing;
 }
 
 .stage :deep(.vue-flow__node.selected) {

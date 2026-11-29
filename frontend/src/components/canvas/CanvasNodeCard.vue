@@ -2113,7 +2113,7 @@ watch(toolsEl, (el) => {
   border-radius: 50%;
   background: transparent;
   opacity: 0;
-  cursor: crosshair;
+  cursor: default;
   /* top 跟随鼠标高度，短过渡避免一格一格跳动 */
   transition: opacity 0.14s ease, top 0.08s linear;
   z-index: 8;

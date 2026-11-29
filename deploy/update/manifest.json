@@ -1,5 +1,5 @@
 {
-  "version": "1.2.47",
-  "notes": "端口热区收窄到节点外侧 30px，不再侵入节点内部",
+  "version": "1.2.48",
+  "notes": "节点常态指针改为箭头，仅拖动时显示抓手",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
