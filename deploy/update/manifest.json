@@ -1,5 +1,5 @@
 {
-  "version": "1.2.42",
-  "notes": "协作同步修复：断线改动重连补发、对端保存按节点数自动对齐、重新同步双向增量+进度+云端对齐；弹层实色背景、拖动不弹提示框、生成后收起提示框、上游错误中文提示",
+  "version": "1.2.43",
+  "notes": "协作面板补「云端对齐」；Windows 内置页面补 version.json（修复始终加载旧热更包）",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
