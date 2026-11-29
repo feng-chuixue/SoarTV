@@ -16,6 +16,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -32,6 +34,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.concurrent.TimeUnit;
 
 @Service
@@ -48,6 +53,7 @@ public class AssetService {
     private final ObjectProvider<CloudSyncService> cloudSyncProvider;
     /** 后台上云完成后把新地址推给正在看这张画布的人，本机与协作者一起换掉。 */
     private final com.soartv.collab.CanvasCollabHub collabHub;
+    private final ObjectMapper objectMapper;
     private final String ffmpegPath;
     private final String ffprobePath;
 
@@ -55,6 +61,7 @@ public class AssetService {
                         CloudAssetPublisher cloudPublisher, CanvasMapper canvasMapper,
                         CanvasNodeMapper nodeMapper, ObjectProvider<CloudSyncService> cloudSyncProvider,
                         com.soartv.collab.CanvasCollabHub collabHub,
+                        ObjectMapper objectMapper,
                         @Value("${app.ffmpeg.path:ffmpeg}") String ffmpegPath,
                         @Value("${app.ffmpeg.probe-path:ffprobe}") String ffprobePath) {
         this.assetMapper = assetMapper;
@@ -64,6 +71,7 @@ public class AssetService {
         this.nodeMapper = nodeMapper;
         this.cloudSyncProvider = cloudSyncProvider;
         this.collabHub = collabHub;
+        this.objectMapper = objectMapper;
         this.ffmpegPath = ffmpegPath;
         this.ffprobePath = ffprobePath;
     }
@@ -138,6 +146,82 @@ public class AssetService {
             int touched = rewriteNodesByUrl(oldUrl, remote);
             log.info("后台上云完成 assetId={} {} -> {}，回写节点 {} 个", assetId, oldUrl, remote, touched);
         });
+    }
+
+    /**
+     * 启动时补一次地址纠正。
+     *
+     * <p>上传是「先本地返回、后台上云」，历史上存在上云完成时节点还没入库的窗口，
+     * 那些节点会一直停在 /files/ 本地路径（协作者打开就是空图）。这里在启动后
+     * 扫一遍带本地地址的节点，按 assetId 对齐到资产表里的云端地址。
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    public void reconcileLocalAssetUrlsOnBoot() {
+        CompletableFuture.runAsync(() -> {
+            try {
+                List<CanvasNode> nodes = nodeMapper.selectList(new LambdaQueryWrapper<CanvasNode>()
+                        .eq(CanvasNode::getDeleted, 0)
+                        .like(CanvasNode::getData, "/files/"));
+                int fixed = 0;
+                for (CanvasNode node : nodes) {
+                    if (reconcileNode(node)) {
+                        fixed++;
+                    }
+                }
+                if (fixed > 0) {
+                    log.info("启动纠正本地素材地址：修正 {} 个节点", fixed);
+                }
+            } catch (Exception e) {
+                log.warn("启动纠正本地素材地址失败: {}", e.getMessage());
+            }
+        });
+    }
+
+    /** 单个节点：data.url 是本地地址、assetId 指向的资产已是云端地址时替换。 */
+    private boolean reconcileNode(CanvasNode node) {
+        String raw = node.getData();
+        if (raw == null || !raw.contains("/files/") && !raw.contains("/uploads/")) {
+            return false;
+        }
+        try {
+            JsonNode root = objectMapper.readTree(raw);
+            if (!root.isObject()) {
+                return false;
+            }
+            ObjectNode data = (ObjectNode) root;
+            JsonNode urlNode = data.get("url");
+            JsonNode assetNode = data.get("assetId");
+            if (urlNode == null || !urlNode.isTextual() || !isLocalFileUrl(urlNode.asText())
+                    || assetNode == null || !assetNode.canConvertToLong()) {
+                return false;
+            }
+            Asset asset = assetMapper.selectById(assetNode.asLong());
+            if (asset == null || asset.getUrl() == null) {
+                return false;
+            }
+            String cloud = asset.getUrl();
+            if (!cloud.startsWith("http://") && !cloud.startsWith("https://")) {
+                return false;
+            }
+            data.put("url", cloud);
+            node.setData(objectMapper.writeValueAsString(data));
+            nodeMapper.updateById(node);
+            Map<String, Object> patch = new LinkedHashMap<>();
+            patch.put("url", cloud);
+            try {
+                collabHub.publishNodeState(node.getCanvasId(), node.getNodeKey(), null, null, patch, null);
+            } catch (Exception ignored) {
+                // 没人在线就不用管
+            }
+            CloudSyncService sync = cloudSyncProvider.getIfAvailable();
+            if (sync != null) {
+                sync.pushImmediately(node.getCanvasId());
+            }
+            return true;
+        } catch (Exception e) {
+            log.debug("纠正节点地址失败 {}: {}", node.getNodeKey(), e.getMessage());
+            return false;
+        }
     }
 
     /** 把引用某个本地地址的节点改成云端地址，并按画布推一版快照。 */
