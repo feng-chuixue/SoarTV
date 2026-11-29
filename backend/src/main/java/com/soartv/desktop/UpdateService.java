@@ -7,6 +7,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
@@ -61,6 +63,13 @@ public class UpdateService {
     private final String manifestUrl;
     /** Gitee 私人令牌（私有仓库访问 raw 文件用；公开仓库留空即可）。 */
     private final String accessToken;
+    /** 启动自动更新与下载用它，避免阻塞启动线程。 */
+    private final java.util.concurrent.ExecutorService executor =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "ui-auto-update");
+                t.setDaemon(true);
+                return t;
+            });
 
     public UpdateService(RestClient rest, UiAssetLocator ui, ObjectMapper mapper,
                          @Value("${app.update.manifest-url:}") String manifestUrl,
@@ -106,6 +115,29 @@ public class UpdateService {
         String notes = manifest.path("notes").asText("");
         String currentVersion = readLocalVersion();
         return new CheckView(isNewer(latest, currentVersion), currentVersion, latest, notes, zipUrl);
+    }
+
+    /**
+     * 启动时自动检查并应用热更：重启应用就等于「更新到最新前端」，
+     * 不需要用户手动点检查更新。
+     *
+     * <p>放后台线程跑：网络慢不能拖住启动；失败只记日志，下次启动再试。
+     * 切换生效目录后前端还需要刷新一次，App 侧会轮询版本变化自动 reload。
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    public void autoUpdateOnBoot() {
+        executor.submit(() -> {
+            try {
+                CheckView check = check();
+                if (!check.updatable()) {
+                    return;
+                }
+                apply(check);
+                log.info("启动自动更新完成：{} -> {}", check.current(), check.latest());
+            } catch (Exception e) {
+                log.warn("启动自动更新失败，继续用当前版本：{}", e.getMessage());
+            }
+        });
     }
 
     /** 下载 zip → 解压到 ui-update/<版本>/ → 校验 → 切换生效目录 → 清理旧版本。 */
