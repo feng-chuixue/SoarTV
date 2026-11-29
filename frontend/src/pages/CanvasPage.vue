@@ -3835,6 +3835,10 @@ async function generate(nodeId: string) {
   node.data.genStage = 'assets'
   node.data.error = ''
   node.data.jobId = null
+  // 提交生成后收起提示词编辑框与提示词条：接下来是进度和产物，
+  // 编辑框压在上面既挡结果也容易误改。要改内容点一下节点即可重新打开。
+  closePrompt()
+  promptBarMuted.value = true
   touch()
   // 提取资产：上游连线上的图片/视频、技能与配置节点，已在上面的 collectContext 里读齐
   await yieldToPaint()
