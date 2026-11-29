@@ -4139,17 +4139,6 @@ async function generate(nodeId: string) {
     ElMessage.warning('先在设置里添加可用模型渠道')
     return
   }
-  // 视频模型（如 seedance-2.0-fast）的 reference_to_video 只支持图片参考：
-  // 视频/音频参考会被上游判成「参考图格式不受支持/无法读取」，提前拦住给明确提示
-  if (node.data.type === 'VIDEO') {
-    const badRefs = ((node.data.references ?? []) as Array<{ type?: string }>).filter(
-      (ref) => ref?.type && ref.type !== 'IMAGE'
-    )
-    if (badRefs.length) {
-      ElMessage.warning(`当前视频模型只支持图片参考，请先移除 ${badRefs.length} 个视频/音频参考`)
-      return
-    }
-  }
   const context = collectContext(nodeId)
   if (!context.prompt) {
     ElMessage.warning('先填写提示词')

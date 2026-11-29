@@ -1,5 +1,5 @@
 {
-  "version": "1.2.69",
-  "notes": "视频生成前校验参考素材：非图片参考直接提示",
+  "version": "1.2.70",
+  "notes": "视频参考按类型传 role（image/video/audio），撤销仅图片限制",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }

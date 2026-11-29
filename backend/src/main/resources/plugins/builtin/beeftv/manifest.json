@@ -371,7 +371,17 @@
                   "$gt": [
                     {
                       "$len": {
-                        "$ref": "request.images"
+                        "$concatArrays": [
+                          {
+                            "$ref": "request.images"
+                          },
+                          {
+                            "$ref": "request.videos"
+                          },
+                          {
+                            "$ref": "request.audios"
+                          }
+                        ]
                       }
                     },
                     0
@@ -431,7 +441,12 @@
                         "in": {
                           "kind": "image",
                           "role": {
-                            "$ref": "m.role"
+                            "$coalesce": [
+                              {
+                                "$ref": "m.role"
+                              },
+                              "reference_image"
+                            ]
                           },
                           "url": {
                             "$ref": "m.value"
@@ -450,7 +465,12 @@
                         "in": {
                           "kind": "video",
                           "role": {
-                            "$ref": "m.role"
+                            "$coalesce": [
+                              {
+                                "$ref": "m.role"
+                              },
+                              "reference_video"
+                            ]
                           },
                           "url": {
                             "$ref": "m.value"
@@ -469,7 +489,12 @@
                         "in": {
                           "kind": "audio",
                           "role": {
-                            "$ref": "m.role"
+                            "$coalesce": [
+                              {
+                                "$ref": "m.role"
+                              },
+                              "reference_audio"
+                            ]
                           },
                           "url": {
                             "$ref": "m.value"
