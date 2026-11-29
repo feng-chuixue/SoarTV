@@ -1,5 +1,5 @@
 {
-  "version": "1.2.44",
-  "notes": "节点连接端口光标改为抓取手势（不再是 + 号十字）",
+  "version": "1.2.45",
+  "notes": "用户菜单移除「重新加载界面」",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
