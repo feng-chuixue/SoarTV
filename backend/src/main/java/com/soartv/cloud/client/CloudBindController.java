@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.soartv.common.ApiResponse;
 import com.soartv.common.BizException;
 import com.soartv.common.ErrorCode;
+import com.soartv.asset.AssetService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.soartv.project.ProjectDtos;
@@ -56,6 +57,17 @@ public class CloudBindController {
     /** 云端对齐时合并最近几版快照：latest 只代表最后写入，可能是缺节点的机器推的。 */
     private static final int SNAPSHOT_MERGE_VERSIONS = 6;
 
+    /** 一次对齐最多补下载多少个云端素材（大画布分批，下次对齐继续）。 */
+    private static final int ASSET_WARMUP_LIMIT = 20;
+
+    /** 补下载走后台线程：大视频同步拉会把对齐接口卡住。 */
+    private static final java.util.concurrent.ExecutorService ASSET_WARMUP_POOL =
+            java.util.concurrent.Executors.newFixedThreadPool(2, r -> {
+                Thread thread = new Thread(r, "cloud-asset-warmup");
+                thread.setDaemon(true);
+                return thread;
+            });
+
     private final ProjectMapper projectMapper;
     private final CanvasMapper canvasMapper;
     private final CloudSyncClient client;
@@ -65,12 +77,13 @@ public class CloudBindController {
     private final ObjectMapper objectMapper;
     private final ProjectService projectService;
     private final ProjectMemberMapper memberMapper;
+    private final AssetService assetService;
 
     public CloudBindController(ProjectMapper projectMapper, CanvasMapper canvasMapper,
                                CloudSyncClient client, CloudSyncService syncService,
                                CloudBridgeService bridgeService, CloudSyncSettings settings,
                                ObjectMapper objectMapper, ProjectService projectService,
-                               ProjectMemberMapper memberMapper) {
+                               ProjectMemberMapper memberMapper, AssetService assetService) {
         this.projectMapper = projectMapper;
         this.canvasMapper = canvasMapper;
         this.client = client;
@@ -80,6 +93,7 @@ public class CloudBindController {
         this.objectMapper = objectMapper;
         this.projectService = projectService;
         this.memberMapper = memberMapper;
+        this.assetService = assetService;
     }
 
     public record BindRequest(Long projectId, Long cloudProjectId) {
@@ -808,9 +822,11 @@ public class CloudBindController {
         if (cloudCanvasId == null) {
             throw new BizException(ErrorCode.BAD_REQUEST, "这张画布没有绑定云端");
         }
-        // 只认「最新一版」，而且必须比本地库新。
-        // 不能把历史多版一起取并集：旧版本里仍留着已经删掉的节点，
-        // 用户点一次「云端对齐」就会把删除结果又补回来。
+        // 只认「最新一版」。
+        // 「补缺失节点」仍然只在云端快照比本地库新时做：不能把历史多版一起取并集，
+        // 旧版本里仍留着已经删掉的节点，补回来会让删除白做。
+        // 但「同 key 节点的媒体地址回填」例外——各端本地版本号不可比，
+        // 云端已经上云的新产物常常挂在版本号更小的快照里，不比对就永远修不回来。
         JsonNode latest;
         try {
             latest = client.latestSnapshot(cloudCanvasId);
@@ -824,19 +840,19 @@ public class CloudBindController {
         int localVersion = local.canvas() == null || local.canvas().version() == null
                 ? 0 : local.canvas().version();
         int cloudVersion = latest.path("version").asInt(0);
+        // 云端快照比本地新才补缺失节点；同 key 节点的地址回填不受这个版本号限制。
+        boolean mergeMissing = cloudVersion > localVersion;
         List<JsonNode> payloads = new ArrayList<>();
-        if (cloudVersion > localVersion) {
-            try {
-                JsonNode payload = latest.path("payload");
-                if (payload.isTextual()) {
-                    payload = objectMapper.readTree(payload.asText());
-                }
-                if (payload.isObject() && payload.path("nodes").isArray()) {
-                    payloads.add(payload);
-                }
-            } catch (Exception ex) {
-                log.warn("云端最新快照解析失败 canvasId={}: {}", canvasId, ex.getMessage());
+        try {
+            JsonNode payload = latest.path("payload");
+            if (payload.isTextual()) {
+                payload = objectMapper.readTree(payload.asText());
             }
+            if (payload.isObject() && payload.path("nodes").isArray()) {
+                payloads.add(payload);
+            }
+        } catch (Exception ex) {
+            log.warn("云端最新快照解析失败 canvasId={}: {}", canvasId, ex.getMessage());
         }
         Map<String, ProjectDtos.NodeView> mergedNodes = new LinkedHashMap<>();
         for (ProjectDtos.NodeView node : local.nodes()) {
@@ -857,15 +873,16 @@ public class CloudBindController {
                 }
                 ProjectDtos.NodeView existing = mergedNodes.get(view.key());
                 if (existing == null) {
-                    mergedNodes.put(view.key(), view);
-                    addedNodes++;
+                    if (mergeMissing) {
+                        mergedNodes.put(view.key(), view);
+                        addedNodes++;
+                    }
                     continue;
                 }
-                // 两边都有：本地是 /files/ 本机路径、云端是公网地址时采用云端。
-                // 上传是「先本地、后台上云」，各端保存时很容易把本地路径又写回快照，
-                // 只补缺失节点的话，这种「节点在但地址错」永远修不掉。
-                if (isLocalAssetUrl(existing) && isRemoteAssetUrl(view)) {
-                    mergedNodes.put(view.key(), view);
+                // 两边都有：本地还指着旧地址、云端已经有更新的产物时，只把媒体字段换过去。
+                // 位置、标题、提示词等本地编辑保持不动，避免「对齐一次把画的摆位也冲掉」。
+                if (shouldTakeRemote(existing, view)) {
+                    mergedNodes.put(view.key(), withRemoteMedia(existing, view));
                     fixedNodes++;
                 }
             }
@@ -912,6 +929,7 @@ public class CloudBindController {
             }
         }
 
+        int assetsQueued = scheduleCloudAssetWarmup(userId, mergedNodes.values());
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("addedNodes", addedNodes);
         out.put("fixedNodes", fixedNodes);
@@ -920,7 +938,53 @@ public class CloudBindController {
         out.put("localVersion", localVersion);
         out.put("cloudVersion", cloudVersion);
         out.put("scannedVersions", payloads.size());
+        out.put("assetsQueued", assetsQueued);
         return ApiResponse.ok(out);
+    }
+
+    /**
+     * 对齐后把云端画布引用、但本地素材库没有的素材补下载一份（后台异步）。
+     *
+     * <p>协作者本机缺源文件时播放没问题，但音视频分离、截帧、裁剪这些本地处理拿不到文件。
+     * 每次最多排 {@link #ASSET_WARMUP_LIMIT} 个，剩下的下次对齐继续；
+     * 只处理节点当前版本，历史版本等用户真的切过去再按需补。
+     */
+    private int scheduleCloudAssetWarmup(long userId, java.util.Collection<ProjectDtos.NodeView> nodes) {
+        List<String[]> pending = new ArrayList<>();
+        for (ProjectDtos.NodeView node : nodes) {
+            if ("RUNNING".equals(node.status()) || !isRemoteAssetUrl(node)) {
+                continue;
+            }
+            String type = node.type() == null ? "" : node.type();
+            if (!"VIDEO".equals(type) && !"IMAGE".equals(type) && !"AUDIO".equals(type)) {
+                continue;
+            }
+            String url = nodeUrl(node);
+            if (url == null || url.isBlank()
+                    || url.startsWith("http://127.0.0.1") || url.startsWith("http://localhost")) {
+                continue;
+            }
+            if (assetService.hasCloudAsset(userId, url)) {
+                continue;
+            }
+            String name = node.title() == null || node.title().isBlank()
+                    ? url.substring(url.lastIndexOf('/') + 1) : node.title();
+            pending.add(new String[]{url, name});
+        }
+        if (pending.isEmpty()) {
+            return 0;
+        }
+        List<String[]> batch = new ArrayList<>(pending.subList(0, Math.min(pending.size(), ASSET_WARMUP_LIMIT)));
+        ASSET_WARMUP_POOL.execute(() -> {
+            for (String[] item : batch) {
+                try {
+                    assetService.ensureCloudAsset(userId, item[0], item[1]);
+                } catch (Exception ex) {
+                    log.warn("云端素材补下载失败 url={}: {}", item[0], ex.getMessage());
+                }
+            }
+        });
+        return batch.size();
     }
 
     /** 节点 data.url 是不是本机素材路径（/files/ 或 /uploads/）。 */
@@ -933,6 +997,125 @@ public class CloudBindController {
     private boolean isRemoteAssetUrl(ProjectDtos.NodeView node) {
         String url = nodeUrl(node);
         return url != null && (url.startsWith("http://") || url.startsWith("https://"));
+    }
+
+    /** 对齐时只回填这些媒体字段，节点位置/标题/提示词等本地编辑保持不动。 */
+    private static final List<String> MEDIA_FIELDS =
+            List.of("url", "versions", "assetId", "mediaSize", "thumbUrl", "status");
+
+    /**
+     * 同 key 节点两边地址不同时，判断云端的媒体产物是否比本地新。
+     *
+     * <p>判定顺序（宁可不动，也不覆盖本地刚生成、还没上云的产物）：
+     * <ol>
+     *   <li>云端必须是公网地址，且与本地地址不同；</li>
+     *   <li>同一份素材（assetId 相同）而本地还是 /files 路径 → 用云端公网地址补上；</li>
+     *   <li>本地有版本列表、云端版本列表更长、当前地址就是云端序列最后一项、且本地序列是云端前缀
+     *       → 云端确实多出了新产物（另一台机器重新生成并上云）；</li>
+     *   <li>两边都没有版本列表、本地还是 /files → 仍按老规则用云端公网地址修掉。</li>
+     * </ol>
+     * 本地刚生成还没上云的视频会带自己的 versions（或 assetId 不同），不会被云端旧地址盖回去。
+     */
+    private boolean shouldTakeRemote(ProjectDtos.NodeView local, ProjectDtos.NodeView remote) {
+        // 本地正在生成的节点不动：新产物还没落库，替换地址会打断它自己的回填
+        if ("RUNNING".equals(local.status())) {
+            return false;
+        }
+        String remoteUrl = nodeUrl(remote);
+        String localUrl = nodeUrl(local);
+        if (remoteUrl == null || remoteUrl.isBlank() || !isRemoteAssetUrl(remote)) {
+            return false;
+        }
+        if (remoteUrl.equals(localUrl)) {
+            return false;
+        }
+        Long remoteAsset = nodeAssetId(remote);
+        Long localAsset = nodeAssetId(local);
+        if (remoteAsset != null && remoteAsset.equals(localAsset) && isLocalAssetUrl(local)) {
+            return true;
+        }
+        List<String> remoteVersions = nodeVersionUrls(remote);
+        List<String> localVersions = nodeVersionUrls(local);
+        if (!localVersions.isEmpty()
+                && remoteVersions.size() > localVersions.size()
+                && remoteUrl.equals(remoteVersions.get(remoteVersions.size() - 1))
+                && isUrlPrefix(localVersions, remoteVersions)) {
+            return true;
+        }
+        return localVersions.isEmpty() && remoteVersions.isEmpty() && isLocalAssetUrl(local);
+    }
+
+    /** 只把云端的媒体字段并到本地节点上，其余字段（位置、标题、提示词）沿用本地。 */
+    private ProjectDtos.NodeView withRemoteMedia(ProjectDtos.NodeView local, ProjectDtos.NodeView remote) {
+        if (!(local.data() instanceof java.util.Map<?, ?> localData)
+                || !(remote.data() instanceof java.util.Map<?, ?> remoteData)) {
+            return remote;
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : localData.entrySet()) {
+            if (entry.getKey() instanceof String key) {
+                data.put(key, entry.getValue());
+            }
+        }
+        for (String field : MEDIA_FIELDS) {
+            if (remoteData.containsKey(field)) {
+                data.put(field, remoteData.get(field));
+            }
+        }
+        // 有些老快照只把状态放在节点顶层，data 里没有：补一份，保持卡片状态与产物一致
+        if (!remoteData.containsKey("status") && remote.status() != null && !remote.status().isBlank()) {
+            data.put("status", remote.status());
+        }
+        String status = remote.status() == null || remote.status().isBlank() ? local.status() : remote.status();
+        return new ProjectDtos.NodeView(local.key(), local.type(), local.title(), local.x(), local.y(),
+                local.width(), local.height(), local.zIndex(), status, data);
+    }
+
+    /** 节点 data.versions 里的地址列表（多版本），按画布顺序返回。 */
+    private List<String> nodeVersionUrls(ProjectDtos.NodeView node) {
+        if (!(node.data() instanceof java.util.Map<?, ?> data)
+                || !(data.get("versions") instanceof List<?> items)) {
+            return List.of();
+        }
+        List<String> urls = new ArrayList<>(items.size());
+        for (Object item : items) {
+            String url = item instanceof java.util.Map<?, ?> map && map.get("url") instanceof String text
+                    ? text : "";
+            urls.add(url);
+        }
+        return urls;
+    }
+
+    /** 节点 data.assetId（素材入库后的 id），没有或解析不出来返回 null。 */
+    private Long nodeAssetId(ProjectDtos.NodeView node) {
+        if (!(node.data() instanceof java.util.Map<?, ?> data)) {
+            return null;
+        }
+        Object raw = data.get("assetId");
+        if (raw instanceof Number number) {
+            return number.longValue();
+        }
+        if (raw instanceof String text) {
+            try {
+                return Long.valueOf(text.trim());
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    /** local 是否是 remote 的前缀（按版本地址逐项比）。 */
+    private boolean isUrlPrefix(List<String> local, List<String> remote) {
+        if (local.size() > remote.size()) {
+            return false;
+        }
+        for (int i = 0; i < local.size(); i++) {
+            if (!local.get(i).equals(remote.get(i))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private String nodeUrl(ProjectDtos.NodeView node) {

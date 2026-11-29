@@ -844,6 +844,56 @@ public class AssetService {
     }
 
     /**
+     * 素材库里是否已经登记过这个公网地址（云端对齐前先去重，避免重复下载）。
+     */
+    public boolean hasCloudAsset(Long userId, String url) {
+        if (url == null || url.isBlank()) {
+            return false;
+        }
+        Long count = assetMapper.selectCount(new LambdaQueryWrapper<Asset>()
+                .eq(Asset::getUserId, userId)
+                .eq(Asset::getUrl, url));
+        return count != null && count > 0;
+    }
+
+    /**
+     * 云端对齐用：把云端画布引用的素材下载一份到本地素材库（已有则直接返回）。
+     *
+     * <p>协作者本机没有这份文件时，播放没问题，但音视频分离、截帧、裁剪这类本地处理
+     * 拿不到源文件。对齐完成后由后台线程逐条补下载，失败只记日志不打断对齐。
+     */
+    public Long ensureCloudAsset(Long userId, String url, String name) {
+        if (url == null || !(url.startsWith("http://") || url.startsWith("https://"))) {
+            return null;
+        }
+        Asset exists = assetMapper.selectOne(new LambdaQueryWrapper<Asset>()
+                .eq(Asset::getUserId, userId).eq(Asset::getUrl, url).last("limit 1"));
+        if (exists != null) {
+            return exists.getId();
+        }
+        try {
+            FileStorageService.StoredFile stored = storageService.download(url,
+                    name == null || name.isBlank() ? "asset" : name);
+            Asset asset = new Asset();
+            asset.setUserId(userId);
+            asset.setType(typeOf(stored.mime()));
+            asset.setName(name == null || name.isBlank() ? stored.originalName() : name);
+            // 记录云端地址（与画布节点一致）：下次对齐 hasCloudAsset 直接命中，不会重复下载。
+            // 本地副本按素材目录的路径后缀能被 findLocalCopyOfRemote 找到，音视频处理不用再下载。
+            asset.setUrl(url);
+            asset.setMime(stored.mime());
+            asset.setSizeBytes(stored.size());
+            asset.setSource("CANVAS");
+            assetMapper.insert(asset);
+            log.info("云端素材已补下载 assetId={} {} → {}", asset.getId(), url, stored.url());
+            return asset.getId();
+        } catch (Exception e) {
+            log.warn("云端素材下载入库失败 url={}: {}", url, e.getMessage());
+            return null;
+        }
+    }
+
+    /**
      * 批量上云：自己名下（可按项目过滤）仍是本地 /files/ URL 的素材全部转传七牛。
      * 单个失败不中断，结果里给出成功/失败/跳过计数与失败明细。
      *
@@ -908,6 +958,27 @@ public class AssetService {
                 errors.add(asset.getName() + "：" + e.getMessage());
             }
         }
+        // 节点里引用的本地素材不一定都有资产记录：一个节点的多版本历史、参考图、
+        // 缩略图都可能直接指向文件（或旧资产被删了）。只按资产表传会让「节点里有多个素材」
+        // 时漏掉一部分，云端快照里仍留着 /files 地址。这里把节点里出现的本地地址补齐。
+        java.util.Set<String> attempted = new java.util.HashSet<>(rewrites.keySet());
+        for (String localUrl : referencedLocalUrls) {
+            if (!attempted.add(localUrl)) {
+                continue;
+            }
+            try {
+                String remote = publishAssetUrl(userId, localUrl);
+                if (remote == null) {
+                    skipped++;
+                    continue;
+                }
+                rewrites.put(localUrl, remote);
+                published++;
+            } catch (Exception e) {
+                failed++;
+                errors.add(localUrl + "：" + e.getMessage());
+            }
+        }
         int nodesUpdated = rewriteCanvasNodes(projectId == null ? projectIds : Set.of(projectId), rewrites);
         Map<String, Object> out = new java.util.LinkedHashMap<>();
         out.put("published", published);
@@ -932,6 +1003,7 @@ public class AssetService {
                 .eq(Canvas::getDeleted, 0)
                 .eq(Canvas::getProjectId, projectId));
         if (canvases.isEmpty()) {
+            log.info("收集素材地址 projectId={} 没查到画布", projectId);
             return urls;
         }
         List<Long> canvasIds = new java.util.ArrayList<>();

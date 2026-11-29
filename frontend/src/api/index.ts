@@ -209,6 +209,8 @@ export const desktopApi = {
       localNodes: number
       localVersion: number
       cloudVersion: number
+      /** 对齐后后台补下载的云端素材数量（本地素材库没有的） */
+      assetsQueued?: number
     }>(
       http.post(`/cloud/canvases/${canvasId}/merge-snapshot`)
     ),
