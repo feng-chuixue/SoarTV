@@ -94,7 +94,7 @@ public class StorageCleanupService {
     /** 预览：当前占用、可回收孤儿、回收站与缩略图缓存。 */
     public Preview preview(Long userId) {
         Path root = storage.root();
-        Set<String> refs = collectReferences();
+        RefIndex refIndex = collectReferenceIndex();
         long totalFiles = 0;
         long totalBytes = 0;
         long thumbFiles = 0;
@@ -128,7 +128,7 @@ public class StorageCleanupService {
                 totalBytes += size;
                 String rel = relative.toString().replace('\\', '/');
                 String url = "/files/" + rel;
-                if (refs.contains(url)) {
+                if (isReferenced(rel, refIndex)) {
                     continue;
                 }
                 orphanFiles++;
@@ -154,7 +154,7 @@ public class StorageCleanupService {
         } else {
             String domain = cloud.publicDomain(userId);
             for (CloudAssetPublisher.CloudObject object : cloud.listObjects(userId, 5000)) {
-                if (!isReferencedCloud(refs, domain, object.key())) {
+                if (!isReferencedCloud(refIndex.exact(), domain, object.key())) {
                     cloudOrphans.add(new CloudOrphan(object.key(), object.bytes()));
                 }
             }
@@ -178,7 +178,7 @@ public class StorageCleanupService {
         int grace = Math.max(0, Math.min(365, graceDays));
         Instant cutoff = Instant.now().minusSeconds(grace * 86400L);
         Path root = storage.root();
-        Set<String> refs = collectReferences();
+        RefIndex refIndex = collectReferenceIndex();
         int moved = 0;
         long movedBytes = 0;
 
@@ -193,7 +193,7 @@ public class StorageCleanupService {
                         continue;
                     }
                     String rel = relative.toString().replace('\\', '/');
-                    if (refs.contains("/files/" + rel)) {
+                    if (isReferenced(rel, refIndex)) {
                         continue;
                     }
                     if (Files.getLastModifiedTime(file).toInstant().isAfter(cutoff)) {
@@ -225,7 +225,7 @@ public class StorageCleanupService {
             String domain = cloud.publicDomain(userId);
             List<String> keys = new ArrayList<>();
             for (CloudAssetPublisher.CloudObject object : cloud.listObjects(userId, 5000)) {
-                if (isReferencedCloud(refs, domain, object.key())) {
+                if (isReferencedCloud(refIndex.exact(), domain, object.key())) {
                     skipped++;
                 } else {
                     keys.add(object.key());
@@ -259,30 +259,40 @@ public class StorageCleanupService {
      * <p>覆盖：画布节点 data、画布快照 payload（历史回滚还要用）、素材 url / thumb_url、
      * 项目封面、项目文件、模型渠道配置（插件里可能带示例图 URL）。
      */
-    private Set<String> collectReferences() {
-        Set<String> refs = new HashSet<>();
-        // 注意 canvas_node / asset / project 是逻辑删除（deleted 标记）：删掉的记录如果还算引用，
-        // 取消素材后文件永远回收不掉。老库没有 deleted 列时退回不带条件的版本。
-        addTexts(refs, "select data from canvas_node where data is not null and deleted = 0",
-                "select data from canvas_node where data is not null");
-        addTexts(refs, "select payload from canvas_snapshot where payload is not null", null);
-        addTexts(refs, "select url from asset where url is not null and deleted = 0",
-                "select url from asset where url is not null");
-        addTexts(refs, "select thumb_url from asset where thumb_url is not null and deleted = 0",
-                "select thumb_url from asset where thumb_url is not null");
-        addTexts(refs, "select cover_url from project where cover_url is not null and deleted = 0",
-                "select cover_url from project where cover_url is not null");
-        addTexts(refs, "select url from project_file where url is not null", null);
-        return refs;
+    /** 引用索引：完整地址精确匹配 + 路径后缀匹配（云端 URL 与本地年月目录对得上）。 */
+    private record RefIndex(Set<String> exact, Set<String> suffixes) {
     }
 
-    private void addTexts(Set<String> refs, String sql, String fallbackSql) {
+    /**
+     * 收集全部引用。除了完整地址，还按「路径后缀」建一份索引：
+     * 素材上云后，本地副本的文件路径（2026/11/x.png）会出现在云端 URL 的 path 里，
+     * 这类本地文件是云端对象的备份，不能当孤儿回收。
+     */
+    private RefIndex collectReferenceIndex() {
+        Set<String> exact = new HashSet<>();
+        Set<String> suffixes = new HashSet<>();
+        // 注意 canvas_node / asset / project 是逻辑删除（deleted 标记）：删掉的记录如果还算引用，
+        // 取消素材后文件永远回收不掉。老库没有 deleted 列时退回不带条件的版本。
+        addTexts(exact, suffixes, "select data from canvas_node where data is not null and deleted = 0",
+                "select data from canvas_node where data is not null");
+        addTexts(exact, suffixes, "select payload from canvas_snapshot where payload is not null", null);
+        addTexts(exact, suffixes, "select url from asset where url is not null and deleted = 0",
+                "select url from asset where url is not null");
+        addTexts(exact, suffixes, "select thumb_url from asset where thumb_url is not null and deleted = 0",
+                "select thumb_url from asset where thumb_url is not null");
+        addTexts(exact, suffixes, "select cover_url from project where cover_url is not null and deleted = 0",
+                "select cover_url from project where cover_url is not null");
+        addTexts(exact, suffixes, "select url from project_file where url is not null", null);
+        return new RefIndex(exact, suffixes);
+    }
+
+    private void addTexts(Set<String> exact, Set<String> suffixes, String sql, String fallbackSql) {
         try {
-            extractLinks(refs, sql);
+            extractLinks(exact, suffixes, sql);
         } catch (Exception e) {
             if (fallbackSql != null) {
                 try {
-                    extractLinks(refs, fallbackSql);
+                    extractLinks(exact, suffixes, fallbackSql);
                 } catch (Exception ignored) {
                     log.debug("读取引用来源失败 {}: {}", fallbackSql, ignored.getMessage());
                 }
@@ -292,7 +302,7 @@ public class StorageCleanupService {
         }
     }
 
-    private void extractLinks(Set<String> refs, String sql) {
+    private void extractLinks(Set<String> exact, Set<String> suffixes, String sql) {
         for (String text : jdbc.queryForList(sql, String.class)) {
             if (text == null || text.isBlank()) {
                 continue;
@@ -300,14 +310,62 @@ public class StorageCleanupService {
             Matcher matcher = LINK.matcher(text);
             while (matcher.find()) {
                 String link = matcher.group();
-                refs.add(link);
+                exact.add(link);
                 // 云端 URL 常带 query（鉴权/token），path 部分单独存一份好比对
                 int query = link.indexOf('?');
                 if (query > 0) {
-                    refs.add(link.substring(0, query));
+                    exact.add(link.substring(0, query));
+                }
+                String path = pathOfLink(link);
+                if (!path.isBlank()) {
+                    exact.add("/" + path);
+                    addSuffixes(suffixes, path);
                 }
             }
         }
+    }
+
+    /** 从引用地址取路径：/files/2026/11/x.png → 2026/11/x.png；https://host/soartv/2026/11/x.png → soartv/2026/11/x.png */
+    private static String pathOfLink(String link) {
+        String path;
+        if (link.startsWith("/files/")) {
+            path = link.substring("/files/".length());
+        } else if (link.startsWith("/uploads/")) {
+            path = link.substring("/uploads/".length());
+        } else {
+            int scheme = link.indexOf("://");
+            if (scheme < 0) {
+                path = link.startsWith("/") ? link.substring(1) : link;
+            } else {
+                String rest = link.substring(scheme + 3);
+                int slash = rest.indexOf('/');
+                path = slash >= 0 ? rest.substring(slash + 1) : "";
+            }
+        }
+        int query = path.indexOf('?');
+        if (query >= 0) {
+            path = path.substring(0, query);
+        }
+        return path;
+    }
+
+    /** 路径的每一段后缀都收进去：soartv/2026/11/x.png → 2026/11/x.png、11/x.png、x.png */
+    private static void addSuffixes(Set<String> suffixes, String path) {
+        String[] parts = path.split("/");
+        StringBuilder suffix = new StringBuilder();
+        for (int i = parts.length - 1; i >= 0; i--) {
+            if (parts[i].isBlank()) {
+                continue;
+            }
+            suffix.insert(0, parts[i]);
+            suffixes.add(suffix.toString());
+            suffix.insert(0, "/");
+        }
+    }
+
+    /** 本地文件是否仍被引用：完整地址命中，或云端 URL 的路径后缀与本地相对路径对得上。 */
+    private boolean isReferenced(String rel, RefIndex index) {
+        return index.exact().contains("/files/" + rel) || index.suffixes().contains(rel);
     }
 
     /** 云端对象是否仍被引用：完整 URL 或 path（/key）任一命中都算。 */

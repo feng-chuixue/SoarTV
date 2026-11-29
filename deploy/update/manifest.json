@@ -1,5 +1,5 @@
 {
-  "version": "1.2.49",
-  "notes": "存储清理：扫描/清理进度、禁用原因提示",
+  "version": "1.2.50",
+  "notes": "存储清理：已上云素材的本地副本不再当孤儿清理",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
