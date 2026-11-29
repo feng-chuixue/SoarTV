@@ -223,7 +223,12 @@
             @play="audioPlaying = true"
             @pause="audioPlaying = false"
             @ended="audioPlaying = false"
+            @loadedmetadata="syncAudioTime"
+            @durationchange="syncAudioTime"
+            @timeupdate="onAudioTimeUpdate"
           />
+          <!-- 播放时间：没在播只给总长，播起来显示「已播 / 总长」 -->
+          <span v-if="audioTimeText" class="audio-time nodrag">{{ audioTimeText }}</span>
         </template>
         <div v-else-if="data.url && !mediaInViewport" class="media-offscreen">
           <el-icon :size="24"><VideoCamera /></el-icon>
@@ -471,6 +476,43 @@ function cancelTitleEdit() {
 }
 const audioEl = ref<HTMLAudioElement | null>(null)
 const audioPlaying = ref(false)
+const audioDuration = ref(0)
+const audioCurrent = ref(0)
+
+/** 读 audio 元素的元数据：总时长在 loadedmetadata/durationchange 后才可靠。 */
+function syncAudioTime() {
+  const el = audioEl.value
+  const d = el?.duration
+  audioDuration.value = typeof d === 'number' && Number.isFinite(d) && d > 0 ? d : 0
+  audioCurrent.value = el?.currentTime ?? 0
+}
+
+function onAudioTimeUpdate() {
+  audioCurrent.value = audioEl.value?.currentTime ?? 0
+}
+
+function formatAudioTime(seconds: number) {
+  const s = Math.max(0, Math.floor(seconds))
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
+
+/** 卡片右下角的播放时间：暂停时显示总长，播放中显示 0:03 / 0:12。 */
+const audioTimeText = computed(() => {
+  if (!audioDuration.value) {
+    return ''
+  }
+  const total = formatAudioTime(audioDuration.value)
+  return audioPlaying.value ? `${formatAudioTime(audioCurrent.value)} / ${total}` : total
+})
+
+/** 换素材后旧的时长不能留着，否则新音频显示上一段的长度。 */
+watch(
+  () => [props.data.url, props.data.type],
+  () => {
+    audioDuration.value = 0
+    audioCurrent.value = 0
+  }
+)
 
 /** 音频节点：点播放按钮才开始播，再点暂停（原生 audio 控件在 21:9 小节点里挤不下）。 */
 function toggleAudioPlay() {
@@ -1901,6 +1943,19 @@ watch(toolsEl, (el) => {
   color: var(--cv-faint);
   font-size: 11px;
   text-align: center;
+}
+
+/* 播放时间贴在卡片右下角：不压波形，也不跟中间的播放键抢位置 */
+.audio-time {
+  position: absolute;
+  right: 4px;
+  bottom: 2px;
+  color: var(--cv-muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  pointer-events: none;
+  opacity: 0.9;
 }
 
 .audio-progress {

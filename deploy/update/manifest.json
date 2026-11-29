@@ -1,5 +1,5 @@
 {
-  "version": "1.2.69",
-  "notes": "错误提示不再压在节点上，重新生成成功清掉旧报错",
+  "version": "1.2.70",
+  "notes": "音频节点显示播放时间：暂停看总时长，播放时看已播/总长",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
