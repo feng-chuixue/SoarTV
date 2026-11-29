@@ -4847,6 +4847,16 @@ async function extractAudioNode(nodeId: string) {
   }
 }
 
+/** 超分模型：当前按名称识别（auto-hd / upscale / hd），以后接入新超分模型也会自动出现。 */
+function isUpscaleModel(item: { modelKey?: string }) {
+  const key = String(item.modelKey ?? '').toLowerCase()
+  return key.includes('auto-hd') || key.includes('upscale') || key.endsWith('-hd')
+}
+
+function upscaleModelPool() {
+  return (models.value['VIDEO'] ?? []).filter((item) => isUpscaleModel(item))
+}
+
 /** 从视频节点派生一个超分节点：尺寸跟源视频一致，自动连线，选中新节点。 */
 function createUpscaleNode(videoId: string) {
   const source = findNode(videoId)
@@ -4877,25 +4887,22 @@ async function runUpscale(nodeId: string) {
     return
   }
   // 超分模型实时查一次：节点刚创建时缓存可能还没加载完，避免误报「没有超分模型」
-  let pool = models.value['VIDEO'] ?? []
-  const isUpscaleModel = (item: { modelKey?: string }) =>
-    String(item.modelKey ?? '').toLowerCase().includes('auto-hd')
-  if (!pool.some(isUpscaleModel)) {
+  let pool = upscaleModelPool()
+  if (!pool.length) {
     try {
-      pool = await modelApi.models('VIDEO')
-      models.value['VIDEO'] = pool
+      models.value['VIDEO'] = await modelApi.models('VIDEO')
+      pool = upscaleModelPool()
     } catch {
       // 查询失败就沿用已有缓存
     }
   }
-  const model = pool.find(isUpscaleModel)
-  if (!model) {
-    const names = pool.map((item) => item.modelKey).filter(Boolean).slice(0, 4).join('、')
-    ElMessage.warning(
-      `没有找到超分模型 auto-hd${names ? `（当前视频模型：${names}）` : ''}：请在「设置 → 模型服务」里把 auto-hd 配到渠道并启用`
-    )
+  if (!pool.length) {
+    ElMessage.warning('先配置超分模型：在「设置 → 模型服务」里添加 auto-hd 等超分模型并启用')
     return
   }
+  // 节点上选过就用它，没选/失效就用第一个可用超分模型
+  const model = pool.find((item) => item.modelKey === node.data.modelKey) ?? pool[0]
+  node.data.modelKey = model.modelKey
   const resolution = String(node.data.quality || '1080P')
   node.data.status = 'RUNNING'
   node.data.progress = 6
@@ -6439,6 +6446,7 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   extractAudio: extractAudioNode,
   upscale: createUpscaleNode,
   startUpscale: runUpscale,
+  upscaleModels: upscaleModelPool,
   extractFrame: extractFrameNode,
   openTrim,
   fitMedia: fitNodeToMedia,

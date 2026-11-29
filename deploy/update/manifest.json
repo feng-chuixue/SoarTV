@@ -1,5 +1,5 @@
 {
-  "version": "2.0.0",
-  "notes": "版本号提升到 2.0.0：包含超分节点、参考素材修复、工具条精简等全部前端更新",
+  "version": "2.0.1",
+  "notes": "超分节点加模型选择（自动识别超分模型），无模型时提示先配置超分模型",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }

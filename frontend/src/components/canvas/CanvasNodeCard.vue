@@ -222,7 +222,13 @@
           <span>选择目标清晰度后点「开始超分」</span>
         </div>
         <div class="upscale-bar nodrag" @click.stop>
-          <select v-model="data.quality" class="upscale-select" @change="actions.commit()">
+          <select v-model="data.modelKey" class="upscale-select" title="超分模型" @change="actions.commit()">
+            <option v-if="!upscaleModels.length" value="">先配置超分模型</option>
+            <option v-for="item in upscaleModels" :key="item.id" :value="item.modelKey">
+              {{ item.displayName || item.modelKey }}
+            </option>
+          </select>
+          <select v-model="data.quality" class="upscale-select" title="目标清晰度" @change="actions.commit()">
             <option value="720P">720P</option>
             <option value="1080P">1080P</option>
             <option value="2K">2K</option>
@@ -477,6 +483,17 @@ const props = defineProps<{
 
 const actions = inject(CANVAS_ACTIONS)!
 const hovered = ref(false)
+const upscaleModels = computed(() => actions.upscaleModels?.() ?? [])
+/** 节点上没选过超分模型时，默认用第一个可用项（不覆盖用户已选）。 */
+watch(
+  upscaleModels,
+  (list) => {
+    if (!props.data.modelKey && list.length) {
+      props.data.modelKey = list[0].modelKey
+    }
+  },
+  { immediate: true }
+)
 const titleEditing = ref(false)
 const titleDraft = ref('')
 const titleInput = ref<HTMLInputElement | null>(null)

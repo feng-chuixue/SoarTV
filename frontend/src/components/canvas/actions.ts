@@ -218,6 +218,8 @@ export interface CanvasActions {
   upscale: (nodeId: string) => void
   /** 对超分节点执行超分（上游视频作为输入） */
   startUpscale: (nodeId: string) => void
+  /** 可用的超分模型（按名称识别，后续新增超分模型会自动出现在这里） */
+  upscaleModels: () => Array<{ id: number; modelKey: string; displayName?: string | null }>
   /** 按当前产物真实像素比例校正节点显示比例 */
   fitMedia: (nodeId: string) => void
   focus: (nodeId: string) => void
