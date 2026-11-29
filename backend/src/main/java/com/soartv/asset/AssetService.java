@@ -374,7 +374,8 @@ public class AssetService {
             throw BizException.badRequest("请选择要提取音频的视频节点");
         }
         String trimmed = url.trim();
-        Path video = resolveLocalVideo(trimmed);
+        VideoSource videoSource = resolveVideoSource(trimmed);
+        Path video = videoSource.path();
 
         if (!hasAudioStream(video)) {
             throw BizException.badRequest("这个视频没有音轨，无法提取音频");
@@ -409,6 +410,7 @@ public class AssetService {
                     // 临时文件清理失败不影响主流程
                 }
             }
+            cleanupVideoSource(videoSource);
         }
     }
 
@@ -421,7 +423,8 @@ public class AssetService {
         if (url == null || url.isBlank()) {
             throw BizException.badRequest("请选择要截取关键帧的视频节点");
         }
-        Path video = resolveLocalVideo(url.trim());
+        VideoSource videoSource = resolveVideoSource(url.trim());
+        Path video = videoSource.path();
         String normalizedMode = mode == null || mode.isBlank() ? "CURRENT" : mode.trim().toUpperCase(Locale.ROOT);
         double seconds;
         if ("FIRST".equals(normalizedMode)) {
@@ -462,6 +465,7 @@ public class AssetService {
                     // 临时文件清理失败不影响主流程
                 }
             }
+            cleanupVideoSource(videoSource);
         }
     }
 
@@ -475,7 +479,8 @@ public class AssetService {
             throw BizException.badRequest("请选择要截取的音视频节点");
         }
         String trimmed = url.trim();
-        Path source = resolveLocalVideo(trimmed);
+        VideoSource trimSource = resolveVideoSource(trimmed);
+        Path source = trimSource.path();
         double from = start != null && Double.isFinite(start) ? Math.max(0, start) : 0;
         double to = end != null && Double.isFinite(end) ? end : 0;
         if (to <= from) {
@@ -572,6 +577,31 @@ public class AssetService {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw BizException.badRequest("探测视频时长被中断");
+        }
+    }
+
+    /** 处理入口的视频来源：本机文件直接用，云端地址先下载到临时文件（处理完删除）。 */
+    private record VideoSource(Path path, boolean temp) {
+    }
+
+    private VideoSource resolveVideoSource(String url) {
+        String trimmed = url.trim();
+        if (trimmed.startsWith("/files/") || trimmed.startsWith("/uploads/")) {
+            return new VideoSource(resolveLocalVideo(trimmed), false);
+        }
+        if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+            return new VideoSource(storageService.downloadToTemp(trimmed), true);
+        }
+        throw BizException.badRequest("只支持本机素材或 http(s) 视频地址");
+    }
+
+    private static void cleanupVideoSource(VideoSource source) {
+        if (source.temp()) {
+            try {
+                Files.deleteIfExists(source.path());
+            } catch (IOException ignored) {
+                // 临时文件清理失败不影响主流程
+            }
         }
     }
 

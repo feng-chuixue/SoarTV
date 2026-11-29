@@ -145,6 +145,36 @@ public class FileStorageService {
         }
     }
 
+    /**
+     * 把外部地址下载到系统临时文件（不进入素材库）。
+     * 云端视频做音视频处理时用：处理完由调用方删除，避免在素材目录里堆副本。
+     */
+    public Path downloadToTemp(String url) {
+        try {
+            HttpRequest request = HttpRequest.newBuilder(URI.create(url))
+                    .timeout(Duration.ofMinutes(10)).GET().build();
+            HttpResponse<InputStream> response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            if (response.statusCode() / 100 != 2) {
+                throw new BizException(ErrorCode.BAD_REQUEST, "下载视频失败，状态码 " + response.statusCode());
+            }
+            Path tmp = Files.createTempFile("soartv-source-", ".bin");
+            long size;
+            try (InputStream in = response.body()) {
+                size = Files.copy(in, tmp, StandardCopyOption.REPLACE_EXISTING);
+            }
+            if (size > maxBytes) {
+                Files.deleteIfExists(tmp);
+                throw new BizException(ErrorCode.PAYLOAD_TOO_LARGE, "视频超过存储上限");
+            }
+            return tmp;
+        } catch (IOException | InterruptedException e) {
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            throw new BizException(ErrorCode.BAD_REQUEST, "下载视频失败: " + e.getMessage());
+        }
+    }
+
     public StoredFile writeBytes(byte[] data, String ext, String mime, String name) {
         if (data == null || data.length == 0) {
             throw BizException.badRequest("生成结果为空");
