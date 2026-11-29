@@ -5899,6 +5899,8 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   --cv-dashed: rgba(255, 255, 255, 0.16);
   --cv-dock: rgba(24, 25, 29, 0.88);
   --cv-popover: rgba(26, 27, 32, 0.95);
+  /* 清单类弹层（模型下拉等）：背后是提示词大字，半透明会透出轮廓，必须用实色 */
+  --cv-popover-solid: #1a1b20;
   --cv-tools: rgba(30, 31, 36, 0.97);
   --cv-node-shadow: 0 8px 22px rgba(0, 0, 0, 0.3);
   --cv-node-shadow-hover: 0 14px 34px rgba(0, 0, 0, 0.42);
@@ -5927,6 +5929,7 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   --cv-dashed: rgba(17, 24, 39, 0.18);
   --cv-dock: rgba(255, 255, 255, 0.94);
   --cv-popover: rgba(255, 255, 255, 0.97);
+  --cv-popover-solid: #ffffff;
   --cv-tools: rgba(255, 255, 255, 0.98);
   --cv-node-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
   --cv-node-shadow-hover: 0 10px 26px rgba(15, 23, 42, 0.14);

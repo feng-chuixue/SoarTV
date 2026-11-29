@@ -2079,10 +2079,11 @@ function run() {
   bottom: calc(100% + 6px);
   max-height: 340px;
   overflow: hidden;
-  border: 1px solid var(--cv-node-border);
+  border: 1px solid var(--cv-node-border-hover);
   border-radius: 12px;
-  background: var(--cv-popover);
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
+  /* @ 引用清单同样是清单类弹层，用实色避免背后文字透出 */
+  background: var(--cv-popover-solid, var(--cv-popover));
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.58);
 }
 
 .pm-search {
@@ -2385,10 +2386,11 @@ function run() {
   max-height: 56vh;
   overflow: auto;
   padding: 6px;
-  border: 1px solid var(--cv-node-border);
+  border: 1px solid var(--cv-node-border-hover);
   border-radius: 12px;
-  background: var(--cv-popover);
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5);
+  /* 实色背景：半透明会让背后的提示词透出轮廓，模型名几乎无法辨认 */
+  background: var(--cv-popover-solid, var(--cv-popover));
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(0, 0, 0, 0.28);
 }
 
 .mp-head {
@@ -2523,10 +2525,11 @@ function run() {
   max-height: 60vh;
   overflow: auto;
   padding: 10px 12px 12px;
-  border: 1px solid var(--cv-node-border);
+  border: 1px solid var(--cv-node-border-hover);
   border-radius: 12px;
-  background: var(--cv-popover);
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5);
+  /* 实色背景：半透明会让背后的提示词透出轮廓，模型名几乎无法辨认 */
+  background: var(--cv-popover-solid, var(--cv-popover));
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(0, 0, 0, 0.28);
 }
 
 .cfp-label {
@@ -2752,10 +2755,11 @@ function run() {
   top: calc(100% + 6px);
   max-height: 340px;
   overflow: hidden;
-  border: 1px solid var(--cv-node-border);
+  border: 1px solid var(--cv-node-border-hover);
   border-radius: 12px;
-  background: var(--cv-popover);
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
+  /* @ 引用清单同样是清单类弹层，用实色避免背后文字透出 */
+  background: var(--cv-popover-solid, var(--cv-popover));
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.58);
 }
 
 .prompt-editor-dialog .pe-mention .pm-list {
