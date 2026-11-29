@@ -311,17 +311,6 @@
             <el-icon :size="13"><User /></el-icon> 协作
             <span v-if="pendingJoinCount > 0" class="tb-count" :title="`${pendingJoinCount} 条加入申请待审批`">{{ pendingJoinCount }}</span>
           </button>
-          <button
-            v-if="isCollabProject"
-            type="button"
-            class="tb-btn"
-            :disabled="publishingAssets"
-            title="把这个项目的素材上传到云存储：协作者才能看到图片，画布里的本机地址会一起换成云端地址"
-            @click="publishProjectAssets"
-          >
-            <el-icon :size="13"><Upload /></el-icon>
-            {{ publishingAssets ? '上云中…' : '素材上云' }}
-          </button>
           <button type="button" class="tb-btn" @click="openAssets">
             <el-icon :size="13"><FolderOpened /></el-icon> 素材
           </button>
@@ -449,7 +438,9 @@
         :sync-active="resyncProgress.active"
         :sync-phase="resyncProgress.phase"
         :sync-percent="resyncProgress.percent"
+        :publishing="publishingAssets"
         @resync="resyncFromServer"
+        @publish-assets="publishProjectAssets"
         @merge-cloud="mergeCloudSnapshot"
       />
 
@@ -2526,10 +2517,13 @@ async function mergeCloudSnapshot() {
     setResync('重新载入画布', 75)
     await load()
     setResync('完成', 100)
-    if (result.addedNodes || result.addedEdges) {
-      ElMessage.success(
-        `云端对齐完成：补入 ${result.addedNodes} 个节点、${result.addedEdges} 条连线`
-      )
+    if (result.addedNodes || result.addedEdges || result.fixedNodes) {
+      const parts: string[] = []
+      if (result.addedNodes) parts.push(`补入 ${result.addedNodes} 个节点`)
+      if (result.addedEdges) parts.push(`补入 ${result.addedEdges} 条连线`)
+      if (result.fixedNodes) parts.push(`更新 ${result.fixedNodes} 个节点的媒体地址`)
+      if (result.assetsQueued) parts.push(`后台补下载 ${result.assetsQueued} 个云端素材`)
+      ElMessage.success(`云端对齐完成：${parts.join('、')}`)
     } else if ((result.cloudVersion ?? 0) <= (result.localVersion ?? 0)) {
       ElMessage.info('本地已是最新（云端没有更新的版本，删除/修改不会被回退）')
     } else {

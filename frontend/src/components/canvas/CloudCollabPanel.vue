@@ -71,18 +71,23 @@
     <div class="sync-box">
       <div class="sync-head">
         <span>画布同步</span>
-        <button type="button" class="sync-btn" :disabled="syncActive" @click="resync">
-          {{ syncActive ? '同步中…' : '重新同步' }}
-        </button>
-        <button type="button" class="sync-btn" :disabled="syncActive" @click="emit('merge-cloud')">
-          云端对齐
-        </button>
+        <div class="sync-actions">
+          <button type="button" class="sync-btn" :disabled="syncActive" @click="resync">
+            {{ syncActive ? '同步中…' : '重新同步' }}
+          </button>
+          <button type="button" class="sync-btn" :disabled="syncActive" @click="emit('merge-cloud')">
+            云端对齐
+          </button>
+          <button type="button" class="sync-btn" :disabled="publishing" @click="emit('publish-assets')">
+            {{ publishing ? '上云中…' : '素材上云' }}
+          </button>
+        </div>
       </div>
       <div v-if="syncActive" class="sync-progress">
         <div class="sync-bar"><i :style="{ width: `${Math.max(4, syncPercent ?? 0)}%` }" /></div>
         <p class="sync-phase">{{ syncPhase || '处理中' }} · {{ syncPercent ?? 0 }}%</p>
       </div>
-      <p v-else class="sync-tip">「重新同步」对齐本机服务端；「云端对齐」把云端快照与本地按节点取并集，用于跨网络协作者丢过节点的情况。</p>
+      <p v-else class="sync-tip">「素材上云」把本地文件传到云存储并替换节点里的本机地址；「重新同步」对齐本机服务端；「云端对齐」把云端快照与本地按节点取并集：缺失的节点补进来，已上云的新产物会把旧媒体地址换成云端地址（位置、标题、提示词保持本地），本地没有的云端素材会在后台补下载。</p>
     </div>
 
     <p class="hint">
@@ -105,12 +110,15 @@ const props = defineProps<{
   syncActive?: boolean
   syncPhase?: string
   syncPercent?: number
+  /** 素材上云进行中 */
+  publishing?: boolean
 }>()
 const open = defineModel<boolean>({ default: false })
 const emit = defineEmits<{
   (e: 'update:pending-count', count: number): void
   (e: 'resync'): void
   (e: 'merge-cloud'): void
+  (e: 'publish-assets'): void
 }>()
 
 function resync() {
@@ -551,6 +559,12 @@ header strong {
   gap: 8px;
   color: var(--cv-text);
   font-size: 11.5px;
+}
+
+.sync-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .sync-btn {
