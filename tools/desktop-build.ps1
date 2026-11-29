@@ -99,6 +99,20 @@ try {
 } finally {
     Pop-Location
 }
+# 写入构建版本信息：桌面端启动时用它和热更目录比 builtAt，
+# 缺了这份文件会被判成「内置页面更旧」，于是永远加载 ui-update 里的旧包
+$manifestPath = Join-Path $root 'deploy\update\manifest.json'
+$uiVersion = '1.0.0'
+if (Test-Path $manifestPath) {
+    try {
+        $uiVersion = (Get-Content $manifestPath -Raw | ConvertFrom-Json).version
+        if (-not $uiVersion) { $uiVersion = '1.0.0' }
+    } catch { $uiVersion = '1.0.0' }
+}
+$builtAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+$versionJson = @{ version = $uiVersion; builtAt = $builtAt } | ConvertTo-Json -Compress
+Set-Content -Path (Join-Path $frontend 'dist\version.json') -Value $versionJson -Encoding UTF8 -NoNewline
+
 if (Test-Path $webuiDir) { Remove-Item $webuiDir -Recurse -Force }
 Copy-Item (Join-Path $frontend 'dist') $webuiDir -Recurse
 
