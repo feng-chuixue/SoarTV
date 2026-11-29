@@ -1,5 +1,5 @@
 {
-  "version": "1.2.53",
-  "notes": "云端对齐只认比本地新的快照，删除的节点不会被补齐回来",
+  "version": "1.2.54",
+  "notes": "画布媒体节点铺满卡片（不再留深色边）",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }

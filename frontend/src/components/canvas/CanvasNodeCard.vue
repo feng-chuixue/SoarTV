@@ -2257,8 +2257,8 @@ watch(toolsEl, (el) => {
   border: 1px solid var(--cv-node-border);
   border-radius: 12px;
   background: var(--cv-canvas-deep);
-  /* 完整显示素材：比例与 16:9 卡片不一致时不裁切，四周用深色底留白 */
-  object-fit: contain;
+  /* 填满卡片：素材比例与卡片不一致时裁切边缘，不再留深色空边 */
+  object-fit: cover;
   box-shadow: 0 12px 34px rgba(0, 0, 0, 0.34);
 }
 
