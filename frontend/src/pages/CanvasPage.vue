@@ -2513,8 +2513,14 @@ async function mergeCloudSnapshot() {
     return
   }
   resyncProgress.active = true
-  setResync('读取云端快照', 30)
+  setResync('准备同步', 8)
   try {
+    // 先把本地改动落库：删除/移动有了新版本号，云端旧快照才不会覆盖回来
+    if (saveState.value === 'dirty' && canEdit.value) {
+      setResync('保存本地改动', 16)
+      await save()
+    }
+    setResync('读取云端快照', 30)
     const result = await desktopApi.cloudMergeSnapshot(canvasId.value)
     setResync('重新载入画布', 75)
     await load()
@@ -2523,6 +2529,8 @@ async function mergeCloudSnapshot() {
       ElMessage.success(
         `云端对齐完成：补入 ${result.addedNodes} 个节点、${result.addedEdges} 条连线`
       )
+    } else if ((result.cloudVersion ?? 0) <= (result.localVersion ?? 0)) {
+      ElMessage.info('本地已是最新（云端没有更新的版本，删除/修改不会被回退）')
     } else {
       ElMessage.info('本地已包含云端的全部节点')
     }
@@ -2548,6 +2556,11 @@ async function resyncFromServer() {
   resyncProgress.active = true
   setResync('准备同步', 6)
   try {
+    // 本地还没保存的改动先落库，否则服务端整图还是旧的，比对时会把已删的节点补回来
+    if (saveState.value === 'dirty' && canEdit.value) {
+      setResync('保存本地改动', 10)
+      await save()
+    }
     setResync('读取服务端画布', 18)
     const detail = await canvasApi.detail(canvasId.value)
 

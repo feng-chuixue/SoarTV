@@ -808,54 +808,36 @@ public class CloudBindController {
         if (cloudCanvasId == null) {
             throw new BizException(ErrorCode.BAD_REQUEST, "这张画布没有绑定云端");
         }
-        // latest 只代表「最后写入」，可能是某台缺节点的机器推的；
-        // 取最近几版一起看，才不会漏掉另一台机器存过的节点。
-        List<JsonNode> payloads = new ArrayList<>();
-        JsonNode latest = null;
+        // 只认「最新一版」，而且必须比本地库新。
+        // 不能把历史多版一起取并集：旧版本里仍留着已经删掉的节点，
+        // 用户点一次「云端对齐」就会把删除结果又补回来。
+        JsonNode latest;
         try {
             latest = client.latestSnapshot(cloudCanvasId);
-            JsonNode list = client.listSnapshots(cloudCanvasId, SNAPSHOT_MERGE_VERSIONS);
-            if (list != null && list.isArray()) {
-                for (JsonNode item : list) {
-                    int version = item.path("version").asInt(0);
-                    if (version <= 0) {
-                        continue;
-                    }
-                    try {
-                        JsonNode view = client.snapshotVersion(cloudCanvasId, version);
-                        JsonNode payload = view.path("payload");
-                        if (payload.isTextual()) {
-                            payload = objectMapper.readTree(payload.asText());
-                        }
-                        if (payload.isObject() && payload.path("nodes").isArray()) {
-                            payloads.add(payload);
-                        }
-                    } catch (Exception ignored) {
-                        // 某一版读不到不影响其它版本
-                    }
-                }
-            }
         } catch (Exception ex) {
             throw new BizException(ErrorCode.BAD_REQUEST, "读取云端快照失败: " + ex.getMessage());
         }
-        if (payloads.isEmpty() && latest != null) {
+        if (latest == null) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "云端还没有这张画布的快照");
+        }
+        ProjectDtos.CanvasDetail local = projectService.getCanvas(userId, canvasId);
+        int localVersion = local.canvas() == null || local.canvas().version() == null
+                ? 0 : local.canvas().version();
+        int cloudVersion = latest.path("version").asInt(0);
+        List<JsonNode> payloads = new ArrayList<>();
+        if (cloudVersion > localVersion) {
             try {
                 JsonNode payload = latest.path("payload");
                 if (payload.isTextual()) {
                     payload = objectMapper.readTree(payload.asText());
                 }
-                if (payload.isObject()) {
+                if (payload.isObject() && payload.path("nodes").isArray()) {
                     payloads.add(payload);
                 }
             } catch (Exception ex) {
                 log.warn("云端最新快照解析失败 canvasId={}: {}", canvasId, ex.getMessage());
             }
         }
-        if (payloads.isEmpty()) {
-            throw new BizException(ErrorCode.BAD_REQUEST, "云端还没有这张画布的快照");
-        }
-
-        ProjectDtos.CanvasDetail local = projectService.getCanvas(userId, canvasId);
         Map<String, ProjectDtos.NodeView> mergedNodes = new LinkedHashMap<>();
         for (ProjectDtos.NodeView node : local.nodes()) {
             mergedNodes.put(node.key(), node);
@@ -911,7 +893,7 @@ public class CloudBindController {
         }
 
         String viewport = local.canvas().viewport();
-        if (addedNodes > 0 || addedEdges > 0) {
+        if (addedNodes > 0 || addedEdges > 0 || fixedNodes > 0) {
             int version = projectService.saveGraph(userId, canvasId,
                     new ProjectDtos.SaveGraphRequest(new ArrayList<>(mergedNodes.values()),
                             new ArrayList<>(mergedEdges.values()), viewport, null));
@@ -935,7 +917,8 @@ public class CloudBindController {
         out.put("fixedNodes", fixedNodes);
         out.put("addedEdges", addedEdges);
         out.put("localNodes", local.nodes().size());
-        out.put("cloudVersion", latest == null ? 0 : latest.path("version").asInt(0));
+        out.put("localVersion", localVersion);
+        out.put("cloudVersion", cloudVersion);
         out.put("scannedVersions", payloads.size());
         return ApiResponse.ok(out);
     }

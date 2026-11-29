@@ -207,6 +207,7 @@ export const desktopApi = {
       addedEdges: number
       fixedNodes: number
       localNodes: number
+      localVersion: number
       cloudVersion: number
     }>(
       http.post(`/cloud/canvases/${canvasId}/merge-snapshot`)

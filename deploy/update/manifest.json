@@ -1,5 +1,5 @@
 {
-  "version": "1.2.52",
-  "notes": "协同：去掉按节点数自动重拉，修复删除的节点被同步回来",
+  "version": "1.2.53",
+  "notes": "云端对齐只认比本地新的快照，删除的节点不会被补齐回来",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
