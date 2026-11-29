@@ -4026,6 +4026,14 @@ function upstreamNodes(nodeId: string): any[] {
   return result
 }
 
+/** 直接连到该节点的上游（不递归）：参考素材只该收用户亲手连上的那些。 */
+function directUpstreamNodes(nodeId: string): any[] {
+  return edges.value
+    .filter((edge) => edge.target === nodeId)
+    .map((edge) => findNode(edge.source))
+    .filter((item): item is NonNullable<typeof item> => !!item)
+}
+
 function buildParams(data: CanvasNodeData) {
   // 提示词条里平铺的配置项都会随生成任务一起提交，服务商不认的字段由后端忽略。
   const common = {
@@ -4093,8 +4101,10 @@ function collectContext(nodeId: string) {
   }
   // 连线上的上游素材就是这次生成的关联资产，作为参考素材一起提交（图片/视频/音频都收）：
   // 之前只收图片和视频，音频连线被丢掉，模型拿不到参考音频。
+  // 只收「直接连线」的素材：递归上游会把上游节点的自己的参考素材也带进来
+  // （例如 32-2 → 32-2-尾帧视频 → 生成节点，32-2 本身没连过来却被算成参考视频）。
   if (['IMAGE', 'VIDEO', 'AUDIO'].includes(node.data.type)) {
-    const linked = ups
+    const linked = directUpstreamNodes(nodeId)
       .filter((item) => ['IMAGE', 'VIDEO', 'AUDIO'].includes(item.data.type) && item.data.url)
       .map((item) => ({ url: item.data.url as string, type: item.data.type, name: item.data.title || '' }))
     if (linked.length) {
