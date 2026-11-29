@@ -42,7 +42,7 @@ fn main() {
     // 所以菜单必须保留。代价是这些组合键到不了网页 keydown —— 画布节点的复制粘贴
     // 因此改用 ⌥⌘C / ⌥⌘V（前端处理，菜单没绑），两者互不干扰。
     #[cfg(target_os = "macos")]
-    let builder = tauri::Builder::default().menu(|handle| macos_menu(handle));
+    let builder = tauri::Builder::default().menu(|handle| macos_menu(handle, false));
     #[cfg(not(target_os = "macos"))]
     let builder = tauri::Builder::default();
 
@@ -129,6 +129,10 @@ fn main() {
                 }
             });
 
+            // macOS 菜单跟随输入焦点：前端把焦点状态写进本地后端，这里轮询切换。
+            #[cfg(target_os = "macos")]
+            spawn_edit_menu_poller(app.handle().clone(), port);
+
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 let ready = wait_until_ready(port, START_TIMEOUT);
@@ -168,11 +172,15 @@ fn main() {
 
 /// macOS 菜单：App / File / Edit / View / Window。
 ///
-/// Edit 必须保留：WKWebView 里的输入框复制粘贴、撤销、全选都靠这组系统菜单项。
-/// 画布的节点复制粘贴不走这些组合键（见前端 ⌥⌘C / ⌥⌘V）。
+/// `with_edit` 控制菜单里是否挂 Edit：
+/// - 画布聚焦（默认 false）：不挂 Edit，⌘C / ⌘V / ⌘Z / ⌘A 不会被菜单抢占，网页 keydown 能收到，
+///   画布节点复制粘贴、撤销、全选用系统快捷键即可；
+/// - 输入框聚焦（true）：挂上 Edit，系统 copy:/paste: 有承载，输入框文本复制粘贴正常。
+/// 由 Tauri 轮询本地后端的焦点状态切换（见 spawn_edit_menu_poller）。
 #[cfg(target_os = "macos")]
 fn macos_menu<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
+    with_edit: bool,
 ) -> tauri::Result<tauri::menu::Menu<R>> {
     use tauri::menu::{AboutMetadata, Menu, PredefinedMenuItem, Submenu};
 
@@ -205,20 +213,24 @@ fn macos_menu<R: tauri::Runtime>(
         true,
         &[&PredefinedMenuItem::close_window(app, None)?],
     )?;
-    let edit_menu = Submenu::with_items(
-        app,
-        "Edit",
-        true,
-        &[
-            &PredefinedMenuItem::undo(app, None)?,
-            &PredefinedMenuItem::redo(app, None)?,
-            &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::cut(app, None)?,
-            &PredefinedMenuItem::copy(app, None)?,
-            &PredefinedMenuItem::paste(app, None)?,
-            &PredefinedMenuItem::select_all(app, None)?,
-        ],
-    )?;
+    let edit_menu = if with_edit {
+        Some(Submenu::with_items(
+            app,
+            "Edit",
+            true,
+            &[
+                &PredefinedMenuItem::undo(app, None)?,
+                &PredefinedMenuItem::redo(app, None)?,
+                &PredefinedMenuItem::separator(app)?,
+                &PredefinedMenuItem::cut(app, None)?,
+                &PredefinedMenuItem::copy(app, None)?,
+                &PredefinedMenuItem::paste(app, None)?,
+                &PredefinedMenuItem::select_all(app, None)?,
+            ],
+        )?)
+    } else {
+        None
+    };
     let view_menu = Submenu::with_items(
         app,
         "View",
@@ -237,7 +249,58 @@ fn macos_menu<R: tauri::Runtime>(
         ],
     )?;
 
-    Menu::with_items(app, &[&app_menu, &file_menu, &edit_menu, &view_menu, &window_menu])
+    match &edit_menu {
+        Some(edit) => Menu::with_items(app, &[&app_menu, &file_menu, edit, &view_menu, &window_menu]),
+        None => Menu::with_items(app, &[&app_menu, &file_menu, &view_menu, &window_menu]),
+    }
+}
+
+/// 菜单跟随输入焦点切换：每 120ms 读一次本地后端的焦点状态，变化才重建菜单。
+/// 后端还没起来时连不上，下一轮再试。
+#[cfg(target_os = "macos")]
+fn spawn_edit_menu_poller(app: tauri::AppHandle, port: u16) {
+    std::thread::spawn(move || {
+        let mut last: Option<bool> = None;
+        loop {
+            std::thread::sleep(Duration::from_millis(120));
+            let Some(editing) = fetch_edit_focus(port) else {
+                continue;
+            };
+            if last == Some(editing) {
+                continue;
+            }
+            last = Some(editing);
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                if let Ok(menu) = macos_menu(&handle, editing) {
+                    let _ = handle.set_menu(menu);
+                }
+            });
+        }
+    });
+}
+
+/// 很短的 HTTP GET：只读 /api/desktop/edit-menu-focus 的 `{"data":true|false}`。
+#[cfg(target_os = "macos")]
+fn fetch_edit_focus(port: u16) -> Option<bool> {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).ok()?;
+    stream.set_read_timeout(Some(Duration::from_millis(250))).ok()?;
+    stream.set_write_timeout(Some(Duration::from_millis(250))).ok()?;
+    write!(
+        stream,
+        "GET /api/desktop/edit-menu-focus HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+    )
+    .ok()?;
+    let mut response = String::new();
+    stream.read_to_string(&mut response).ok()?;
+    let body = response.split("\r\n\r\n").nth(1)?;
+    if body.contains("\"data\":true") {
+        Some(true)
+    } else if body.contains("\"data\":false") {
+        Some(false)
+    } else {
+        None
+    }
 }
 
 fn java_binary() -> &'static str {

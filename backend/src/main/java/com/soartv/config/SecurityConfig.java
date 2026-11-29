@@ -59,6 +59,9 @@ public class SecurityConfig {
                                 && isStaticUiRequest(request.getRequestURI())).permitAll()
                         // 桌面壳的退出回调：外壳拿不到 JWT，靠启动时生成的令牌自校验
                         .requestMatchers("/api/desktop/quit").permitAll()
+                        // 编辑菜单焦点状态：Tauri 外壳轮询它来切换 macOS 菜单，外壳没有登录态；
+                        // 后端只监听 127.0.0.1，且这里只存一个布尔值
+                        .requestMatchers("/api/desktop/edit-menu-focus").permitAll()
                         // 桌面接口（信息探测/共享/中继/热更新）对所有登录用户开放：
                         // 桌面端是单机应用，设置页的共享面板挂在普通用户下也要能加载；
                         // 真正的后台管理（用户/任务）仍在 /api/admin/** 里限管理员

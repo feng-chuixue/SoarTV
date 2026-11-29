@@ -1,5 +1,5 @@
 {
-  "version": "1.2.50",
-  "notes": "存储清理：已上云素材的本地副本不再当孤儿清理",
+  "version": "1.2.51",
+  "notes": "macOS 节点复制粘贴恢复：编辑菜单按焦点切换，⌘C/⌘V 在画布可用",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }

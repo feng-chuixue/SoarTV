@@ -6023,9 +6023,11 @@ function onKeydown(event: KeyboardEvent) {
     return
   }
 
-  // 撤销/重做/全选同样避开系统菜单：macOS 的 ⌘Z / ⌘A 归菜单（输入框用），画布走 ⌥⌘。
+  // 撤销/重做/复制/粘贴/全选：macOS 现在按焦点切换菜单（画布聚焦卸掉 Edit），
+  // ⌘Z / ⌘C / ⌘V / ⌘A 能正常进到网页；输入框聚焦时 editing 已经提前 return，交给系统菜单。
+  // 旧版 App 的菜单还挂着 Edit 时，⌘C 收不到 keydown，⌥⌘C 仍然兼容。
   // 一律用 event.code 判断：macOS 上按住 Option 时 event.key 会变成特殊字符（⌥C → ç）。
-  if (meta && event.code === 'KeyZ' && (IS_MAC ? event.altKey : !event.altKey)) {
+  if (meta && event.code === 'KeyZ') {
     event.preventDefault()
     event.shiftKey ? redo() : undo()
     return
@@ -6035,19 +6037,17 @@ function onKeydown(event: KeyboardEvent) {
     duplicateSelection()
     return
   }
-  // macOS 的 ⌘C / ⌘V 归系统 Edit 菜单（输入框的文本复制粘贴要靠它），
-  // 画布节点复制粘贴改用 ⌥⌘C / ⌥⌘V —— 菜单没有绑这个组合，keydown 能收到。
-  if (meta && event.code === 'KeyC' && (IS_MAC ? event.altKey : !event.altKey)) {
+  if (meta && event.code === 'KeyC') {
     event.preventDefault()
     copySelection()
     return
   }
-  if (meta && event.code === 'KeyV' && (IS_MAC ? event.altKey : !event.altKey)) {
+  if (meta && event.code === 'KeyV') {
     event.preventDefault()
     pasteClipboard()
     return
   }
-  if (meta && event.code === 'KeyA' && (IS_MAC ? event.altKey : !event.altKey)) {
+  if (meta && event.code === 'KeyA') {
     event.preventDefault()
     selectAll()
     return
