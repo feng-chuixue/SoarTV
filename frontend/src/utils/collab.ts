@@ -30,6 +30,8 @@ export interface CollabHandlers {
   onOp?: (op: CollabOp, from: string) => void
   onNodeState?: (state: CollabNodeState) => void
   onSaved?: (version: number, by: number) => void
+  /** 每次进房成功（首次连接 / 断线重连）都会调一次：用于补发断线期间的本地改动 */
+  onJoined?: () => void
   /** 服务端没能补发（离线太久），本地要么重新拉整图，要么继续用当前内存里的图 */
   onResync?: () => void
   onEvicted?: (message: string) => void
@@ -93,6 +95,11 @@ export class CanvasCollab {
 
   get canSendOps() {
     return this.roleValue !== 'VIEWER'
+  }
+
+  /** 连接是否真的可用：断线期间产生的差异要留着，不能当成已同步。 */
+  get isOpen() {
+    return !!this.ws && this.ws.readyState === WebSocket.OPEN
   }
 
   start() {
@@ -217,6 +224,8 @@ export class CanvasCollab {
         this.seq = Math.max(this.seq, Number(payload.seq) || 0)
         this.roleValue = payload.role || this.roleValue
         this.emitPeers()
+        // 每次进房（首次连接 / 断线重连）都通知一次：页面据此补发断线期间的本地差异
+        this.handlers.onJoined?.()
         if (payload.resync) {
           this.handlers.onResync?.()
         }

@@ -2072,6 +2072,11 @@ function flushCollabOps() {
     rebuildBaseline()
     return
   }
+  // 连接不可用时不要推进基线：这些差异必须留着，等重连后补发。
+  // 原来这里照样更新基线，断线窗口内的改动就被当成「已同步」永久丢了。
+  if (!collab.isOpen) {
+    return
+  }
   const ops: CollabOp[] = []
   const nextNodes = new Map<string, NodeSync>()
   for (const node of nodes.value) {
@@ -2282,6 +2287,11 @@ function startCollab() {
         // 自己有没存完的改动：趁版本号是新的，补一次保存
         void save()
       }
+    },
+    onJoined: () => {
+      // 重连成功：把断线期间攒下的差异补发出去。
+      // 这里不能 rebuildBaseline——那会把当前状态当成已同步，差异就没了。
+      scheduleCollabFlush()
     },
     onResync: () => {
       // 离线太久补不齐：本地干净就直接重新拉一遍；本地还有没保存的改动时先落库，
