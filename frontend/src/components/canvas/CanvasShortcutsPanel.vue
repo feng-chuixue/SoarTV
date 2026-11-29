@@ -45,7 +45,6 @@ const GROUPS = [
     items: [
       { label: '搜索节点', keys: '⌘ F' },
       { label: '生成选中节点', keys: '⌘ ↵' },
-      { label: '添加节点', keys: '双击空白' },
       { label: '右键菜单', keys: '右键画布/节点' },
       { label: '连接节点', keys: '拖拽端口' }
     ]

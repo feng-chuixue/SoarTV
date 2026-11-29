@@ -1,5 +1,5 @@
 {
-  "version": "1.2.58",
-  "notes": "新建节点尺寸跟随上一个/选中的节点",
+  "version": "1.2.59",
+  "notes": "去掉双击空白新建节点；相同错误 10 秒内只提示一次",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }

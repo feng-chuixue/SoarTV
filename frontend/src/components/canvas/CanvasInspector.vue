@@ -206,7 +206,7 @@
     <div v-else class="placeholder">
       <el-icon :size="22"><Pointer /></el-icon>
       <p>选中节点后<br />在这里调参数</p>
-      <span>双击画布空白处也可以添加节点</span>
+      <span>右键画布空白处也可以添加节点</span>
     </div>
   </aside>
 </template>

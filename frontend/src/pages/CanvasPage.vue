@@ -156,7 +156,7 @@
 
       <div v-if="!loading && nodes.length === 0" class="empty-hint">
         <p class="empty-title">空白画布</p>
-        <p class="empty-desc">双击空白处，或点底部「添加节点」开始</p>
+        <p class="empty-desc">点底部「添加节点」，或右键空白处开始</p>
         <div class="empty-actions">
           <button type="button" @click="addNode('IMAGE')">+ 生成图片</button>
           <button type="button" @click="addNode('VIDEO')">+ 生成视频</button>
@@ -816,6 +816,7 @@ import dayjs from 'dayjs'
 import { assetApi, canvasApi, desktopApi, jobApi, modelApi, projectApi, skillApi } from '@/api'
 import { apiErrorStatus } from '@/api/http'
 import { apiErrorMessage } from '@/api/http'
+import { notifyError } from '@/utils/notify'
 import type { AssetView, CanvasNodeDto, CanvasVersionBrief, JobView, ModelView, MySkillView } from '@/api/types'
 import CanvasNodeCard from '@/components/canvas/CanvasNodeCard.vue'
 import CanvasDock from '@/components/canvas/CanvasDock.vue'
@@ -1140,7 +1141,7 @@ async function startCloudCollab() {
     inviteCode.value = r.code || ''
     inviteResultOpen.value = true
   } catch (e) {
-    ElMessage.error(apiErrorMessage(e))
+    notifyError(apiErrorMessage(e))
   } finally {
     loading.close()
     cloudConnecting.value = false
@@ -1198,7 +1199,7 @@ async function doJoinCollab() {
       }
     }
   } catch (e) {
-    ElMessage.error(apiErrorMessage(e))
+    notifyError(apiErrorMessage(e))
   } finally {
     loading.close()
     cloudConnecting.value = false
@@ -1286,7 +1287,7 @@ async function finishApprovedJoin(code: string) {
       }
     }
   } catch (e) {
-    ElMessage.error(apiErrorMessage(e))
+    notifyError(apiErrorMessage(e))
   } finally {
     loading.close()
   }
@@ -1857,7 +1858,7 @@ async function load() {
     // 不用用户去找「云端对齐」按钮
     void autoCloudAlign()
   } catch (e) {
-    ElMessage.error(apiErrorMessage(e))
+    notifyError(apiErrorMessage(e))
   } finally {
     loading.value = false
   }
@@ -2448,7 +2449,7 @@ async function save(force = false) {
       return
     }
     saveState.value = 'dirty'
-    ElMessage.error(apiErrorMessage(e))
+    notifyError(apiErrorMessage(e))
   }
 }
 
@@ -2535,7 +2536,7 @@ async function mergeCloudSnapshot() {
       ElMessage.info('本地已包含云端的全部节点')
     }
   } catch (e) {
-    ElMessage.error(apiErrorMessage(e))
+    notifyError(apiErrorMessage(e))
   } finally {
     setTimeout(() => {
       resyncProgress.active = false
@@ -2789,7 +2790,7 @@ async function exportCanvas() {
     await exportCanvasZip(canvasId.value, canvasName.value)
     ElMessage.success('画布已导出为压缩包（含素材）')
   } catch (e) {
-    ElMessage.error(apiErrorMessage(e))
+    notifyError(apiErrorMessage(e))
   } finally {
     loading.close()
     exporting.value = false
@@ -2955,7 +2956,7 @@ function ensureModels(type: string) {
   modelApi
     .models(capability)
     .then((rows) => (models.value[capability] = rows))
-    .catch((e) => ElMessage.error(apiErrorMessage(e)))
+    .catch((e) => notifyError(apiErrorMessage(e)))
 }
 
 function modelsFor(type: string) {
@@ -3119,23 +3120,10 @@ function onNodeClick(payload: { node: Node; event: MouseEvent | TouchEvent }) {
   closePanels()
 }
 
-let lastPaneClick = 0
-
-function onPaneClick(event?: MouseEvent) {
+function onPaneClick() {
   clearEdgeFocus()
   applySelection([])
   closePanels()
-  const now = Date.now()
-  if (event && now - lastPaneClick < 320) {
-    lastPaneClick = 0
-    const rect = stageRef.value?.getBoundingClientRect()
-    const point = rect
-      ? screenToFlowCoordinate({ x: event.clientX, y: event.clientY })
-      : { x: 200, y: 200 }
-    addNode('IMAGE', {}, point)
-    return
-  }
-  lastPaneClick = now
 }
 
 /** 拖动过程中胶囊与提示词条都不出现，松手（dragStop 重新选中）后才回来。 */
@@ -4259,7 +4247,7 @@ function cancelRun(nodeId: string) {
     .catch((e) => {
       // 取消失败时把轮询接回去，别让节点卡在「生成中」
       pollJob(jobId, nodeId)
-      ElMessage.error(apiErrorMessage(e))
+      notifyError(apiErrorMessage(e))
     })
 }
 
@@ -4362,7 +4350,7 @@ async function onFilePicked(event: Event) {
     commit()
     ElMessage.success(node ? (files.length > 1 ? `已挂 ${files.length} 个素材到节点` : '已挂到节点上') : '已上传并放到画布')
   } catch (e) {
-    ElMessage.error(apiErrorMessage(e))
+    notifyError(apiErrorMessage(e))
   } finally {
     enteringNodeId = null
   }
@@ -4394,7 +4382,7 @@ async function onDrop(event: DragEvent) {
       fitNodeToMedia(newId)
       index += 1
     } catch (e) {
-      ElMessage.error(apiErrorMessage(e))
+      notifyError(apiErrorMessage(e))
     }
   }
   if (index > 0) {
@@ -4630,7 +4618,7 @@ async function extractAudioNode(nodeId: string) {
     connectNodes(nodeId, audioId)
     ElMessage.success('音频已提取，已放到画布并连接视频节点')
   } catch (e) {
-    ElMessage.error(apiErrorMessage(e))
+    notifyError(apiErrorMessage(e))
   } finally {
     extractingAudio.value = false
   }
@@ -4676,7 +4664,7 @@ async function extractFrameNode(nodeId: string, mode: 'CURRENT' | 'FIRST' | 'LAS
     fitNodeToMedia(imageId)
     ElMessage.success(`${FRAME_LABELS[mode]}已截取，已放到画布并连接视频节点`)
   } catch (e) {
-    ElMessage.error(apiErrorMessage(e))
+    notifyError(apiErrorMessage(e))
   } finally {
     extractingFrame.value = false
   }
@@ -4768,7 +4756,7 @@ async function applyTrim(start: number, end: number) {
     ElMessage.success('已截取，新片段已放到画布并连接原节点')
     closeTrim()
   } catch (e) {
-    ElMessage.error(apiErrorMessage(e))
+    notifyError(apiErrorMessage(e))
   } finally {
     trimming.value = false
   }
@@ -5087,7 +5075,7 @@ function loadAssets() {
   assetApi
     .list({ page: 1, size: 60 })
     .then((result) => (assets.value = result.records))
-    .catch((e) => ElMessage.error(apiErrorMessage(e)))
+    .catch((e) => notifyError(apiErrorMessage(e)))
     .finally(() => (assetsLoading.value = false))
 }
 
@@ -5237,7 +5225,7 @@ async function uploadMediaToAssets(item: { id?: string; url: string; title: stri
     ElMessage.success('已上传至资产库，所有项目都能用')
     loadAssets()
   } catch (e) {
-    ElMessage.error(apiErrorMessage(e))
+    notifyError(apiErrorMessage(e))
   }
 }
 
@@ -5256,7 +5244,7 @@ async function removeAsset(id: number) {
     ElMessage.success('已删除')
     loadAssets()
   } catch (e) {
-    ElMessage.error(apiErrorMessage(e))
+    notifyError(apiErrorMessage(e))
   }
 }
 
@@ -5276,7 +5264,7 @@ async function openVersions() {
   try {
     versions.value = await desktopApi.cloudCanvasVersions(canvasId.value)
   } catch (e) {
-    ElMessage.error(apiErrorMessage(e))
+    notifyError(apiErrorMessage(e))
   } finally {
     versionsLoading.value = false
   }
@@ -5321,7 +5309,7 @@ async function restoreVersion() {
     ElMessage.success(`已恢复到第 ${result.restoredVersion} 版（${result.nodeCount} 个节点）`)
     await load()
   } catch (e) {
-    ElMessage.error(apiErrorMessage(e))
+    notifyError(apiErrorMessage(e))
   } finally {
     restoring.value = false
   }
@@ -5347,7 +5335,7 @@ function loadJobs() {
   jobApi
     .list({ canvasId: canvasId.value, page: 1, size: 50 })
     .then((result) => (canvasJobs.value = result.records))
-    .catch((e) => ElMessage.error(apiErrorMessage(e)))
+    .catch((e) => notifyError(apiErrorMessage(e)))
 }
 
 /** 任务胶囊里的「清除」：删掉已完成/失败/取消的任务记录，进行中的保留。 */
@@ -5375,7 +5363,7 @@ async function clearFinishedJobs() {
     )
     notify(`已从画布任务列表清除 ${result.removed} 条任务（任务中心仍可查看）`, 'success')
   } catch (e) {
-    ElMessage.error(apiErrorMessage(e))
+    notifyError(apiErrorMessage(e))
   }
 }
 
@@ -5734,7 +5722,7 @@ async function saveProjectName() {
     notify('项目名已更新', 'success')
   } catch (e) {
     projectName.value = previous
-    ElMessage.error(apiErrorMessage(e))
+    notifyError(apiErrorMessage(e))
   }
 }
 
@@ -5815,7 +5803,7 @@ async function createCanvasFromMenu() {
     await router.push(`/canvas/${created.id}`)
     notify('已新建画布', 'success')
   } catch (e) {
-    ElMessage.error(apiErrorMessage(e))
+    notifyError(apiErrorMessage(e))
   } finally {
     canvasBusy.value = false
   }
@@ -5870,7 +5858,7 @@ async function commitCanvasRename() {
     }
     notify('画布名已更新', 'success')
   } catch (e) {
-    ElMessage.error(apiErrorMessage(e))
+    notifyError(apiErrorMessage(e))
   }
 }
 
@@ -5907,7 +5895,7 @@ async function duplicateCanvas(id: number | null) {
     await router.push(`/canvas/${created.id}`)
     notify('画布已复制', 'success')
   } catch (e) {
-    ElMessage.error(apiErrorMessage(e))
+    notifyError(apiErrorMessage(e))
   } finally {
     canvasBusy.value = false
   }
@@ -5937,7 +5925,7 @@ async function exportCanvasById(id: number | null) {
     await exportCanvasZip(id, target?.name || canvasName.value)
     notify('画布已导出为压缩包（含素材）', 'success')
   } catch (e) {
-    ElMessage.error(apiErrorMessage(e))
+    notifyError(apiErrorMessage(e))
   } finally {
     loading.close()
     exporting.value = false
@@ -5982,7 +5970,7 @@ async function removeCanvas(id: number | null) {
     }
   } catch (e) {
     hydrated = true
-    ElMessage.error(apiErrorMessage(e))
+    notifyError(apiErrorMessage(e))
   }
 }
 
