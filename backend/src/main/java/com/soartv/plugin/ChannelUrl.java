@@ -51,6 +51,11 @@ public final class ChannelUrl {
         if (raw || basePrefix != null) {
             return base + stripLeadingPrefix(requestPath);
         }
+        // base 以 /api 结尾、协议路径又以 /api/ 开头（聚创这类接口）：去掉路径里的 /api，避免 /api/api/v1
+        if (base.toLowerCase(Locale.ROOT).endsWith("/api")
+                && requestPath.toLowerCase(Locale.ROOT).startsWith("/api/")) {
+            return base + requestPath.substring("/api".length());
+        }
         if (pathPrefix != null) {
             return base + requestPath;
         }
