@@ -396,6 +396,73 @@
     "configFields": 1
   },
   {
+    "dir": "beeftv",
+    "id": "beeftv",
+    "name": "BeefTV 官方网关",
+    "version": "1.0.0",
+    "author": "SoarTV",
+    "description": "BeefTV 官方云端 API：文本走 Chat Completions；图片、视频、音频与画质处理走统一媒体接口 /v1/media/tasks，视频支持首帧/尾帧与多图参考。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "beeftv-chat",
+        "label": "BeefTV · 文本（Chat Completions）",
+        "capabilities": [
+          "text"
+        ],
+        "presets": 0,
+        "create": "POST /chat/completions",
+        "authType": "bearer",
+        "baseUrl": "https://beeftv.app/v1"
+      },
+      {
+        "id": "beeftv-image",
+        "label": "BeefTV · 图片（统一媒体接口）",
+        "capabilities": [
+          "image"
+        ],
+        "presets": 0,
+        "create": "POST /media/tasks",
+        "authType": "bearer",
+        "baseUrl": "https://beeftv.app/v1"
+      },
+      {
+        "id": "beeftv-video",
+        "label": "BeefTV · 视频（统一媒体接口，支持首尾帧/多图）",
+        "capabilities": [
+          "video"
+        ],
+        "presets": 0,
+        "create": "POST /media/tasks",
+        "authType": "bearer",
+        "baseUrl": "https://beeftv.app/v1"
+      },
+      {
+        "id": "beeftv-audio",
+        "label": "BeefTV · 音频（统一媒体接口）",
+        "capabilities": [
+          "audio"
+        ],
+        "presets": 0,
+        "create": "POST /media/tasks",
+        "authType": "bearer",
+        "baseUrl": "https://beeftv.app/v1"
+      }
+    ],
+    "capabilities": [
+      "text",
+      "image",
+      "video",
+      "audio"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ]
+  },
+  {
     "dir": "bfl-flux",
     "id": "bfl-flux",
     "name": "Black Forest Labs FLUX",

@@ -507,8 +507,8 @@ const channelPluginGroups = computed(() => {
   ].filter((group) => group.items.length > 0)
 })
 
-/** BeefTV / DMC 是后端内置实现（OpenAI 兼容），插件中心里没有同名协议插件。 */
-const EMBEDDED_AGREEMENTS = new Set(['beef-tv', 'll2-dmc'])
+/** DMC 没装插件时才走后端内置实现（OpenAI 兼容）；BeefTV 已有内置插件 beeftv，按插件走。 */
+const EMBEDDED_AGREEMENTS = new Set(['ll2-dmc'])
 /**
  * 内置实现能走的 OpenAI 兼容协议：只列 openai 插件贡献的 5 个 provider
  * （chat-completion / openai-response / openai-image / newapi / openai-audio），
@@ -573,11 +573,11 @@ interface VendorItem {
 }
 
 /** 左栏的合作伙伴与直连项，跟 BeefTV 的「连接你的模型服务」一致。 */
-/** 地址取自 BeefTV 内置渠道插件的 DEFAULT_BASE_URL；接口格式统一走 OpenAI 兼容清单。 */
+/** 地址取自 BeefTV 官方网关；接口格式来自内置 beeftv 插件（文本 Chat Completions + 统一媒体接口）。 */
 const PARTNER_VENDORS: VendorItem[] = [
   { id: 'beeftv', label: 'BeefTV', name: 'BeefTV 官方算力', badge: 'B', color: '#e8452f', external: true,
-    baseUrl: 'https://beeftv.app/v1', protocol: 'OPENAI', apiFormat: 'chat-completion',
-    description: 'BeefTV 官方算力，OpenAI 兼容接口。填入你在 BeefTV 的 API Key 后点「读取模型」即可列出可用模型。' },
+    baseUrl: 'https://beeftv.app/v1', protocol: 'OPENAI', apiFormat: 'beeftv-chat',
+    description: 'BeefTV 官方算力：文本走 Chat Completions，图片/视频/音频走统一媒体接口（视频支持首尾帧与多图参考）。填入 API Key 后点「读取模型」即可列出可用模型。' },
   { id: 'tokengo', label: '聚创引擎', name: '聚创引擎 (TokenGo)', badge: '聚', color: '#e0603a', external: true,
     baseUrl: 'https://nexhub.token6688.com/v1', protocol: 'OPENAI', apiFormat: 'tokengo-media-generate',
     description: '聚创引擎 Agent 合作伙伴，网关就是文档站域名（等价域名 api.tokengo.love/v1）。插件内置 7 种接口类型与 155 个模型目录（图片 31 / 视频 42，含字节跳动 Seedance 全系、MiniMax H3、MU Video），点「读取模型」即可列出全部模型与各自的接口类型。' },
@@ -615,7 +615,7 @@ const DIRECT_VENDORS: VendorItem[] = [
  */
 const BUILTIN_AGREEMENTS = computed(() => {
   const list = [
-    { value: 'beef-tv', label: 'BeefTV', hint: '内置接口：文本 / 图片 / 视频 / 语音都走内置实现' },
+    { value: 'beeftv', label: 'BeefTV 官方网关', hint: '插件协议：文本走 Chat Completions，图片/视频/音频走统一媒体接口' },
     { value: 'openai', label: 'OpenAI', hint: 'OpenAI 官方协议：Chat Completions / Responses / Images / Videos / Audio' },
     { value: 'google-gemini-generate-content', label: 'Google Gemini', hint: 'Gemini 原生协议：generateContent，图片与 Veo 按模型能力细分' },
     { value: 'tokengo-engine', label: '聚创引擎', hint: '插件协议：7 种接口，按模型在第二步细分' }
@@ -734,7 +734,7 @@ const selectedProtocolHint = computed(() => {
 })
 /** 渠道级最终写入的接口插件：下拉选择优先，其次手填的插件 ID。 */
 function channelPluginValue() {
-  // 内置接口（BeefTV / DMC）没有协议插件：渠道级留空，后端按模型能力走 chat / images / videos / audio。
+  // 内置实现（目前只剩 DMC 兜底）没有协议插件：渠道级留空，后端按模型能力走 chat / images / videos / audio。
   // 若把渠道级的文本协议存下来，视频模型会跟着请求 /chat/completions。
   if (EMBEDDED_AGREEMENTS.has(advForm.pluginId)) {
     return { apiFormat: 'openai', plugin: '' }
@@ -746,7 +746,7 @@ function channelPluginValue() {
  * 这个模型默认该用哪个接口格式：
  * 1) 插件渠道 → 用该插件里匹配模型能力的协议；
  * 2) 插件目录给该模型声明了 interfaceType → 用它（本身就是合法的 provider id）；
- * 3) 内置接口（BeefTV / DMC）→ 跟随渠道默认，按能力走 chat / images / videos / audio。
+ * 3) 内置实现（DMC 兜底）→ 跟随渠道默认，按能力走 chat / images / videos / audio。
  *    不能把渠道级的文本协议套到视频、图片模型上，否则视频会去请求 /chat/completions。
  */
 function defaultPluginFor(id: string) {
@@ -1266,8 +1266,23 @@ async function saveWizard() {
           transport: { ...globalTransport.value }
         }
       }
-      // 内置接口按能力走内置端点：旧档案把文本协议挂到视频 / 图片模型上的一律校正回默认
-      if (EMBEDDED_AGREEMENTS.has(advForm.pluginId)) alignProfileProtocol(id)
+      // 按模型能力校正协议：旧档案把文本协议挂到视频 / 图片模型上的一律退回默认（插件渠道同样适用，
+      // 否则 BeefTV 视频模型会继续用 chat-completion 请求 /chat/completions）
+      alignProfileProtocol(id)
+      // 「跟随渠道默认」在聚合网关上是危险的：渠道级只存了一条协议（通常是文本），
+      // 视频/图片模型继承过去就会发错路径。能力与渠道默认协议对不上时，给模型写一条显式协议。
+      const current = profiles.value[profileKey(id)]
+      if (current && !current.plugin && !EMBEDDED_AGREEMENTS.has(advForm.pluginId)) {
+        const channelPlugin = channelPluginValue().plugin
+        const hit = protocolOptions.value.find((item) => item.value === channelPlugin)
+        const caps = (hit?.capabilities ?? []).map((value) => String(value).toUpperCase())
+        const cap = String(capabilities[id] || current.capability || 'TEXT').toUpperCase()
+        const fallback = defaultPluginFor(id)
+        if (caps.length && !caps.includes(cap) && fallback.plugin) {
+          current.plugin = fallback.plugin
+          current.apiFormat = 'plugin'
+        }
+      }
     }
     pluginConfig.value[payload.name] = channelPluginValue()
     await settingApi.save('channel-plugins', pluginConfig.value)
@@ -1288,8 +1303,25 @@ onMounted(async () => {
   await loadPluginConfig()
   try {
     profiles.value = (await settingApi.read<Record<string, ModelProfile>>('model-profiles')) ?? {}
-    for (const profile of Object.values(profiles.value)) {
+    for (const [key, profile] of Object.entries(profiles.value)) {
       if (!profile.transport) profile.transport = {}
+      // 旧档案：BeefTV 记在内置实现里，按模型能力迁到 beeftv 插件的对应协议
+      if (profile.plugin === 'beef-tv') {
+        const cap = String(profile.capability ?? 'TEXT').toUpperCase()
+        profile.plugin = cap === 'IMAGE' ? 'beeftv-image'
+          : cap === 'VIDEO' ? 'beeftv-video'
+            : cap === 'AUDIO' ? 'beeftv-audio' : 'beeftv-chat'
+      }
+      // 再校正一次能力与协议不匹配的旧档案（典型：视频模型被记成 chat-completion）。
+      // 这里不能走 alignProfileProtocol：它按当前表单地址拼 profileKey， mounted 时表单还是空的。
+      if (profile.plugin) {
+        const hit = protocolOptions.value.find((item) => item.value === profile.plugin)
+        const caps = (hit?.capabilities ?? []).map((value) => String(value).toUpperCase())
+        const cap = String(profile.capability ?? 'TEXT').toUpperCase()
+        if (caps.length && !caps.includes(cap)) {
+          profile.plugin = ''
+        }
+      }
     }
     const saved = await settingApi.read<Record<string, string>>('reference-transport')
     globalTransport.value = {
@@ -1302,7 +1334,7 @@ onMounted(async () => {
   }
 })
 
-/** 渠道地址决定默认接口协议：聚创网关 → 聚创插件，LL2 → DMC 插件（没装才退回内置实现），其余 BeefTV 内置。 */
+/** 渠道地址决定默认接口协议：聚创 → tokengo-engine，LL2 → dmc-channel（没装才退回内置），BeefTV → beeftv 插件。 */
 function inferAgreement(baseUrl: string) {
   const url = (baseUrl || '').toLowerCase()
   if (/token6688\.com|tokengo\.love/.test(url)) return 'tokengo-engine'
@@ -1311,9 +1343,11 @@ function inferAgreement(baseUrl: string) {
     return hasDmcPlugin ? 'dmc-channel' : 'll2-dmc'
   }
   if (/generativelanguage\.googleapis\.com/.test(url)) return 'google-gemini-generate-content'
+  // BeefTV 官方网关（含国内直连站 beeftv.cn）走内置 beeftv 插件
+  if (/beeftv\.app|beeftv\.cn/.test(url)) return 'beeftv'
   // OpenAI 官方、火山方舟、DeepSeek、OpenRouter 这类都走同一套 Chat Completions 协议
   if (/api\.openai\.com|ark\.cn-beijing\.volces\.com|api\.deepseek\.com|openrouter\.ai/.test(url)) return 'openai'
-  return 'beef-tv'
+  return 'beeftv'
 }
 
 async function loadPluginConfig() {
@@ -1321,6 +1355,10 @@ async function loadPluginConfig() {
     pluginConfig.value = (await settingApi.read<Record<string, { apiFormat?: string; plugin?: string }>>(
       'channel-plugins'
     )) ?? {}
+    // 旧配置把 BeefTV 记在内置实现里（beef-tv），现在改成插件协议；打开设置页时就地迁移
+    for (const value of Object.values(pluginConfig.value)) {
+      if (value?.plugin === 'beef-tv') value.plugin = 'beeftv-chat'
+    }
   } catch {
     // 没配过就用默认
   }
