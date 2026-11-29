@@ -22,11 +22,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.BufferedReader;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -72,8 +74,38 @@ public class AssetService {
         this.cloudSyncProvider = cloudSyncProvider;
         this.collabHub = collabHub;
         this.objectMapper = objectMapper;
-        this.ffmpegPath = ffmpegPath;
-        this.ffprobePath = ffprobePath;
+        this.ffmpegPath = resolveBundledTool(ffmpegPath, "ffmpeg");
+        this.ffprobePath = resolveBundledTool(ffprobePath, "ffprobe");
+    }
+
+    /**
+     * 配置的是命令名（默认 ffmpeg/ffprobe）时，优先用随包的 Resources/bin 下的静态版本：
+     * 桌面端 jar 在 Contents/Resources/app/ 里，同级的 bin/ 就是随包二进制。
+     * 找不到再退回 PATH 里的系统命令。
+     */
+    private static String resolveBundledTool(String configured, String name) {
+        if (configured == null || configured.isBlank()) {
+            configured = name;
+        }
+        if (Paths.get(configured).isAbsolute()) {
+            return configured;
+        }
+        try {
+            String classPath = System.getProperty("java.class.path", "");
+            for (String entry : classPath.split(File.pathSeparator)) {
+                Path jar = Paths.get(entry);
+                if ("soartv-backend.jar".equals(String.valueOf(jar.getFileName()))) {
+                    Path resources = jar.toAbsolutePath().getParent().getParent();
+                    Path bundled = resources.resolve("bin").resolve(name);
+                    if (Files.isExecutable(bundled)) {
+                        return bundled.toString();
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // 探测失败就用 PATH 里的命令
+        }
+        return configured;
     }
 
     /**
