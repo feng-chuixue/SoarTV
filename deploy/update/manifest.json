@@ -1,5 +1,5 @@
 {
-  "version": "1.2.40",
-  "notes": "已是协同项目时，点「协作」直接打开成员面板，不再弹协作说明",
+  "version": "1.2.42",
+  "notes": "画布右上角新增任务胶囊：有任务才显示，点开是当前画布的任务列表",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }

@@ -267,7 +267,7 @@ async function kick(member: CloudCollabMember) {
 <style scoped>
 .collab-panel {
   position: absolute;
-  top: 58px;
+  top: 104px;
   right: 14px;
   z-index: 15;
   display: flex;

@@ -194,7 +194,7 @@ async function removeMember(member: ProjectMemberView) {
 <style scoped>
 .members {
   position: absolute;
-  top: 58px;
+  top: 104px;
   right: 14px;
   z-index: 15;
   display: flex;

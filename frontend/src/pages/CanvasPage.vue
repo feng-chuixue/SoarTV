@@ -345,6 +345,8 @@
         </div>
       </header>
 
+      <CanvasTaskCapsule :jobs="canvasJobs" @refresh="loadJobs" @insert="insertJob" />
+
       <div class="zoom-slot">
         <CanvasZoomBar
           :zoom="zoom"
@@ -824,6 +826,7 @@ import CanvasContextMenu from '@/components/canvas/CanvasContextMenu.vue'
 import CanvasAgentPanel from '@/components/canvas/CanvasAgentPanel.vue'
 import CanvasMembersDialog from '@/components/canvas/CanvasMembersDialog.vue'
 import CloudCollabPanel from '@/components/canvas/CloudCollabPanel.vue'
+import CanvasTaskCapsule from '@/components/canvas/CanvasTaskCapsule.vue'
 import CanvasPresence from '@/components/canvas/CanvasPresence.vue'
 import { ACTION_LABEL, type AgentAction } from '@/components/canvas/agent'
 import type { ContextItem } from '@/components/canvas/contextMenu'
@@ -1858,6 +1861,8 @@ async function load() {
   // 刷新/重新进入画布时，轮询定时器是内存态、不会随画布恢复。
   // 把持久化的 RUNNING 节点按后端 job 真实状态对账，避免"生成成功却一直转圈"。
   void reconcileRunningJobs()
+  // 任务胶囊：进入画布就拉本画布的任务；没有任务时组件自身不渲染
+  void loadJobs()
   await nextTick()
   await applyEntryPreset()
   // 图铺好了再接协同：避免把「刚载入的整图」当成一批新增 op 广播出去
@@ -3931,6 +3936,7 @@ async function generate(nodeId: string) {
     node.data.jobId = job.id
     node.data.genStage = 'waiting'
     touch()
+    upsertJob(job)
     pollJob(job.id, node.id)
   } catch (e) {
     node.data.status = 'ERROR'
@@ -3951,6 +3957,7 @@ function pollJob(jobId: number, nodeId: string) {
     }
     try {
       const job = await jobApi.get(jobId)
+      upsertJob(job)
       if (job.status === 'SUCCEEDED') {
         applyResult(node, job)
         pollTimers.delete(nodeId)
@@ -5165,6 +5172,16 @@ function loadJobs() {
     .list({ canvasId: canvasId.value, page: 1, size: 50 })
     .then((result) => (canvasJobs.value = result.records))
     .catch((e) => ElMessage.error(apiErrorMessage(e)))
+}
+
+/** 新提交 / 轮询到新状态时同步右上角任务胶囊（同一任务按 id 覆盖）。 */
+function upsertJob(job: JobView) {
+  const index = canvasJobs.value.findIndex((item) => item.id === job.id)
+  if (index >= 0) {
+    canvasJobs.value.splice(index, 1, job)
+  } else {
+    canvasJobs.value.unshift(job)
+  }
 }
 
 function insertJob(job: JobView) {
