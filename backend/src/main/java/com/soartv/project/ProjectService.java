@@ -24,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -44,9 +45,12 @@ public class ProjectService {
     private final CanvasNodeMapper nodeMapper;
     private final CanvasEdgeMapper edgeMapper;
     private final ObjectMapper objectMapper;
+    /** 保存画布时把节点里的本地素材地址纠正成资产表里的云端地址。 */
+    private final com.soartv.asset.mapper.AssetMapper assetMapper;
     private final ApplicationEventPublisher eventPublisher;
 
     public ProjectService(ProjectMapper projectMapper, ProjectMemberMapper memberMapper, CanvasMapper canvasMapper,
+                          com.soartv.asset.mapper.AssetMapper assetMapper,
                           CanvasNodeMapper nodeMapper, CanvasEdgeMapper edgeMapper, ObjectMapper objectMapper,
                           ApplicationEventPublisher eventPublisher) {
         this.projectMapper = projectMapper;
@@ -54,6 +58,7 @@ public class ProjectService {
         this.canvasMapper = canvasMapper;
         this.nodeMapper = nodeMapper;
         this.edgeMapper = edgeMapper;
+        this.assetMapper = assetMapper;
         this.objectMapper = objectMapper;
         this.eventPublisher = eventPublisher;
     }
@@ -285,6 +290,60 @@ public class ProjectService {
      * baseVersion 非空时走乐观锁：版本对不上直接 409，绝不覆盖别人的改动。
      */
     @Transactional
+    /**
+     * 节点里写的是 /files/ 本地地址、资产表里却已经是云端地址时，以资产表为准。
+     *
+     * <p>上传是「先本地返回、后台上云」，如果上云比节点入库还快，
+     * 回写时节点还不存在，节点就会一直停在本地路径 —— 协作者打不开。
+     * 这里在每次保存时按 assetId 对齐一次，把这个窗口补上。
+     */
+    private List<ProjectDtos.NodeView> resolveCloudAssetUrls(List<ProjectDtos.NodeView> nodes) {
+        Map<Long, String> cloudUrls = new LinkedHashMap<>();
+        for (ProjectDtos.NodeView node : nodes) {
+            if (!(node.data() instanceof Map<?, ?> data)) {
+                continue;
+            }
+            Object assetId = data.get("assetId");
+            if (assetId instanceof Number number) {
+                cloudUrls.putIfAbsent(number.longValue(), null);
+            }
+        }
+        if (cloudUrls.isEmpty()) {
+            return nodes;
+        }
+        List<com.soartv.asset.entity.Asset> assets = assetMapper.selectBatchIds(cloudUrls.keySet());
+        for (com.soartv.asset.entity.Asset asset : assets) {
+            String url = asset.getUrl();
+            if (url != null && (url.startsWith("http://") || url.startsWith("https://"))) {
+                cloudUrls.put(asset.getId(), url);
+            }
+        }
+        List<ProjectDtos.NodeView> out = new ArrayList<>(nodes.size());
+        for (ProjectDtos.NodeView node : nodes) {
+            if (!(node.data() instanceof Map<?, ?> data)) {
+                out.add(node);
+                continue;
+            }
+            Object url = data.get("url");
+            Object assetId = data.get("assetId");
+            if (!(url instanceof String local) || !(assetId instanceof Number id)) {
+                out.add(node);
+                continue;
+            }
+            String cloud = cloudUrls.get(id.longValue());
+            if (cloud == null || !(local.startsWith("/files/") || local.startsWith("/uploads/"))) {
+                out.add(node);
+                continue;
+            }
+            Map<String, Object> patched = new LinkedHashMap<>();
+            data.forEach((key, value) -> patched.put(String.valueOf(key), value));
+            patched.put("url", cloud);
+            out.add(new ProjectDtos.NodeView(node.key(), node.type(), node.title(), node.x(), node.y(),
+                    node.width(), node.height(), node.zIndex(), node.status(), patched));
+        }
+        return out;
+    }
+
     public int saveGraph(Long userId, Long canvasId, ProjectDtos.SaveGraphRequest req) {
         Canvas canvas = requireCanvas(userId, canvasId, ROLE_EDITOR);
         String viewport = req.viewport() == null || req.viewport().isBlank() ? null : req.viewport();
@@ -309,7 +368,7 @@ public class ProjectService {
         }
         canvas.setVersion(nextVersion);
 
-        List<ProjectDtos.NodeView> nodes = req.nodes() == null ? List.of() : req.nodes();
+        List<ProjectDtos.NodeView> nodes = resolveCloudAssetUrls(req.nodes() == null ? List.of() : req.nodes());
         List<ProjectDtos.EdgeView> edges = req.edges() == null ? List.of() : req.edges();
 
         Map<String, CanvasNode> existing = nodeMapper.selectList(new LambdaQueryWrapper<CanvasNode>()
