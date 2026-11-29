@@ -112,7 +112,10 @@ export const assetApi = {
     if (projectId) {
       form.append('projectId', String(projectId))
     }
-    return unwrap<AssetView>(http.post('/assets', form, { headers: { 'Content-Type': 'multipart/form-data' } }))
+    // 大视频要写本地 + 转传云存储，60 秒默认超时必然不够（100MB 视频往往几分钟）
+    return unwrap<AssetView>(
+      http.post('/assets', form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 600000 })
+    )
   },
   /** 手动把单个素材转传七牛云并回写公开 URL。 */
   publishCloud: (id: number) =>

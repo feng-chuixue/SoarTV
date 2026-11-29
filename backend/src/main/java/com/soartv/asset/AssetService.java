@@ -96,7 +96,9 @@ public class AssetService {
         asset.setProjectId(projectId);
         asset.setType(typeOf(stored.mime()));
         asset.setName(stored.originalName());
-        asset.setUrl(publishOrLocal(userId, stored));
+        // 上云失败不该让整个上传失败：文件已经在本地落好了，
+        // 云端转传留待「素材上云」补，或桥接离线时本就不会传。
+        asset.setUrl(publishGenerated(userId, stored));
         asset.setMime(stored.mime());
         asset.setSizeBytes(stored.size());
         asset.setSource("UPLOAD");
