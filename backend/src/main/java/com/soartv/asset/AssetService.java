@@ -29,6 +29,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.net.URI;
+import java.util.Arrays;
+import java.util.stream.Stream;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -590,9 +593,58 @@ public class AssetService {
             return new VideoSource(resolveLocalVideo(trimmed), false);
         }
         if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+            // 上云后本地副本仍保留：http 地址不代表本地没有，先按路径找本地副本，找到就不下载
+            Path local = findLocalCopyOfRemote(trimmed);
+            if (local != null) {
+                return new VideoSource(local, false);
+            }
             return new VideoSource(storageService.downloadToTemp(trimmed), true);
         }
         throw BizException.badRequest("只支持本机素材或 http(s) 视频地址");
+    }
+
+    /**
+     * 云端 URL 对应的本地副本。
+     *
+     * <p>上云时上传的就是素材目录里的相对路径（例如 2026/11/x.mp4），云端 URL 的 path
+     * 只是多了一段存储前缀（soartv/）。所以按「path 的后缀段」在素材目录里找：
+     * 先按完整相对路径，再逐段去掉前缀，最后才按文件名兜底。
+     */
+    private Path findLocalCopyOfRemote(String url) {
+        Path root = storageService.root();
+        try {
+            String path = URI.create(url).getPath();
+            if (path == null || path.isBlank()) {
+                return null;
+            }
+            String rel = path.startsWith("/") ? path.substring(1) : path;
+            Path direct = root.resolve(rel).normalize();
+            if (direct.startsWith(root) && Files.isRegularFile(direct)) {
+                return direct;
+            }
+            String[] parts = rel.split("/");
+            for (int i = 1; i < parts.length; i++) {
+                String suffix = String.join("/", Arrays.copyOfRange(parts, i, parts.length));
+                Path candidate = root.resolve(suffix).normalize();
+                if (candidate.startsWith(root) && Files.isRegularFile(candidate)) {
+                    return candidate;
+                }
+            }
+            // 兜底：按文件名在素材目录里找（跳过缩略图/回收站）
+            String name = parts[parts.length - 1];
+            if (name.isBlank()) {
+                return null;
+            }
+            try (Stream<Path> walk = Files.walk(root, 6)) {
+                return walk.filter(Files::isRegularFile)
+                        .filter(p -> p.getFileName().toString().equals(name))
+                        .filter(p -> !p.toString().contains(".thumbs") && !p.toString().contains(".trash"))
+                        .findFirst()
+                        .orElse(null);
+            }
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     private static void cleanupVideoSource(VideoSource source) {
