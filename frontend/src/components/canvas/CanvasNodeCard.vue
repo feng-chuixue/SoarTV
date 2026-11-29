@@ -1045,14 +1045,9 @@ const FRAME_MENU = [
   { command: 'FRAME:LAST', label: '截取尾帧' }
 ]
 
+// 视频处理目前只开放音视频分离，其余项先隐藏（等对应能力接好再放出来）
 const PROCESSING_MENU = [
-  { command: 'PROCESS:TRIM', label: '视频裁剪' },
-  { command: 'PROCESS:CROP', label: '画面裁切' },
-  { command: 'AUDIO:EXTRACT', label: '音视频分离' },
-  { command: 'PROCESS:SUBTITLE', label: '视频去字幕' },
-  { command: 'PROCESS:WATERMARK', label: '视频去水印' },
-  { command: 'PROCESS:PRIVACY', label: '隐私打码' },
-  { command: 'PROCESS:DEPTH', label: '深度动作捕捉' }
+  { command: 'AUDIO:EXTRACT', label: '音视频分离' }
 ]
 
 function menuItems(kind: MenuKind) {
@@ -1076,7 +1071,7 @@ function onMenuCommand(kind: MenuKind, command: string | number | object) {
     return
   }
   const item = PROCESSING_MENU.find((entry) => entry.command === value)
-  actions.notify(`${item?.label ?? '这个功能'}尚未接入，当前只开放音视频分离与视频裁剪`, 'info')
+  actions.notify(`${item?.label ?? '这个功能'}尚未接入，当前只开放音视频分离`, 'info')
 }
 
 const tools = computed<NodeTool[]>(() => {

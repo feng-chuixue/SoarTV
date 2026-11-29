@@ -88,6 +88,15 @@ fn main() {
                 // 用环境变量而不是 --app.ui.dir：Windows 上路径带空格时不用纠结引号
                 command.env("UI_DIR", &webui);
             }
+            // 音视频处理依赖随包的 ffmpeg / ffprobe（静态构建），不要求用户自己装
+            let ffmpeg = locate(&resources, "bin/ffmpeg");
+            if ffmpeg.exists() {
+                command.arg(format!("--app.ffmpeg.path={}", ffmpeg.display()));
+            }
+            let ffprobe = locate(&resources, "bin/ffprobe");
+            if ffprobe.exists() {
+                command.arg(format!("--app.ffmpeg.probe-path={}", ffprobe.display()));
+            }
             #[cfg(windows)]
             command.creation_flags(CREATE_NO_WINDOW);
 

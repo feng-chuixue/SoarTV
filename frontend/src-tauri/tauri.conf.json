@@ -26,6 +26,7 @@
     ],
     "resources": [
       "app",
+      "bin",
       "runtime",
       "webui"
     ],

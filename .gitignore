@@ -26,3 +26,6 @@ ref/
 
 # 本地后端运行时日志（cloud profile 默认写入 ./data/logs）
 data/
+
+# 静态 ffmpeg/ffprobe（打包资源，体积大，用 tools/fetch-ffmpeg.sh 获取）
+frontend/src-tauri/bin/

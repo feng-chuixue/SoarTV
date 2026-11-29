@@ -37,6 +37,9 @@ if [ -z "${SKIP_BACKEND:-}" ]; then
   cp "$backend"/target/soartv-backend-*.jar "$tauri_dir/app/soartv-backend.jar"
 fi
 
+# 音视频处理（音视频分离）随包带 ffmpeg/ffprobe，用户不需要自己装
+"$root/tools/fetch-ffmpeg.sh"
+
 if [ ! -x "$tauri_dir/runtime/bin/java" ]; then
   echo "==> 2/4 裁剪 Java 运行时（jlink，约 55MB）"
   "$java_home/bin/jlink" \
