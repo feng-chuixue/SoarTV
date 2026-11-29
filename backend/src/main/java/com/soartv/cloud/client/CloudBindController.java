@@ -53,6 +53,9 @@ public class CloudBindController {
 
     private static final Logger log = LoggerFactory.getLogger(CloudBindController.class);
 
+    /** 云端对齐时合并最近几版快照：latest 只代表最后写入，可能是缺节点的机器推的。 */
+    private static final int SNAPSHOT_MERGE_VERSIONS = 6;
+
     private final ProjectMapper projectMapper;
     private final CanvasMapper canvasMapper;
     private final CloudSyncClient client;
@@ -805,22 +808,51 @@ public class CloudBindController {
         if (cloudCanvasId == null) {
             throw new BizException(ErrorCode.BAD_REQUEST, "这张画布没有绑定云端");
         }
-        JsonNode snapshot;
+        // latest 只代表「最后写入」，可能是某台缺节点的机器推的；
+        // 取最近几版一起看，才不会漏掉另一台机器存过的节点。
+        List<JsonNode> payloads = new ArrayList<>();
+        JsonNode latest = null;
         try {
-            snapshot = client.latestSnapshot(cloudCanvasId);
+            latest = client.latestSnapshot(cloudCanvasId);
+            JsonNode list = client.listSnapshots(cloudCanvasId, SNAPSHOT_MERGE_VERSIONS);
+            if (list != null && list.isArray()) {
+                for (JsonNode item : list) {
+                    int version = item.path("version").asInt(0);
+                    if (version <= 0) {
+                        continue;
+                    }
+                    try {
+                        JsonNode view = client.snapshotVersion(cloudCanvasId, version);
+                        JsonNode payload = view.path("payload");
+                        if (payload.isTextual()) {
+                            payload = objectMapper.readTree(payload.asText());
+                        }
+                        if (payload.isObject() && payload.path("nodes").isArray()) {
+                            payloads.add(payload);
+                        }
+                    } catch (Exception ignored) {
+                        // 某一版读不到不影响其它版本
+                    }
+                }
+            }
         } catch (Exception ex) {
             throw new BizException(ErrorCode.BAD_REQUEST, "读取云端快照失败: " + ex.getMessage());
         }
-        if (snapshot == null) {
-            throw new BizException(ErrorCode.BAD_REQUEST, "云端还没有这张画布的快照");
-        }
-        JsonNode payload = snapshot.path("payload");
-        try {
-            if (payload.isTextual() && !payload.asText().isBlank()) {
-                payload = objectMapper.readTree(payload.asText());
+        if (payloads.isEmpty() && latest != null) {
+            try {
+                JsonNode payload = latest.path("payload");
+                if (payload.isTextual()) {
+                    payload = objectMapper.readTree(payload.asText());
+                }
+                if (payload.isObject()) {
+                    payloads.add(payload);
+                }
+            } catch (Exception ex) {
+                log.warn("云端最新快照解析失败 canvasId={}: {}", canvasId, ex.getMessage());
             }
-        } catch (Exception ex) {
-            throw new BizException(ErrorCode.BAD_REQUEST, "云端快照解析失败: " + ex.getMessage());
+        }
+        if (payloads.isEmpty()) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "云端还没有这张画布的快照");
         }
 
         ProjectDtos.CanvasDetail local = projectService.getCanvas(userId, canvasId);
@@ -829,18 +861,20 @@ public class CloudBindController {
             mergedNodes.put(node.key(), node);
         }
         int addedNodes = 0;
-        for (JsonNode item : payload.path("nodes")) {
-            ProjectDtos.NodeView view;
-            try {
-                view = objectMapper.convertValue(item, ProjectDtos.NodeView.class);
-            } catch (Exception ex) {
-                continue;
+        for (JsonNode payload : payloads) {
+            for (JsonNode item : payload.path("nodes")) {
+                ProjectDtos.NodeView view;
+                try {
+                    view = objectMapper.convertValue(item, ProjectDtos.NodeView.class);
+                } catch (Exception ex) {
+                    continue;
+                }
+                if (view.key() == null || mergedNodes.containsKey(view.key())) {
+                    continue;
+                }
+                mergedNodes.put(view.key(), view);
+                addedNodes++;
             }
-            if (view.key() == null || mergedNodes.containsKey(view.key())) {
-                continue;
-            }
-            mergedNodes.put(view.key(), view);
-            addedNodes++;
         }
 
         Map<String, ProjectDtos.EdgeView> mergedEdges = new LinkedHashMap<>();
@@ -848,18 +882,20 @@ public class CloudBindController {
             mergedEdges.put(edge.key(), edge);
         }
         int addedEdges = 0;
-        for (JsonNode item : payload.path("edges")) {
-            ProjectDtos.EdgeView view;
-            try {
-                view = objectMapper.convertValue(item, ProjectDtos.EdgeView.class);
-            } catch (Exception ex) {
-                continue;
+        for (JsonNode payload : payloads) {
+            for (JsonNode item : payload.path("edges")) {
+                ProjectDtos.EdgeView view;
+                try {
+                    view = objectMapper.convertValue(item, ProjectDtos.EdgeView.class);
+                } catch (Exception ex) {
+                    continue;
+                }
+                if (view.key() == null || mergedEdges.containsKey(view.key())) {
+                    continue;
+                }
+                mergedEdges.put(view.key(), view);
+                addedEdges++;
             }
-            if (view.key() == null || mergedEdges.containsKey(view.key())) {
-                continue;
-            }
-            mergedEdges.put(view.key(), view);
-            addedEdges++;
         }
 
         String viewport = local.canvas().viewport();
@@ -886,7 +922,8 @@ public class CloudBindController {
         out.put("addedNodes", addedNodes);
         out.put("addedEdges", addedEdges);
         out.put("localNodes", local.nodes().size());
-        out.put("cloudVersion", snapshot.path("version").asInt(0));
+        out.put("cloudVersion", latest == null ? 0 : latest.path("version").asInt(0));
+        out.put("scannedVersions", payloads.size());
         return ApiResponse.ok(out);
     }
 
