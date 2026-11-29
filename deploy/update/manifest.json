@@ -1,5 +1,5 @@
 {
-  "version": "1.2.78",
-  "notes": "参考素材编号化：@引用编译成 图片1/音频2 并在提示词前补素材对照，引用失效直接拦截生成",
+  "version": "1.2.76",
+  "notes": "选中节点置顶，工具条胶囊不再被上方节点遮挡",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }

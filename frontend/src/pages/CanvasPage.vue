@@ -6679,6 +6679,9 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
 
 .stage :deep(.vue-flow__node.selected) {
   box-shadow: none;
+  /* 选中节点置顶：节点上方的悬浮工具条（胶囊）不能被相邻节点盖住；
+     数值只高于普通节点、低于协同光标/对齐线等 overlay */
+  z-index: 10 !important;
 }
 
 /* 连线本身也给出「+」光标，和两端端口一致 */
