@@ -46,12 +46,15 @@ public class AssetService {
     private final CanvasMapper canvasMapper;
     private final CanvasNodeMapper nodeMapper;
     private final ObjectProvider<CloudSyncService> cloudSyncProvider;
+    /** 后台上云完成后把新地址推给正在看这张画布的人，本机与协作者一起换掉。 */
+    private final com.soartv.collab.CanvasCollabHub collabHub;
     private final String ffmpegPath;
     private final String ffprobePath;
 
     public AssetService(AssetMapper assetMapper, FileStorageService storageService,
                         CloudAssetPublisher cloudPublisher, CanvasMapper canvasMapper,
                         CanvasNodeMapper nodeMapper, ObjectProvider<CloudSyncService> cloudSyncProvider,
+                        com.soartv.collab.CanvasCollabHub collabHub,
                         @Value("${app.ffmpeg.path:ffmpeg}") String ffmpegPath,
                         @Value("${app.ffmpeg.probe-path:ffprobe}") String ffprobePath) {
         this.assetMapper = assetMapper;
@@ -60,6 +63,7 @@ public class AssetService {
         this.canvasMapper = canvasMapper;
         this.nodeMapper = nodeMapper;
         this.cloudSyncProvider = cloudSyncProvider;
+        this.collabHub = collabHub;
         this.ffmpegPath = ffmpegPath;
         this.ffprobePath = ffprobePath;
     }
@@ -150,6 +154,15 @@ public class AssetService {
             node.setData(data.replace(oldUrl, newUrl));
             nodeMapper.updateById(node);
             canvasIds.add(node.getCanvasId());
+            // 正在看这张画布的人立刻换地址：否则本机仍指向本地文件，
+            // 协作者那边停在一个自己机器上打不开的路径
+            Map<String, Object> patch = new LinkedHashMap<>();
+            patch.put("url", newUrl);
+            try {
+                collabHub.publishNodeState(node.getCanvasId(), node.getNodeKey(), null, null, patch, null);
+            } catch (Exception e) {
+                log.debug("后台上云广播节点失败 {}: {}", node.getNodeKey(), e.getMessage());
+            }
         }
         CloudSyncService sync = cloudSyncProvider.getIfAvailable();
         if (sync != null) {
