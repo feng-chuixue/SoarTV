@@ -6450,6 +6450,16 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   cursor: grabbing;
 }
 
+/* 空白画布同理：Vue Flow 给可平移的 pane 挂了 grab，静止时也是小手。
+   常态箭头，真正按住拖动（dragging）时才换成抓手。 */
+.stage :deep(.vue-flow__pane.draggable) {
+  cursor: default;
+}
+
+.stage :deep(.vue-flow__pane.dragging) {
+  cursor: grabbing;
+}
+
 .stage :deep(.vue-flow__node.selected) {
   box-shadow: none;
 }
