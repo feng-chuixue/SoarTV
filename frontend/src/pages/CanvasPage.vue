@@ -1644,6 +1644,7 @@ onMounted(async () => {
   window.addEventListener('pointerdown', closeFloating, true)
   window.addEventListener('pointerdown', onCanvasMenuPointerDown)
   window.addEventListener('pointerdown', onPointerDownUnmutePromptBar)
+  window.addEventListener('pointerup', onPointerUpUnmutePromptBar)
   await load()
 })
 
@@ -1653,6 +1654,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('pointerdown', closeFloating, true)
   window.removeEventListener('pointerdown', onCanvasMenuPointerDown)
   window.removeEventListener('pointerdown', onPointerDownUnmutePromptBar)
+  window.removeEventListener('pointerup', onPointerUpUnmutePromptBar)
   if (saveTimer) {
     clearTimeout(saveTimer)
   }
@@ -2916,6 +2918,7 @@ let snapLineCache: Array<{ id: string; xs: number[]; ys: number[] }> | null = nu
 
 function onNodeDragStart() {
   nodeDragging.value = true
+  promptBarDragDirty = true
   snapLineCache = nodes.value.map((node) => ({ id: node.id, ...nodeAlignLines(node) }))
   // 拖动一次会有几十帧：这两处 watch 每帧都会整图 stringify / deep 遍历，
   // 资产越多越重。拖动期间暂停，松手时统一补算一次即可。
@@ -5193,15 +5196,43 @@ function onNodeContextMenu(payload: { event: MouseEvent | TouchEvent; node: Node
 }
 
 /**
- * 右键菜单是"临时态"：下一次左键（或点按）恢复提示词条。
- * 点菜单里的项不算——菜单收起后节点还选着，提示词条会立刻压上来盖住刚操作的位置。
+ * 提示词条的"临时静音"在真正点击时解除，而不是按下鼠标时。
+ *
+ * 按下就解除会出现闪现：pointerdown → 提示词条弹出 → 开始拖动 → 立刻隐藏。
+ * 这里按下只记锚点，松手时再看这一下是不是「没移动的点击」；
+ * 拖动过（或位移超过阈值）就继续保持静音。
  */
+let promptUnmuteAnchor: { x: number; y: number } | null = null
+/** 本次按下期间是否发生过节点拖动（整组拖回原点也算拖过） */
+let promptBarDragDirty = false
+
 function onPointerDownUnmutePromptBar(event: PointerEvent) {
-  if (event.button === 2) {
+  if (event.button !== 0) {
+    promptUnmuteAnchor = null
     return
   }
   const target = event.target as HTMLElement | null
-  if (target?.closest?.('.context-menu')) {
+  if (target?.closest?.('.context-menu, .model-pop, .cfg-pop, .pb-mention')) {
+    promptUnmuteAnchor = null
+    return
+  }
+  promptBarDragDirty = false
+  promptUnmuteAnchor = { x: event.clientX, y: event.clientY }
+}
+
+function onPointerUpUnmutePromptBar(event: PointerEvent) {
+  const anchor = promptUnmuteAnchor
+  promptUnmuteAnchor = null
+  if (!anchor || event.button !== 0) {
+    return
+  }
+  const dragged = promptBarDragDirty || nodeDragging.value
+  promptBarDragDirty = false
+  if (dragged) {
+    return
+  }
+  // 位移超过 4px 当成拖动：鼠标抖动不算拖，但也别把拖动误判成点击
+  if (Math.abs(event.clientX - anchor.x) > 4 || Math.abs(event.clientY - anchor.y) > 4) {
     return
   }
   promptBarMuted.value = false
