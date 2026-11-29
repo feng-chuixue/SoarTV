@@ -1838,6 +1838,8 @@ async function load() {
     hydrated = false
     await nextTick()
     hydrated = true
+    // 老音频节点是 16:9 建的：加载后统一到 21:9（图形数据会随这次加载自动保存）
+    normalizeAudioNodeSizes()
     suppressHistory = true
     history.reset(snapshot())
     await nextTick()
@@ -2915,6 +2917,25 @@ const AUDIO_NODE_SIZE = (() => {
   const width = Math.round(specOf('IMAGE').size.width * 0.75)
   return { width, height: Math.round((width * 9) / 21) }
 })()
+
+/** 旧画布里的音频节点统一成 21:9（新建时已固定，这里把历史数据也纠正过来）。 */
+function normalizeAudioNodeSizes() {
+  let changed = false
+  for (const node of nodes.value) {
+    if (node.data.type !== 'AUDIO') {
+      continue
+    }
+    const style = node.style as Record<string, unknown> | undefined
+    const width = Number.parseFloat(String(style?.width ?? ''))
+    const height = Number.parseFloat(String(style?.height ?? ''))
+    if (!width || !height || Math.abs(width / height - 21 / 9) < 0.02) {
+      continue
+    }
+    node.style = { ...(node.style ?? {}), width: `${AUDIO_NODE_SIZE.width}px`, height: `${AUDIO_NODE_SIZE.height}px` }
+    changed = true
+  }
+  return changed
+}
 
 function addNode(type: string, preset: Partial<CanvasNodeData> = {}, position?: { x: number; y: number }) {
   const spec = specOf(type)
