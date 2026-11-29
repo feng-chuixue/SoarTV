@@ -2894,8 +2894,23 @@ function creatorTag(): { id: number; name: string; color: string } | null {
   return { id: user.id, name, color: colorOfCreator(user.id) }
 }
 
+/**
+ * 新建节点跟随「上一个节点」的尺寸：优先当前选中的那个（用户刚调过它的宽高），
+ * 没有单选就用画布上最后一个节点；都没有才回退到类型默认尺寸。
+ */
+function referenceNodeSize(): { width: number; height: number } | null {
+  const selected = nodes.value.filter((node) => node.selected)
+  const ref = selected.length === 1 ? selected[0] : nodes.value[nodes.value.length - 1]
+  if (!ref) {
+    return null
+  }
+  const size = nodeSize(ref)
+  return size.width > 0 && size.height > 0 ? size : null
+}
+
 function addNode(type: string, preset: Partial<CanvasNodeData> = {}, position?: { x: number; y: number }) {
   const spec = specOf(type)
+  const size = referenceNodeSize() ?? spec.size
   const rect = stageRef.value?.getBoundingClientRect()
   const center = position
     ? position
@@ -2907,8 +2922,8 @@ function addNode(type: string, preset: Partial<CanvasNodeData> = {}, position?: 
   const node: Node = {
     id,
     type,
-    position: { x: Math.round(center.x - spec.size.width / 2 + offset), y: Math.round(center.y - spec.size.height / 2 + offset) },
-    style: { width: `${spec.size.width}px`, height: `${spec.size.height}px` },
+    position: { x: Math.round(center.x - size.width / 2 + offset), y: Math.round(center.y - size.height / 2 + offset) },
+    style: { width: `${size.width}px`, height: `${size.height}px` },
     data: { ...defaultData(type), title: '', ...preset, createdBy: preset.createdBy ?? creatorTag() }
   }
   // 选中态以 Vue Flow 的 node.selected 为准：直接在模型节点上标记，
