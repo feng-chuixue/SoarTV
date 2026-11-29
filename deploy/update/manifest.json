@@ -1,5 +1,5 @@
 {
-  "version": "1.2.78",
-  "notes": "超分：实时查找 auto-hd 模型，找不到时列出当前视频模型",
+  "version": "2.0.0",
+  "notes": "版本号提升到 2.0.0：包含超分节点、参考素材修复、工具条精简等全部前端更新",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
