@@ -3020,11 +3020,14 @@ function onNodeDragStop(payload: { node: Node; nodes: Node[] }) {
     }
   }
   guides.value = { x: null, y: null }
-  // 松手才选中被拖的节点：胶囊与提示词条在松开时出现（按下/拖动过程中不出现）。
+  // 松手才选中被拖的节点：胶囊在松开时出现（按下/拖动过程中不出现）。
   // 整组拖动（nodes.length > 1）时保留原多选，不收敛。
   if (payload.nodes.length <= 1) {
     applySelection([payload.node.id])
   }
+  // 拖完顺手静音提示词条：移动节点是在摆版面，不是要改内容，
+  // 松手就弹出编辑框既挡视线又容易误触。点一下节点（左键）才恢复。
+  promptBarMuted.value = true
   // 恢复拖动期间暂停的两处全图 watch，并补一次协作差异。
   // resume 后 watch 内部的调度可能自己补一帧，这里的显式调用由 60ms 定时器合并，不会重复发。
   historyWatcher.resume()
@@ -5718,11 +5721,9 @@ function onKeydown(event: KeyboardEvent) {
     return
   }
 
-  // 撤销/重做/全选同样避开系统菜单：macOS 的 ⌘Z / ⌘A 归菜单（输入框用），画布走 ⌥⌘
-  if (meta && event.key.toLowerCase() === 'z') {
-    if (IS_MAC && !event.altKey) {
-      return
-    }
+  // 撤销/重做/全选同样避开系统菜单：macOS 的 ⌘Z / ⌘A 归菜单（输入框用），画布走 ⌥⌘。
+  // 一律用 event.code 判断：macOS 上按住 Option 时 event.key 会变成特殊字符（⌥C → ç）。
+  if (meta && event.code === 'KeyZ' && (IS_MAC ? event.altKey : !event.altKey)) {
     event.preventDefault()
     event.shiftKey ? redo() : undo()
     return
@@ -5734,26 +5735,17 @@ function onKeydown(event: KeyboardEvent) {
   }
   // macOS 的 ⌘C / ⌘V 归系统 Edit 菜单（输入框的文本复制粘贴要靠它），
   // 画布节点复制粘贴改用 ⌥⌘C / ⌥⌘V —— 菜单没有绑这个组合，keydown 能收到。
-  if (meta && event.key.toLowerCase() === 'c') {
-    if (IS_MAC && !event.altKey) {
-      return
-    }
+  if (meta && event.code === 'KeyC' && (IS_MAC ? event.altKey : !event.altKey)) {
     event.preventDefault()
     copySelection()
     return
   }
-  if (meta && event.key.toLowerCase() === 'v') {
-    if (IS_MAC && !event.altKey) {
-      return
-    }
+  if (meta && event.code === 'KeyV' && (IS_MAC ? event.altKey : !event.altKey)) {
     event.preventDefault()
     pasteClipboard()
     return
   }
-  if (meta && event.key.toLowerCase() === 'a') {
-    if (IS_MAC && !event.altKey) {
-      return
-    }
+  if (meta && event.code === 'KeyA' && (IS_MAC ? event.altKey : !event.altKey)) {
     event.preventDefault()
     selectAll()
     return
