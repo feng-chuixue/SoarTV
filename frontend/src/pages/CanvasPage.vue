@@ -337,6 +337,17 @@
           >
             <el-icon :size="13"><Refresh /></el-icon> 版本
           </button>
+          <button
+            v-if="isCollabProject"
+            type="button"
+            class="tb-btn"
+            :disabled="resyncing"
+            title="从服务端重新载入整图：怀疑有节点没同步过来时点这个"
+            @click="resyncFromServer"
+          >
+            <el-icon :size="13" :class="{ spin: resyncing }"><Refresh /></el-icon>
+            {{ resyncing ? '同步中…' : '同步' }}
+          </button>
           <button type="button" class="tb-agent" :class="{ on: agentOpen }" title="Agent：用一句话改这张画布" @click="toggleAgent">
             <span class="orb"><el-icon :size="12"><MagicStick /></el-icon></span>
             Agent
@@ -1001,6 +1012,11 @@ const joinCode = ref('')
 /** 协作说明提示：首次点击弹出说明；之后已绑定云端项目直接看成员，否则先选协作方式。 */
 const COLLAB_TIP_KEY = 'soartv.collab.tip.v4.seen'
 function openMembers() {
+  // 已经是协同项目：点「协作」就是看成员/审批，不需要再讲一遍协作方式
+  if (isCollabProject.value) {
+    cloudCollabOpen.value = true
+    return
+  }
   let seen = false
   try {
     seen = localStorage.getItem(COLLAB_TIP_KEY) === '1'
@@ -1008,11 +1024,6 @@ function openMembers() {
     seen = false
   }
   const openAfterTip = () => {
-    // 已经绑定云端项目：点「协作」直接看成员、审批与邀请码
-    if (isCollabProject.value) {
-      cloudCollabOpen.value = true
-      return
-    }
     collabModeOpen.value = true
   }
   if (seen) {
@@ -2482,6 +2493,32 @@ async function reloadFromServer() {
   saveState.value = 'saved'
   await load()
   ElMessage.success('已载入最新版本')
+}
+
+const resyncing = ref(false)
+
+/**
+ * 手动重新同步：丢弃本地内存里的画布，从服务端重新拉整图。
+ *
+ * 有未保存的改动时先保存再拉——否则刚做的编辑会被服务端那份覆盖掉。
+ * 会重置选中与撤销栈（本质是一次重新载入），所以做成显式按钮而不是自动执行。
+ */
+async function resyncFromServer() {
+  if (resyncing.value) {
+    return
+  }
+  resyncing.value = true
+  try {
+    if (saveState.value === 'dirty' && !saveConflict.value) {
+      await save()
+    }
+    await load()
+    ElMessage.success('已从服务端重新载入')
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  } finally {
+    resyncing.value = false
+  }
 }
 
 /**
@@ -6767,6 +6804,16 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   50% {
     opacity: 0.3;
   }
+}
+
+@keyframes cv-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin {
+  animation: cv-spin 0.9s linear infinite;
 }
 
 .tb-btn {
