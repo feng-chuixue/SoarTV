@@ -713,6 +713,42 @@
         <audio v-else-if="previewData.type === 'AUDIO'" :src="previewData.url" controls autoplay />
       </div>
       <p v-else class="np-empty">这个节点还没有产物。</p>
+      <!-- 版本胶片条：点小图切版本，悬停小图右上角可把这一版移出节点 -->
+      <div v-if="previewVersions.length > 1" class="np-filmstrip">
+        <div
+          v-for="(item, index) in previewVersions"
+          :key="`${item.url}-${index}`"
+          class="np-ver"
+          :class="{ active: index === previewVersionIndex }"
+        >
+          <button
+            type="button"
+            class="np-ver-pick"
+            :title="`第 ${index + 1} 版${index === previewVersionIndex ? '（当前）' : ''} · 点击切换`"
+            @click="pickPreviewVersion(index)"
+          >
+            <img v-if="previewData?.type === 'IMAGE'" :src="previewUrl(item.url, 128)" alt="" draggable="false" />
+            <video
+              v-else-if="previewData?.type === 'VIDEO'"
+              :src="`${item.url}#t=0.1`"
+              muted
+              playsinline
+              preload="metadata"
+            />
+            <span v-else class="np-ver-audio"><el-icon :size="16"><Headset /></el-icon></span>
+            <em>{{ index + 1 }}</em>
+          </button>
+          <button
+            v-if="index !== previewVersionIndex"
+            type="button"
+            class="np-ver-del"
+            title="把这一版移出节点"
+            @click.stop="removePreviewVersion(index)"
+          >
+            <el-icon :size="10"><Close /></el-icon>
+          </button>
+        </div>
+      </div>
       <template #footer>
         <div class="np-foot">
           <div v-if="previewData?.type === 'IMAGE'" class="np-zoom">
@@ -834,10 +870,11 @@ import {
   VERSIONED_TYPES,
   type CanvasActions,
   type CanvasNodeData,
+  type MediaVersion,
   type ShotRow
 } from '@/components/canvas/actions'
 import { capabilityOf, COLOR_FOR_TYPE, isNodeKind, NODE_KINDS, specOf, type NodeKind } from '@/components/canvas/nodeRegistry'
-import { previewSrc } from '@/components/canvas/mediaThumb'
+import { previewSrc, previewUrl } from '@/components/canvas/mediaThumb'
 import {
   DEFAULT_APPEARANCE,
   readAppearance,
@@ -4461,6 +4498,8 @@ function openAssetsForNode() {
 const previewOpen = ref(false)
 const infoOpen = ref(false)
 const previewData = ref<CanvasNodeData | null>(null)
+/** 预览是从哪个节点打开的：版本胶片条要用它回写节点（素材预览没有节点，为 null）。 */
+const previewNodeId = ref<string | null>(null)
 const infoData = ref<CanvasNodeData | null>(null)
 const infoLinked = ref<MediaItem[]>([])
 
@@ -4578,6 +4617,7 @@ function openMediaPreview(item: { id: string; type: string; url: string; name?: 
     versions: [],
     versionIndex: 0
   } as unknown as CanvasNodeData
+  previewNodeId.value = null
   resetPreviewView()
   previewOpen.value = true
 }
@@ -4588,8 +4628,74 @@ function openPreview(nodeId: string) {
     return
   }
   previewData.value = node.data
+  previewNodeId.value = nodeId
   resetPreviewView()
   previewOpen.value = true
+}
+
+/** 预览底部的版本列表：只有图片/视频/音频节点才有「多版本」概念。 */
+const previewVersions = computed<MediaVersion[]>(() => {
+  const data = previewData.value
+  if (!data || !VERSIONED_TYPES.has(String(data.type))) {
+    return []
+  }
+  return (data.versions ?? []) as MediaVersion[]
+})
+
+const previewVersionIndex = computed(() => {
+  const list = previewVersions.value
+  if (!list.length) {
+    return 0
+  }
+  const raw = Number(previewData.value?.versionIndex)
+  return Number.isInteger(raw) && raw >= 0 && raw < list.length ? raw : list.length - 1
+})
+
+/** 切到某一版：和大图预览共享同一个节点数据，切换后卡片也跟着变。 */
+function pickPreviewVersion(index: number) {
+  const node = previewNodeId.value ? findNode(previewNodeId.value) : null
+  const data = node?.data ?? previewData.value
+  const versions = (data?.versions ?? []) as MediaVersion[]
+  const target = versions[index]
+  if (!data || !target || index === previewVersionIndex.value) {
+    return
+  }
+  data.versionIndex = index
+  data.url = target.url
+  data.assetId = target.assetId
+  delete data.mediaSize
+  resetPreviewView()
+  if (node) {
+    void fitNodeToMedia(node.id)
+    commit()
+  }
+}
+
+/**
+ * 把某一版移出节点（图片/视频/音频通用）。
+ * 至少留一版；删的是当前版就落到同位置或最后一版，卡片与大图一起换过去。
+ */
+function removePreviewVersion(index: number) {
+  const node = previewNodeId.value ? findNode(previewNodeId.value) : null
+  if (!node) {
+    return
+  }
+  const data = node.data
+  const versions = (data.versions ?? []) as MediaVersion[]
+  if (versions.length <= 1 || index < 0 || index >= versions.length) {
+    return
+  }
+  const current = previewVersionIndex.value
+  versions.splice(index, 1)
+  const next = index < current ? current - 1 : index === current ? Math.min(index, versions.length - 1) : current
+  data.versionIndex = next
+  data.url = versions[next].url
+  data.assetId = versions[next].assetId
+  delete data.mediaSize
+  resetPreviewView()
+  void fitNodeToMedia(node.id)
+  commit()
+  notify(`已把第 ${index + 1} 版移出节点（素材库里还在）`, 'info')
 }
 
 function openInfo(nodeId: string) {
@@ -7719,6 +7825,103 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
 
 .np-stage.zoomable.dragging img {
   transition: none;
+}
+
+/* 版本胶片条：大图下面一条小图，当前版描边高亮，hover 出右上角移除键 */
+.np-filmstrip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  padding: 10px 2px 2px;
+}
+
+.np-ver {
+  position: relative;
+  flex: none;
+}
+
+.np-ver-pick {
+  position: relative;
+  display: block;
+  width: 56px;
+  height: 56px;
+  overflow: hidden;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background: var(--cv-surface-3, rgba(127, 127, 127, 0.12));
+  cursor: pointer;
+  opacity: 0.72;
+  transition: opacity 0.12s ease, border-color 0.12s ease, transform 0.12s ease;
+}
+
+.np-ver-pick:hover {
+  opacity: 1;
+  transform: translateY(-1px);
+}
+
+.np-ver.active .np-ver-pick {
+  border-color: var(--cv-accent-line, #a78bfa);
+  opacity: 1;
+}
+
+.np-ver-pick img,
+.np-ver-pick video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.np-ver-audio {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  color: var(--cv-muted, #9aa0ad);
+}
+
+/* 序号：左下角黑底小标，和参考界面一致 */
+.np-ver-pick em {
+  position: absolute;
+  bottom: 2px;
+  left: 2px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.68);
+  color: #fff;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 500;
+  line-height: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 移除键：默认藏着，hover 小图才出现，避免误点 */
+.np-ver-del {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: none;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--cv-node-border, rgba(17, 24, 39, 0.16));
+  border-radius: 50%;
+  background: var(--cv-surface, #fff);
+  color: var(--cv-text, #1f2937);
+  cursor: pointer;
+}
+
+.np-ver:hover .np-ver-del {
+  display: grid;
+}
+
+.np-ver-del:hover {
+  border-color: #f87171;
+  color: #f87171;
 }
 
 .np-zoom {

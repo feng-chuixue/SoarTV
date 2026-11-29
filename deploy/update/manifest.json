@@ -1,5 +1,5 @@
 {
-  "version": "1.2.70",
-  "notes": "音频节点显示播放时间：暂停看总时长，播放时看已播/总长",
+  "version": "1.2.71",
+  "notes": "产物预览底部加版本胶片条：点小图切版本，悬停可把这一版移出节点（图片/视频/音频通用）",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
