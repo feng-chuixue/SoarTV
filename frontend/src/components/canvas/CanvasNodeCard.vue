@@ -1045,33 +1045,16 @@ const FRAME_MENU = [
   { command: 'FRAME:LAST', label: '截取尾帧' }
 ]
 
-// 视频处理目前只开放音视频分离，其余项先隐藏（等对应能力接好再放出来）
-const PROCESSING_MENU = [
-  { command: 'AUDIO:EXTRACT', label: '音视频分离' }
-]
-
 function menuItems(kind: MenuKind) {
-  return kind === 'frames' ? FRAME_MENU : PROCESSING_MENU
+  return kind === 'frames' ? FRAME_MENU : []
 }
 
-/** 菜单项：关键帧三项走 ffmpeg 截取；视频处理里「视频裁剪」打开截取浮条，「音视频分离」抽音轨。 */
+/** 菜单项：关键帧三项走 ffmpeg 截取。音视频分离已拆成独立按钮，不再走下拉。 */
 function onMenuCommand(kind: MenuKind, command: string | number | object) {
-  const value = String(command)
   if (kind === 'frames') {
-    const mode = value.replace('FRAME:', '') as FrameMode
+    const mode = String(command).replace('FRAME:', '') as FrameMode
     actions.extractFrame(props.id, mode)
-    return
   }
-  if (value === 'PROCESS:TRIM') {
-    actions.openTrim(props.id)
-    return
-  }
-  if (value === 'AUDIO:EXTRACT') {
-    actions.extractAudio(props.id)
-    return
-  }
-  const item = PROCESSING_MENU.find((entry) => entry.command === value)
-  actions.notify(`${item?.label ?? '这个功能'}尚未接入，当前只开放音视频分离`, 'info')
 }
 
 const tools = computed<NodeTool[]>(() => {
@@ -1084,7 +1067,7 @@ const tools = computed<NodeTool[]>(() => {
     if (props.data.type === 'VIDEO') {
       // 对齐参考产品：关键帧截取 / 视频处理都做成下拉胶囊。
       list.push({ id: 'frames', label: '关键帧截取', icon: Camera, dropdown: 'frames', run: () => {} })
-      list.push({ id: 'processing', label: '视频处理', icon: Scissor, dropdown: 'processing', run: () => {} })
+      list.push({ id: 'extract-audio', label: '音视频分离', icon: Scissor, run: () => actions.extractAudio(props.id) })
     }
     list.push({ id: 'download', label: '下载', icon: Download, run: () => actions.download(props.id) })
     if (isClip) {

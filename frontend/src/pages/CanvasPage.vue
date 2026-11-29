@@ -2909,9 +2909,15 @@ function referenceNodeSize(): { width: number; height: number } | null {
   return size.width > 0 && size.height > 0 ? size : null
 }
 
+/** 音频节点不跟随上一个节点：固定 21:9，宽度取图片节点默认宽度的 3/4。 */
+const AUDIO_NODE_SIZE = (() => {
+  const width = Math.round(specOf('IMAGE').size.width * 0.75)
+  return { width, height: Math.round((width * 9) / 21) }
+})()
+
 function addNode(type: string, preset: Partial<CanvasNodeData> = {}, position?: { x: number; y: number }) {
   const spec = specOf(type)
-  const size = referenceNodeSize() ?? spec.size
+  const size = type === 'AUDIO' ? AUDIO_NODE_SIZE : referenceNodeSize() ?? spec.size
   const rect = stageRef.value?.getBoundingClientRect()
   const center = position
     ? position

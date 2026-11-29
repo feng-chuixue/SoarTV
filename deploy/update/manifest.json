@@ -1,5 +1,5 @@
 {
-  "version": "1.2.60",
-  "notes": "视频处理只保留音视频分离，其余隐藏；内置 ffmpeg",
+  "version": "1.2.61",
+  "notes": "音视频分离改为独立按钮；音频节点固定 21:9（宽为图片 3/4）",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
