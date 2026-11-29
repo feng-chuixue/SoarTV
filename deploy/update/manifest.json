@@ -1,5 +1,5 @@
 {
   "version": "2.0.6",
   "notes": "含后端 jar：修复 /hd/tasks 路径与超分结果相对地址；Windows/Mac 均可重启更新",
-  "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.0.6.zip"
 }
