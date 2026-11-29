@@ -2543,6 +2543,45 @@ async function resyncFromServer() {
       pulledEdges += 1
     }
 
+    // 两边都有的节点：本地没有未保存改动时，用服务端那份覆盖内容有差异的
+    // （op 丢失时节点还在、但位置/标题/产物地址是旧的，只比 key 发现不了）
+    let updatedNodes = 0
+    if (saveState.value === 'saved') {
+      const remoteNodeMap = new Map(detail.nodes.map((item) => [item.key, item]))
+      const next: typeof nodes.value = []
+      for (const local of nodes.value) {
+        const remote = remoteNodeMap.get(local.id)
+        if (!remote) {
+          next.push(local)
+          continue
+        }
+        const fresh = toFlowNode(remote)
+        const localDigest = JSON.stringify({
+          x: Math.round(local.position.x),
+          y: Math.round(local.position.y),
+          w: (local.style as Record<string, unknown> | undefined)?.width,
+          h: (local.style as Record<string, unknown> | undefined)?.height,
+          data: local.data
+        })
+        const remoteDigest = JSON.stringify({
+          x: Math.round(fresh.position.x),
+          y: Math.round(fresh.position.y),
+          w: (fresh.style as Record<string, unknown> | undefined)?.width,
+          h: (fresh.style as Record<string, unknown> | undefined)?.height,
+          data: fresh.data
+        })
+        if (localDigest !== remoteDigest) {
+          next.push(fresh)
+          updatedNodes += 1
+        } else {
+          next.push(local)
+        }
+      }
+      if (updatedNodes > 0) {
+        nodes.value = next
+      }
+    }
+
     const pushedNodes = nodes.value.filter((node) => !remoteNodeKeys.has(node.id)).length
     const pushedEdges = edges.value.filter((edge) => !remoteEdgeIds.has(edge.id)).length
 
@@ -2551,7 +2590,7 @@ async function resyncFromServer() {
     rebuildBaseline()
     setResync('整理画布', 70)
 
-    if (!pulledNodes && !pulledEdges && !pushedNodes && !pushedEdges) {
+    if (!pulledNodes && !pulledEdges && !pushedNodes && !pushedEdges && !updatedNodes) {
       setResync('已一致', 100)
       ElMessage.info('本地与服务端已经一致')
       return
@@ -2559,6 +2598,7 @@ async function resyncFromServer() {
     const parts: string[] = []
     if (pulledNodes) parts.push(`拉取 ${pulledNodes} 个节点`)
     if (pulledEdges) parts.push(`拉取 ${pulledEdges} 条连线`)
+    if (updatedNodes) parts.push(`更新 ${updatedNodes} 个节点内容`)
     if (!canEdit.value) {
       // 只读成员只能拉，不能把本地改动推上去
       setResync('完成', 100)
