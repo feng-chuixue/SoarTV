@@ -1,5 +1,5 @@
 {
-  "version": "1.2.71",
-  "notes": "参考素材只收直接连线的媒体，间接上游不再算参考视频",
+  "version": "1.2.75",
+  "notes": "参考素材只收直接连线上游媒体（1.2.74 之前的版本号被并行包占用，这里补发更高版本）",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
