@@ -68,6 +68,16 @@
       <p v-if="!loading && state.members.length === 0" class="empty">还没有成员</p>
     </div>
 
+    <div class="sync-box">
+      <div class="sync-head">
+        <span>画布同步</span>
+        <button type="button" class="sync-btn" :disabled="syncing" @click="resync">
+          {{ syncing ? '同步中…' : '重新同步' }}
+        </button>
+      </div>
+      <p class="sync-tip">怀疑有节点没同步过来时点一下：先保存本地改动，再从服务端重新载入整图（会重置选中与撤销栈）。</p>
+    </div>
+
     <p class="hint">
       <template v-if="state.isOwner">只有你能审批加入申请、移除成员；编辑者改画布，只读成员只能看。</template>
       <template v-else>你当前的云端权限是「{{ roleLabel(myRole) }}」，成员与权限由项目所有者管理。</template>
@@ -85,7 +95,27 @@ import type { CloudCollabMember, CloudCollabState, CloudJoinRequest } from '@/ap
 
 const props = defineProps<{ projectId: number | null }>()
 const open = defineModel<boolean>({ default: false })
-const emit = defineEmits<{ (e: 'update:pending-count', count: number): void }>()
+const emit = defineEmits<{
+  (e: 'update:pending-count', count: number): void
+  (e: 'resync'): void
+}>()
+
+const syncing = ref(false)
+
+async function resync() {
+  if (syncing.value) {
+    return
+  }
+  syncing.value = true
+  try {
+    emit('resync')
+  } finally {
+    // 交给父组件拉完整图后按钮恢复；这里给个短延迟避免闪烁
+    setTimeout(() => {
+      syncing.value = false
+    }, 800)
+  }
+}
 
 /** 面板数据；接口没返回时保持空壳，避免模板里到处判空。 */
 const state = reactive<CloudCollabState>({
@@ -497,6 +527,51 @@ header strong {
   margin: 0;
   padding: 8px 10px 10px;
   border-top: 1px solid var(--cv-divider);
+  color: var(--cv-faint);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+/* 画布同步：怀疑 op 丢失时的手动兜底 */
+.sync-box {
+  margin: 0 10px 10px;
+  padding: 9px 10px;
+  border: 1px solid var(--cv-divider);
+  border-radius: 9px;
+  background: var(--cv-surface);
+}
+
+.sync-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--cv-text);
+  font-size: 11.5px;
+}
+
+.sync-btn {
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--cv-node-border-hover);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--cv-text);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.sync-btn:hover:not(:disabled) {
+  background: var(--cv-surface-3);
+}
+
+.sync-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.sync-tip {
+  margin: 6px 0 0;
   color: var(--cv-faint);
   font-size: 10.5px;
   line-height: 1.5;
