@@ -188,13 +188,32 @@
         </div>
       </div>
 
-      <!-- 音频 -->
+      <!-- 音频：原生控件在 21:9 的小节点里会挤成一条，改成点播放按钮才播放 -->
       <div v-else-if="type === 'AUDIO'" class="audio-body">
-        <div class="wave" :class="{ active: running }">
+        <div class="wave" :class="{ active: running || audioPlaying }">
           <i v-for="n in 28" :key="n" :style="{ height: `${12 + ((n * 37) % 26)}%` }" />
         </div>
-        <audio v-if="data.url && videoVisible" :src="data.url" controls preload="metadata" />
-        <div v-else-if="data.url && !videoVisible" class="media-offscreen">
+        <template v-if="data.url && mediaInViewport">
+          <button
+            type="button"
+            class="audio-play nodrag"
+            :title="audioPlaying ? '暂停' : '播放'"
+            :aria-label="audioPlaying ? '暂停' : '播放'"
+            @click.stop="toggleAudioPlay"
+          >
+            <svg v-if="!audioPlaying" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.4 5.6v12.8L19 12z" /></svg>
+            <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5h3.2v13H8zM12.8 5.5H17v13h-4.2z" /></svg>
+          </button>
+          <audio
+            ref="audioEl"
+            :src="data.url"
+            preload="metadata"
+            @play="audioPlaying = true"
+            @pause="audioPlaying = false"
+            @ended="audioPlaying = false"
+          />
+        </template>
+        <div v-else-if="data.url && !mediaInViewport" class="media-offscreen">
           <el-icon :size="24"><VideoCamera /></el-icon>
         </div>
         <p v-else class="audio-hint">填写台词后生成配音</p>
@@ -410,6 +429,23 @@ const props = defineProps<{
 
 const actions = inject(CANVAS_ACTIONS)!
 const hovered = ref(false)
+const audioEl = ref<HTMLAudioElement | null>(null)
+const audioPlaying = ref(false)
+
+/** 音频节点：点播放按钮才开始播，再点暂停（原生 audio 控件在 21:9 小节点里挤不下）。 */
+function toggleAudioPlay() {
+  const el = audioEl.value
+  if (!el) {
+    return
+  }
+  if (el.paused) {
+    void el.play().catch(() => {
+      audioPlaying.value = false
+    })
+  } else {
+    el.pause()
+  }
+}
 
 /**
  * 双击图片：进入产物预览（预览里还能滚轮继续放大）。
@@ -873,9 +909,6 @@ onBeforeUnmount(() => {
   if (videoHoverTimer) clearTimeout(videoHoverTimer)
 })
 
-const videoVisible = computed(
-  () => mediaInViewport.value && (videoHover.value || props.selected === true)
-)
 /** 视频节点不内嵌播放器：点中间的播放键走产物大预览，在弹窗里放大播放。 */
 function openVideoPreview() {
   actions.preview(props.id)
@@ -886,17 +919,6 @@ const toolsEl = ref<HTMLElement | null>(null)
 const toolsSize = reactive({ width: 0, height: CAPSULE_FALLBACK_H })
 /** 画布可视区（屏幕坐标）：胶囊只能活在这块区域里，越界就会被 overflow 裁掉。 */
 const frame = reactive({ top: 0, left: 0, right: 0, bottom: 0, topInset: EDGE })
-
-/** 音频节点悬停/选中后自动起播；视频统一走放大预览，节点里不再挂播放器。 */
-watch(videoVisible, (audioOn) => {
-  if (!audioOn) {
-    return
-  }
-  requestAnimationFrame(() => {
-    const el = rootEl.value?.querySelector('audio') as HTMLAudioElement | null
-    if (el) el.play().catch(() => {})
-  })
-})
 
 function measureFrame() {
   const el = rootEl.value
@@ -1778,9 +1800,41 @@ watch(toolsEl, (el) => {
   }
 }
 
+.audio-body {
+  position: relative;
+}
+
 .audio-body audio {
-  width: 100%;
-  height: 30px;
+  display: none;
+}
+
+.audio-play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(10, 11, 14, 0.55);
+  color: #fff;
+  cursor: pointer;
+  transform: translate(-50%, -50%);
+  transition: background 0.16s ease, transform 0.16s ease;
+}
+
+.audio-play:hover {
+  background: var(--node-accent, #a78bfa);
+  transform: translate(-50%, -50%) scale(1.08);
+}
+
+.audio-play svg {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
 }
 
 .audio-hint {
