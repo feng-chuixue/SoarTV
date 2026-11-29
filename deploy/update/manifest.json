@@ -1,5 +1,5 @@
 {
-  "version": "2.0.4",
-  "notes": "超分节点重进画布后尺寸同步关联视频节点",
+  "version": "2.0.5",
+  "notes": "节点下载：云端素材取回二进制再保存，失败给出提示",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }

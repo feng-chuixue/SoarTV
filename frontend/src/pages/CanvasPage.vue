@@ -4626,18 +4626,43 @@ function clearAsset(nodeId: string) {
   commit()
 }
 
-function downloadNode(nodeId: string) {
+async function downloadNode(nodeId: string) {
   const node = findNode(nodeId)
   if (!node?.data.url) {
     return
   }
-  const link = document.createElement('a')
-  link.href = node.data.url
-  link.download = `${node.data.title || node.data.type.toLowerCase()}-${dayjs().format('YYYYMMDDHHmmss')}`
-  link.target = '_blank'
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
+  const url = node.data.url as string
+  const name = `${node.data.title || node.data.type.toLowerCase()}-${dayjs().format('YYYYMMDDHHmmss')}`
+  // 同源 /files 素材：直接交给浏览器下载
+  if (!/^https?:\/\//i.test(url)) {
+    const link = document.createElement('a')
+    link.href = url
+    link.download = name
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    return
+  }
+  // 云端地址：浏览器会忽略跨域链接的 download 属性，改成先取回二进制再保存，
+  // 这样点下载才真的会落盘；取不到（CORS/过期）时明确提示，不再静默打开新标签。
+  try {
+    const response = await fetch(url)
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`)
+    }
+    const blob = await response.blob()
+    const ext = (blob.type.split('/')[1] || 'mp4').split(';')[0] || 'bin'
+    const href = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = href
+    link.download = name.includes('.') ? name : `${name}.${ext}`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(href), 10000)
+  } catch (e) {
+    notifyError(`下载失败：${apiErrorMessage(e)}。云端素材可以先点「存素材」转存到本地再下载`)
+  }
 }
 
 function openAssetsForNode() {
