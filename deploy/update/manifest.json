@@ -1,5 +1,5 @@
 {
-  "version": "1.2.76",
-  "notes": "选中节点置顶，工具条胶囊不再被上方节点遮挡",
+  "version": "1.2.77",
+  "notes": "节点胶囊：删上传/复制/删除，加超分；超分节点跟随源尺寸、只有配置",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }

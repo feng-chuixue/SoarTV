@@ -201,6 +201,40 @@
       </div>
 
       <!-- 音频：原生控件在 21:9 的小节点里会挤成一条，改成点播放按钮才播放 -->
+      <!-- 超分：没有提示词，只有配置（分辨率 + 开始超分） -->
+      <div v-else-if="type === 'UPSCALE'" class="media upscale-body">
+        <div v-if="data.url" class="video-cover">
+          <img v-if="posterUrl" :src="posterUrl" alt="" class="video-poster" draggable="false" />
+          <video v-else :src="`${data.url}#t=0.1`" class="video-poster" muted playsinline preload="metadata" />
+          <button
+            type="button"
+            class="video-play-btn nodrag"
+            title="放大播放"
+            aria-label="放大播放"
+            @click.stop="actions.preview(id)"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.4 5.6v12.8L19 12z" /></svg>
+          </button>
+        </div>
+        <div v-else class="media-empty">
+          <el-icon :size="24"><MagicStick /></el-icon>
+          <p>{{ running ? '超分中…' : '等待超分' }}</p>
+          <span>选择目标清晰度后点「开始超分」</span>
+        </div>
+        <div class="upscale-bar nodrag" @click.stop>
+          <select v-model="data.quality" class="upscale-select" @change="actions.commit()">
+            <option value="720P">720P</option>
+            <option value="1080P">1080P</option>
+            <option value="2K">2K</option>
+            <option value="4K">4K</option>
+          </select>
+          <button type="button" class="upscale-run" :disabled="running" @click="actions.startUpscale(id)">
+            {{ running ? '超分中…' : '开始超分' }}
+          </button>
+        </div>
+        <p v-if="data.error" class="upscale-error">{{ data.error }}</p>
+      </div>
+
       <div v-else-if="type === 'AUDIO'" class="audio-body">
         <div class="wave" :class="{ active: running || audioPlaying }">
           <i v-for="n in 28" :key="n" :style="{ height: `${12 + ((n * 37) % 26)}%` }" />
@@ -417,6 +451,7 @@ import {
   FolderAdd,
   FolderChecked,
   InfoFilled,
+  MagicStick,
   Picture,
   PictureFilled,
   Plus,
@@ -1182,6 +1217,7 @@ const tools = computed<NodeTool[]>(() => {
       // 对齐参考产品：关键帧截取 / 视频处理都做成下拉胶囊。
       list.push({ id: 'frames', label: '关键帧截取', icon: Camera, dropdown: 'frames', run: () => {} })
       list.push({ id: 'extract-audio', label: '音视频分离', icon: Scissor, run: () => actions.extractAudio(props.id) })
+      list.push({ id: 'upscale', label: '超分', icon: MagicStick, run: () => actions.upscale(props.id) })
     }
     list.push({ id: 'download', label: '下载', icon: Download, run: () => actions.download(props.id) })
     if (isClip) {
@@ -1197,11 +1233,6 @@ const tools = computed<NodeTool[]>(() => {
     }
     list.push({ id: 'divider', label: '', icon: Delete, divider: true, run: () => {} })
   }
-  if (spec.value.capability) {
-    list.push({ id: 'upload', label: '上传', icon: Upload, run: () => actions.upload(props.id) })
-  }
-  list.push({ id: 'duplicate', label: '复制', icon: CopyDocument, run: () => actions.duplicate(props.id) })
-  list.push({ id: 'delete', label: '删除', icon: Delete, danger: true, run: () => actions.remove(props.id) })
   // 预览按参考图放到最右侧。
   if (hasMedia) {
     list.push({ id: 'preview', label: '预览', icon: ZoomIn, run: () => actions.preview(props.id) })
@@ -1900,6 +1931,68 @@ watch(toolsEl, (el) => {
     opacity: 0.45;
     transform: scaleY(0.7);
   }
+}
+
+.upscale-body {
+  position: relative;
+}
+
+.upscale-bar {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  left: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 8px;
+  background: rgba(10, 11, 14, 0.66);
+  backdrop-filter: blur(8px);
+}
+
+.upscale-select {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 6px;
+  background: var(--cv-surface);
+  color: var(--cv-text);
+  font-size: 11px;
+}
+
+.upscale-run {
+  flex: 0 0 auto;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--node-accent, #ff9f45);
+  color: #1a1208;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.upscale-run:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.upscale-error {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  left: 8px;
+  margin: 0;
+  overflow: hidden;
+  color: #ff9b9b;
+  font-size: 10px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .audio-body {

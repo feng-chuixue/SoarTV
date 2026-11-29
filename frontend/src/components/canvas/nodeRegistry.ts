@@ -23,6 +23,7 @@ export type NodeKind =
   | 'CONFIG'
   | 'FRAME'
   | 'FOLDER'
+  | 'UPSCALE'
 
 export type GenerationCapability = 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO'
 
@@ -71,6 +72,16 @@ export const NODE_SPECS: Record<NodeKind, NodeSpec> = {
     min: frame16x9(256),
     hint: '按提示词或参考图生成画面',
     placeholder: '描述画面、构图、风格与光线，例如：深海科考队员，冷色调，电影感'
+  },
+  UPSCALE: {
+    type: 'UPSCALE',
+    label: '超分',
+    icon: markRaw(MagicStick),
+    color: '#ff9f45',
+    capability: 'VIDEO',
+    size: frame16x9(384),
+    min: frame16x9(288),
+    hint: '把视频超分到更高清（Auto HD）'
   },
   VIDEO: {
     type: 'VIDEO',

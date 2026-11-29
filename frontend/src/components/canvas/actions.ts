@@ -214,6 +214,10 @@ export interface CanvasActions {
   extractFrame: (nodeId: string, mode: 'CURRENT' | 'FIRST' | 'LAST') => void
   /** 打开截取浮条：按时间区间裁剪音视频 */
   openTrim: (nodeId: string) => void
+  /** 从视频节点派生一个超分节点（尺寸跟随源视频、自动连线） */
+  upscale: (nodeId: string) => void
+  /** 对超分节点执行超分（上游视频作为输入） */
+  startUpscale: (nodeId: string) => void
   /** 按当前产物真实像素比例校正节点显示比例 */
   fitMedia: (nodeId: string) => void
   focus: (nodeId: string) => void

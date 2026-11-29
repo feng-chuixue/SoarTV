@@ -1446,6 +1446,10 @@ const promptNode = computed<Node | null>(() => {
   if (data.type === 'AUDIO' && (data.url || '').trim()) {
     return null
   }
+  // 超分节点没有提示词，只有配置（分辨率 + 开始超分）
+  if (data.type === 'UPSCALE') {
+    return null
+  }
   return node
 })
 
@@ -2975,9 +2979,10 @@ function normalizeAudioNodeSizes() {
   return changed
 }
 
-function addNode(type: string, preset: Partial<CanvasNodeData> = {}, position?: { x: number; y: number }) {
+function addNode(type: string, preset: Partial<CanvasNodeData> = {}, position?: { x: number; y: number },
+                 sizeOverride?: { width: number; height: number }) {
   const spec = specOf(type)
-  const size = type === 'AUDIO' ? AUDIO_NODE_SIZE : referenceNodeSize() ?? spec.size
+  const size = sizeOverride ?? (type === 'AUDIO' ? AUDIO_NODE_SIZE : referenceNodeSize() ?? spec.size)
   const rect = stageRef.value?.getBoundingClientRect()
   const center = position
     ? position
@@ -4812,6 +4817,80 @@ async function extractAudioNode(nodeId: string) {
   }
 }
 
+/** 从视频节点派生一个超分节点：尺寸跟源视频一致，自动连线，选中新节点。 */
+function createUpscaleNode(videoId: string) {
+  const source = findNode(videoId)
+  if (!source || source.data.type !== 'VIDEO' || !source.data.url) {
+    ElMessage.warning('先给这个视频生成或上传产物，再超分')
+    return
+  }
+  const size = nodeSize(source)
+  const id = addNode('UPSCALE', {
+    title: `${(source.data.title as string) || '视频'} · 超分`,
+    quality: '1080P',
+    status: 'IDLE'
+  }, { x: source.position.x + size.width + 48, y: source.position.y }, size)
+  connectNodes(videoId, id)
+  selectedIds.value = [id]
+  notify('已创建超分节点：选分辨率后点「开始超分」', 'success')
+}
+
+/** 执行超分：上游视频作为参考视频，模型走 DMC 的 auto-hd（/hd/tasks）。 */
+async function runUpscale(nodeId: string) {
+  const node = findNode(nodeId)
+  if (!node || node.data.type !== 'UPSCALE') {
+    return
+  }
+  const upstream = directUpstreamNodes(nodeId).find((item) => item.data.type === 'VIDEO' && item.data.url)
+  if (!upstream) {
+    ElMessage.warning('先把一个视频节点连到这个超分节点')
+    return
+  }
+  const pool = models.value['VIDEO'] ?? []
+  const model = pool.find((item) => String(item.modelKey).toLowerCase().includes('auto-hd'))
+  if (!model) {
+    ElMessage.warning('模型服务里还没有 auto-hd：先在设置里配置 DMC 的 Auto HD 模型')
+    return
+  }
+  const resolution = String(node.data.quality || '1080P')
+  node.data.status = 'RUNNING'
+  node.data.progress = 6
+  node.data.error = ''
+  node.data.jobId = null
+  commit()
+  try {
+    const job = await jobApi.create({
+      capability: 'VIDEO',
+      channelId: model.channelId,
+      modelKey: model.modelKey,
+      prompt: '',
+      params: {
+        quality: resolution,
+        count: 1,
+        negativePrompt: '',
+        referenceMode: 'all',
+        references: [
+          { url: upstream.data.url as string, type: 'VIDEO', name: (upstream.data.title as string) || upstream.id }
+        ],
+        duration: '5',
+        resolution: resolution.toLowerCase()
+      },
+      projectId: projectId.value,
+      canvasId: canvasId.value,
+      nodeKey: node.id
+    })
+    node.data.jobId = job.id
+    touch()
+    upsertJob(job)
+    pollJob(job.id, node.id)
+  } catch (e) {
+    node.data.status = 'ERROR'
+    node.data.error = apiErrorMessage(e)
+    notifyError(apiErrorMessage(e))
+    commit()
+  }
+}
+
 const extractingFrame = ref(false)
 const FRAME_LABELS: Record<'CURRENT' | 'FIRST' | 'LAST', string> = {
   CURRENT: '当前帧',
@@ -6314,6 +6393,8 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   preview: openPreview,
   info: openInfo,
   extractAudio: extractAudioNode,
+  upscale: createUpscaleNode,
+  startUpscale: runUpscale,
   extractFrame: extractFrameNode,
   openTrim,
   fitMedia: fitNodeToMedia,
