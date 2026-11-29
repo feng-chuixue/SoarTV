@@ -2491,18 +2491,69 @@ async function reloadFromServer() {
 }
 
 /**
- * 手动重新同步（协作面板里的「同步」按钮）：从服务端重新拉整图。
+ * 手动重新同步（协作面板里的「重新同步」按钮）：只补差异，不整图重载。
  *
- * 有未保存的改动时先保存再拉——否则刚做的编辑会被服务端那份覆盖掉。
- * 会重置选中与撤销栈（本质是一次重新载入），所以做成显式按钮而不是自动执行。
+ * 先把本地改动落库（否则服务端还没有这些节点，会被当成"要多删"），
+ * 然后对比服务端整图：补上本地缺的节点、移除服务端已删的节点；
+ * 两边都有的节点一律不动 —— 保留当前位置、选中和撤销栈，不打断正在编辑的内容。
  */
 async function resyncFromServer() {
-  if (saveState.value === 'dirty' && !saveConflict.value) {
-    await save()
+  if (saveConflict.value) {
+    ElMessage.warning('画布有未处理的冲突，先点「载入最新」或「覆盖保存」再同步')
+    return
   }
-  await load()
-  ElMessage.success('已从服务端重新载入')
+  const detail = await canvasApi.detail(canvasId.value)
+
+  // 1) 拉：服务端有、本地没有的节点与连线补到本地
+  const localNodeKeys = new Set(nodes.value.map((node) => node.id))
+  const localEdgeIds = new Set(edges.value.map((edge) => edge.id))
+  const remoteNodeKeys = new Set(detail.nodes.map((item) => item.key))
+  const remoteEdgeIds = new Set(detail.edges.map((item) => item.key))
+
+  let pulledNodes = 0
+  for (const remote of detail.nodes) {
+    if (localNodeKeys.has(remote.key)) {
+      continue
+    }
+    nodes.value.push(toFlowNode(remote))
+    pulledNodes += 1
+  }
+  let pulledEdges = 0
+  for (const remote of detail.edges) {
+    if (localEdgeIds.has(remote.key)) {
+      continue
+    }
+    edges.value.push(toFlowEdge(remote))
+    pulledEdges += 1
+  }
+
+  // 2) 推：本地有、服务端没有的（下面整图保存会一起写上去）
+  const pushedNodes = nodes.value.filter((node) => !remoteNodeKeys.has(node.id)).length
+  const pushedEdges = edges.value.filter((edge) => !remoteEdgeIds.has(edge.id)).length
+
+  canvasVersion.value = Math.max(canvasVersion.value, detail.canvas.version ?? 0)
+  nodes.value.forEach((node) => fitNodeToMedia(node.id))
+  rebuildBaseline()
+
+  if (!pulledNodes && !pulledEdges && !pushedNodes && !pushedEdges) {
+    ElMessage.info('本地与服务端已经一致')
+    return
+  }
+  const parts: string[] = []
+  if (pulledNodes) parts.push(`拉取 ${pulledNodes} 个节点`)
+  if (pulledEdges) parts.push(`拉取 ${pulledEdges} 条连线`)
+  if (!canEdit.value) {
+    // 只读成员只能拉，不能把本地改动推上去
+    ElMessage.success(parts.length ? `已同步：${parts.join('，')}` : '本地与服务端已经一致')
+    return
+  }
+  // 把合并后的整图写回：本地独有的节点/连线由此推上去，两端收敛到同一份
+  await save()
+  if (pushedNodes) parts.push(`推送 ${pushedNodes} 个本地节点`)
+  if (pushedEdges) parts.push(`推送 ${pushedEdges} 条本地连线`)
+  ElMessage.success(`已同步：${parts.join('，')}`)
 }
+
 
 /**
  * 协同项目：把项目素材批量转传云存储，并把画布节点里写死的本机 /files 地址换成云端地址。
