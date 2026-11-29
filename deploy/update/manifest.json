@@ -1,5 +1,5 @@
 {
-  "version": "2.0.2",
-  "notes": "超分配置移到节点下方浮条：只有模型/清晰度/开始超分，无文本输入框",
+  "version": "2.0.3",
+  "notes": "超分配置条收窄；模型下拉说明先配置超分模型",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }

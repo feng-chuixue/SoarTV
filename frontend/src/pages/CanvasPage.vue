@@ -1490,7 +1490,10 @@ function promptBarLayout(node: Node) {
   const viewportHeight = window.innerHeight
   const available = Math.max(320, viewportWidth - 80)
   // 放大编辑已改为独立弹窗，浮条不再需要「展开」态，固定按常规宽度排布。
-  const barWidth = Math.round(Math.min(960, Math.max(820, width * scale * 1.5), available))
+  // 超分配置条内容少，收窄一些，不跟着节点宽度铺得太长。
+  const barWidth = node.data.type === 'UPSCALE'
+    ? Math.round(Math.min(560, Math.max(420, width * scale * 1.2), available))
+    : Math.round(Math.min(960, Math.max(820, width * scale * 1.5), available))
   const barHeight = 340
   const nodeBottom = view.y + (node.position.y + height) * scale
   return { view, scale, width, height, viewportWidth, viewportHeight, barWidth, barHeight, nodeBottom }
