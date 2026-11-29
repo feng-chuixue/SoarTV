@@ -5346,7 +5346,7 @@ async function clearFinishedJobs() {
   }
   try {
     await ElMessageBox.confirm(
-      `清除 ${clearable.length} 条已完成/失败的任务记录？生成结果、素材和画布节点都不受影响。`,
+      `从画布任务列表清除 ${clearable.length} 条已完成/失败任务？任务中心仍可查看，生成结果和画布节点不受影响。`,
       '清除任务',
       { type: 'warning', confirmButtonText: '清除', cancelButtonText: '取消' }
     )
@@ -5358,7 +5358,7 @@ async function clearFinishedJobs() {
     canvasJobs.value = canvasJobs.value.filter(
       (job) => !['SUCCEEDED', 'FAILED', 'CANCELED'].includes(job.status)
     )
-    notify(`已清除 ${result.removed} 条任务`, 'success')
+    notify(`已从画布任务列表清除 ${result.removed} 条任务（任务中心仍可查看）`, 'success')
   } catch (e) {
     ElMessage.error(apiErrorMessage(e))
   }

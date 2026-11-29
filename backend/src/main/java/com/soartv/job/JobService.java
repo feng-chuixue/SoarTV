@@ -161,25 +161,29 @@ public class JobService {
      * 只删任务行，不动生成的产物和素材；画布上的节点、资产都不受影响。
      */
     public int clearFinished(Long userId, Long canvasId) {
-        LambdaQueryWrapper<GenerationJob> query = new LambdaQueryWrapper<GenerationJob>()
-                .in(GenerationJob::getStatus, List.of("SUCCEEDED", "FAILED", "CANCELED"));
+        com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<GenerationJob> update =
+                new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<GenerationJob>()
+                        .in(GenerationJob::getStatus, List.of("SUCCEEDED", "FAILED", "CANCELED"))
+                        .eq(GenerationJob::getCleared, 0)
+                        .set(GenerationJob::getCleared, 1);
         if (canvasId != null) {
             // 共享画布：任务属于画布，清理按画布来（页面上看到的就是这些）
             projectService.requireCanvas(userId, canvasId, ProjectService.ROLE_EDITOR);
-            query.eq(GenerationJob::getCanvasId, canvasId);
+            update.eq(GenerationJob::getCanvasId, canvasId);
         } else {
-            query.eq(GenerationJob::getUserId, userId);
+            update.eq(GenerationJob::getUserId, userId);
         }
-        return jobMapper.delete(query);
+        return jobMapper.update(null, update);
     }
 
     public PageResult<JobDtos.JobView> list(Long userId, String status, Long canvasId, long page, long size) {
         LambdaQueryWrapper<GenerationJob> query = new LambdaQueryWrapper<GenerationJob>()
                 .orderByDesc(GenerationJob::getId);
         if (canvasId != null) {
-            // 生成历史按画布看：共享画布上所有人的产物都在，不按发起人过滤
+            // 生成历史按画布看：共享画布上所有人的产物都在，不按发起人过滤。
+            // 胶囊里「清除」过的任务只从这里隐藏，任务中心（不带 canvasId）仍然看得到。
             projectService.requireCanvas(userId, canvasId, ProjectService.ROLE_VIEWER);
-            query.eq(GenerationJob::getCanvasId, canvasId);
+            query.eq(GenerationJob::getCanvasId, canvasId).eq(GenerationJob::getCleared, 0);
         } else {
             query.eq(GenerationJob::getUserId, userId);
         }

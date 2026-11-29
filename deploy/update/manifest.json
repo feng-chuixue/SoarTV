@@ -1,5 +1,5 @@
 {
-  "version": "1.2.56",
-  "notes": "任务胶囊加「清除」：一键清掉已完成/失败任务，进行中保留",
+  "version": "1.2.57",
+  "notes": "任务清除改为仅从画布列表隐藏，任务中心仍可查看",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }

@@ -27,6 +27,8 @@ public class GenerationJob {
     private String resultText;
     private Long resultAssetId;
     private String errorMessage;
+    /** 1 = 已从画布任务列表清除（任务中心仍可见） */
+    private Integer cleared;
     private Integer retryCount;
     private LocalDateTime startedAt;
     private LocalDateTime finishedAt;
