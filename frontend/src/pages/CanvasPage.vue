@@ -1403,6 +1403,11 @@ const promptNode = computed<Node | null>(() => {
   if (data.uploaded || data.extracted) {
     return null
   }
+  // 音频节点只有「新建的空节点」才需要提示词条（用来生成配音）；
+  // 已经有产物的（上传、分离、素材库插入或旧数据没标记的）一律不弹
+  if (data.type === 'AUDIO' && (data.url || '').trim()) {
+    return null
+  }
   return node
 })
 

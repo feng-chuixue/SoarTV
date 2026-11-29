@@ -1,5 +1,5 @@
 {
-  "version": "1.2.64",
-  "notes": "云端对齐修复：同 key 节点回填云端新素材；节点内多素材一起上云；对齐后自动补下载云端素材。本次更新包含后端 jar。",
+  "version": "1.2.65",
+  "notes": "音频节点只有新建的空节点才显示提示词条",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
