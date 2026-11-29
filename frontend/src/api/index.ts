@@ -99,6 +99,8 @@ export const assetApi = {
     unwrap<PageResult<AssetView>>(http.get('/assets', { params })),
   importFromUrl: (url: string, name?: string) =>
     unwrap<AssetView>(http.post('/assets/from-url', { url, name })),
+  /** 云端素材对应的本地副本（/files/...），没有时 data 为空对象。 */
+  localCopy: (url: string) => unwrap<{ url?: string }>(http.get('/assets/local-copy', { params: { url } })),
   extractAudio: (url: string, name?: string) =>
     unwrap<AssetView>(http.post('/assets/extract-audio', { url, name })),
   extractFrame: (url: string, name?: string, mode: 'CURRENT' | 'FIRST' | 'LAST' = 'CURRENT', time?: number) =>
@@ -211,6 +213,10 @@ export const desktopApi = {
       cloudVersion: number
       /** 对齐后后台补下载的云端素材数量（本地素材库没有的） */
       assetsQueued?: number
+      /** 被删除墓碑挡掉的节点/连线数（云端还留着、本地删过的不会补回来） */
+      skippedDeleted?: number
+      /** 本地仍是对方本机路径、云端也没有公网地址的节点数（需要对方点「素材上云」） */
+      needsPublisher?: number
     }>(
       http.post(`/cloud/canvases/${canvasId}/merge-snapshot`)
     ),

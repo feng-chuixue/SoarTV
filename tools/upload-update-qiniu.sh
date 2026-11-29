@@ -49,7 +49,7 @@ base=$(echo "$token_info" | sed -n 3p)
 region=$(echo "$token_info" | sed -n 4p)
 host="https://up-$region.qiniup.com"
 
-echo "==> 上传 $zip → $base/$key（$host）"
+echo "==> 上传 $zip → $base/${key}（${host}）"
 resp=$(curl -s -m 600 -F "token=$token" -F "key=$key" -F "file=@$zip" "$host")
 echo "$resp" | head -c 300; echo
 echo "$resp" | grep -q '"key"' || { echo "上传失败" >&2; exit 1; }
@@ -62,5 +62,5 @@ d['url']=url
 json.dump(d, open(p,'w'), ensure_ascii=False, indent=2)
 print('manifest url ->', url)
 PY
-echo "==> 下载检查：$(curl -s -o /dev/null -w '%{http_code} %{size_download}' -m 60 "$base/$key")"
+echo "==> 下载检查：$(curl -s -o /dev/null -w '%{http_code} %{size_download}' -m 60 "$base/${key}")"
 echo "下一步：git add deploy/update/manifest.json && git commit && git push"

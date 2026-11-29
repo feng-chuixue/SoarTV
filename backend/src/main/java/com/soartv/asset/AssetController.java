@@ -63,6 +63,13 @@ public class AssetController {
         return ApiResponse.ok(assetService.importFromUrl(SecurityUtils.currentUserId(), req.url(), req.name()));
     }
 
+    /** 协同项目：云端素材地址对应的本地副本（有就返回 /files/...，没有返回空对象）。 */
+    @GetMapping("/local-copy")
+    public ApiResponse<java.util.Map<String, Object>> localCopy(@RequestParam String url) {
+        String local = assetService.findLocalCopyUrl(url);
+        return ApiResponse.ok(local == null ? java.util.Map.of() : java.util.Map.of("url", local));
+    }
+
     @PostMapping("/extract-audio")
     public ApiResponse<AssetDtos.AssetView> extractAudio(@RequestBody AssetDtos.ExtractAudioRequest req) {
         return ApiResponse.ok(assetService.extractAudio(SecurityUtils.currentUserId(), null, req.url(), req.name()));

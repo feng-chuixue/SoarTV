@@ -603,6 +603,20 @@ public class AssetService {
         throw BizException.badRequest("只支持本机素材或 http(s) 视频地址");
     }
 
+    /** 云端 URL 对应的本地副本地址（/files/...），没有就返回 null。 */
+    public String findLocalCopyUrl(String url) {
+        Path local = findLocalCopyOfRemote(url);
+        if (local == null) {
+            return null;
+        }
+        try {
+            Path relative = storageService.root().relativize(local);
+            return "/files/" + relative.toString().replace('\\', '/');
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     /**
      * 云端 URL 对应的本地副本。
      *

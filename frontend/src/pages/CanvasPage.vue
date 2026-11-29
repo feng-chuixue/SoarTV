@@ -4633,10 +4633,23 @@ async function downloadNode(nodeId: string) {
   }
   const url = node.data.url as string
   const name = `${node.data.title || node.data.type.toLowerCase()}-${dayjs().format('YYYYMMDDHHmmss')}`
+  // 协同项目里节点地址是云端，但本地素材目录可能已经有副本：
+  // 先问后端要本地地址，有就下载本地的（快、离线可用），没有才回云端取。
+  let source = url
+  if (/^https?:\/\//i.test(url)) {
+    try {
+      const copy = await assetApi.localCopy(url)
+      if (copy?.url) {
+        source = copy.url
+      }
+    } catch {
+      // 查询失败就按云端下载
+    }
+  }
   // 同源 /files 素材：直接交给浏览器下载
-  if (!/^https?:\/\//i.test(url)) {
+  if (!/^https?:\/\//i.test(source)) {
     const link = document.createElement('a')
-    link.href = url
+    link.href = source
     link.download = name
     document.body.appendChild(link)
     link.click()
@@ -4646,7 +4659,7 @@ async function downloadNode(nodeId: string) {
   // 云端地址：浏览器会忽略跨域链接的 download 属性，改成先取回二进制再保存，
   // 这样点下载才真的会落盘；取不到（CORS/过期）时明确提示，不再静默打开新标签。
   try {
-    const response = await fetch(url)
+    const response = await fetch(source)
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`)
     }

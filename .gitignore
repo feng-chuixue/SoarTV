@@ -29,3 +29,6 @@ data/
 
 # 静态 ffmpeg/ffprobe（打包资源，体积大，用 tools/fetch-ffmpeg.sh 获取）
 frontend/src-tauri/bin/
+
+# 热更包本地产物（发版时上传七牛，manifest 指向云端）
+deploy/update/webui.zip
