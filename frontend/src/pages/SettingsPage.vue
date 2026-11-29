@@ -146,7 +146,7 @@
             <div>
               <h3>存储清理</h3>
               <p class="hint sm">
-                删节点、删素材、删项目都只删数据库记录，文件会一直留在素材目录里。这里按「还被谁引用」扫出没人用的孤儿文件：先移进回收站，保留 7 天再彻底删除；云端（七牛）按同样的引用规则列出无引用对象，前缀之外的对象一概不碰。
+                删节点、删素材只删数据库记录，文件会留在素材目录里。这里按「还被谁引用」扫出孤儿文件：先移进回收站保留 7 天，之后彻底删除；云端按同样的引用规则处理，前缀之外的对象一概不碰。
               </p>
             </div>
             <button class="btn-ghost sm" :disabled="cleanupLoading" @click="loadCleanup">
@@ -154,12 +154,17 @@
             </button>
           </header>
 
+          <p v-if="cleanupError" class="hint sm clean-error">
+            {{ cleanupError }}
+            <button type="button" class="link" @click="loadCleanup">重试</button>
+          </p>
+
           <div class="clean-cards">
             <div class="diag-card surface">
               <span class="diag-label">可回收（本地）</span>
               <strong>{{ cleanup ? formatBytes(cleanup.eligibleBytes) : '—' }}</strong>
               <small>
-                {{ cleanup?.eligibleFiles ?? 0 }} 个可立即回收 · 宽限 {{ cleanup?.graceDays ?? 7 }} 天内
+                {{ cleanup?.eligibleFiles ?? 0 }} 个可回收 · 宽限期内
                 {{ (cleanup?.orphanFiles ?? 0) - (cleanup?.eligibleFiles ?? 0) }} 个
               </small>
             </div>
@@ -196,7 +201,7 @@
 
           <footer class="store-foot">
             <span class="hint sm">
-              本地清理不可撤销前先进回收站；云端删除直接生效。宽限期内的新文件不会被动。
+              宽限期内的新文件不会被动；云端删除直接生效。
             </span>
             <button class="btn-ghost" :disabled="cleanupRunning || !cleanup?.eligibleFiles" @click="runCleanup(false)">
               清理本地孤儿
@@ -431,6 +436,7 @@ const diagnostics = ref<Diagnostics | null>(null)
 /** 存储清理：孤儿文件预览与执行状态。 */
 const cleanup = ref<StorageCleanupPreview | null>(null)
 const cleanupLoading = ref(false)
+const cleanupError = ref('')
 const cleanupRunning = ref(false)
 const storageDirDraft = ref('')
 const savingStorageDir = ref(false)
@@ -722,11 +728,16 @@ async function saveCommonPrompts() {
 
 async function loadCleanup() {
   cleanupLoading.value = true
+  cleanupError.value = ''
   try {
     cleanup.value = await storageApi.cleanupPreview()
   } catch (e) {
-    // 非管理员会 403：这里不打扰，面板显示「—」即可
     cleanup.value = null
+    const message = apiErrorMessage(e)
+    // 非管理员返回 403：把原因写清楚，别让整块面板只剩「—」和禁用按钮
+    cleanupError.value = /权限|403/.test(message)
+      ? '存储清理需要管理员账号，当前账号没有权限'
+      : message || '读取清理数据失败'
   } finally {
     cleanupLoading.value = false
   }
@@ -1232,11 +1243,51 @@ function formatBytes(bytes: number) {
   margin-top: 12px;
 }
 
+/* 头部右侧的动作按钮不能被长说明挤窄：否则「重新扫描」会竖排 */
+.store-head > .btn-ghost,
+.store-head > .btn-primary {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
 .clean-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
   margin-bottom: 12px;
+}
+
+.clean-cards .diag-card {
+  padding: 13px 15px 14px;
+}
+
+.clean-cards .diag-card strong {
+  margin-top: 3px;
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+.clean-cards .diag-card small {
+  margin-top: 3px;
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.clean-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 0;
+  color: #ff9b9b;
+}
+
+.clean-error .link {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: inherit;
+  cursor: pointer;
 }
 
 .clean-list {
@@ -1275,12 +1326,24 @@ function formatBytes(bytes: number) {
   margin: 0 0 4px;
 }
 
+/* 底部说明太长时先独占一行，按钮换到下一行右对齐，避免按钮被压到换行/竖排 */
 .store-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 8px 10px;
   padding-top: 12px;
+}
+
+.store-foot .hint {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
+.store-foot .btn-ghost {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .store-state {
