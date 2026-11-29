@@ -467,6 +467,8 @@ export interface UpdateCheck {
 export interface UpdateApply {
   applied: boolean
   version: string
+  /** 本次更新包是否带了后端 jar（重启后由桌面外壳替换安装目录里的后端） */
+  backendUpdated?: boolean
 }
 
 /* ---- 桌面 ↔ 云协同桥接 ---- */

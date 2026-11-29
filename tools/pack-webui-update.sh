@@ -2,6 +2,7 @@
 # 发布一个前端热更新包：构建 → 写版本信息 → 打 zip → 更新 manifest。
 #
 #   ./tools/pack-webui-update.sh 1.0.1 "修复画布吸附；新增检查更新"
+#   ./tools/pack-webui-update.sh 1.2.64 "含后端更新" --with-backend   # 后端 jar 一起打进包
 #
 # 产物（需 git commit + push 到 Gitee 才对用户生效）：
 #   deploy/update/webui.zip        前端构建产物 zip
@@ -11,8 +12,19 @@
 # → 前端刷新页面即用上新版本，全程无需重装 .app / 重启服务。
 set -euo pipefail
 
-version="${1:-}"
-notes="${2:-}"
+version=""
+notes=""
+with_backend=0
+for arg in "$@"; do
+  case "$arg" in
+    --with-backend) with_backend=1 ;;
+    *)
+      if [ -z "$version" ]; then version="$arg"
+      elif [ -z "$notes" ]; then notes="$arg"
+      fi
+      ;;
+  esac
+done
 
 if [ -z "$version" ]; then
   echo "用法: $0 <版本号> [更新说明]" >&2
@@ -30,6 +42,17 @@ echo "==> 构建前端"
 echo "==> 写入 version.json（版本 ${version}）"
 printf '{"version":"%s","builtAt":"%s"}\n' "$version" "$(date -u +%FT%TZ)" > "$frontend/dist/version.json"
 
+if [ "$with_backend" = 1 ]; then
+  jar_src="$(ls "$root"/backend/target/soartv-backend-*.jar 2>/dev/null | head -1 || true)"
+  if [ -z "$jar_src" ] || [ ! -f "$jar_src" ]; then
+    echo "==> 没有现成后端 jar，先打包后端"
+    (cd "$root/backend" && JAVA_HOME="$(/usr/libexec/java_home -v 21 2>/dev/null || echo "$JAVA_HOME")" mvn -q -o package -DskipTests)
+    jar_src="$(ls "$root"/backend/target/soartv-backend-*.jar 2>/dev/null | head -1)"
+  fi
+  cp "$jar_src" "$frontend/dist/soartv-backend.jar"
+  echo "==> 更新包包含后端 jar：$(basename "$jar_src")（$(du -h "$jar_src" | cut -f1 | tr -d ' ')）"
+fi
+
 echo "==> 打包 webui.zip"
 mkdir -p "$out_dir"
 rm -f "$out_dir/webui.zip"
@@ -46,6 +69,8 @@ shutil.make_archive('$out_dir/webui', 'zip', '.')
 ")
 fi
 
+rm -f "$frontend/dist/soartv-backend.jar"
+
 echo "==> 更新 manifest.json"
 url="https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 python3 - "$out_dir/manifest.json" "$version" "$notes" "$url" <<'PYEOF'
@@ -61,6 +86,6 @@ size="$(du -h "$out_dir/webui.zip" | cut -f1 | tr -d ' ')"
 echo ""
 echo "完成："
 echo "  $out_dir/webui.zip      ($size)"
-echo "  $out_dir/manifest.json  (version=$version)"
+echo "  $out_dir/manifest.json  (version=$version)$( [ "$with_backend" = 1 ] && echo '  [含后端 jar]' )"
 echo ""
 echo "下一步：git add deploy/update && git commit && git push 推到 Gitee 后，用户端「检查更新」即可收到。"

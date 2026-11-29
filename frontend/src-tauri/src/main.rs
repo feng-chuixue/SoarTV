@@ -63,6 +63,25 @@ fn main() {
             let resources = app.path().resource_dir()?;
             let java = locate(&resources, java_binary());
             let jar = locate(&resources, "app/soartv-backend.jar");
+            // 热更包带后端 jar 时，UpdateService 会把它暂存成 <data_dir>/backend-pending.jar。
+            // 启动这一刻旧后端已经退出、jar 不再被占用：先把它复制进安装目录替换旧 jar；
+            // 复制失败（App 目录只读）就退化为直接用暂存 jar 启动，至少保证新后端能跑起来。
+            let pending_jar = data_dir.join("backend-pending.jar");
+            let jar = if pending_jar.exists() {
+                let installed = resources.join("app/soartv-backend.jar");
+                match std::fs::copy(&pending_jar, &installed) {
+                    Ok(_) => {
+                        let _ = std::fs::remove_file(&pending_jar);
+                        installed
+                    }
+                    Err(err) => {
+                        eprintln!("后端热更替换失败，改用暂存 jar 启动：{err}");
+                        pending_jar
+                    }
+                }
+            } else {
+                jar
+            };
             // 随包再放一份前端产物：后端自己托管页面，局域网里的同事用浏览器就能进来
             let webui = locate(&resources, "webui");
             if !java.exists() || !jar.exists() {

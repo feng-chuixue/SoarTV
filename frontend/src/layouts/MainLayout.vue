@@ -200,6 +200,9 @@ async function applyUpdate() {
       return
     }
     updateAvailable.value = false
+    if (r.backendUpdated) {
+      ElMessage.success('前端与后端已更新，正在重启生效…')
+    }
     // 等后端把生效目录切到新版本：重启后 Tauri 拉起的就是这份产物。
     for (let i = 0; i < 20; i++) {
       await new Promise((resolve) => setTimeout(resolve, 250))

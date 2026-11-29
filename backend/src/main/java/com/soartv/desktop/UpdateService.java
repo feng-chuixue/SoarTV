@@ -27,7 +27,8 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /**
- * 桌面端热更新：只更新前端构建产物（webui），不动 Java 运行时和后端 jar。
+ * 桌面端热更新：更新前端构建产物（webui）；更新包带 soartv-backend.jar 时一并暂存，
+ * 由桌面外壳在下次启动时替换安装目录里的后端 jar（重启更新后生效）。
  *
  * <p>原理：后端本来就托管前端静态资源（UiAssetLocator），热更新把新产物 zip
  * 下载解压到数据目录 ui-update/<版本>/，再把「当前生效目录」切过去——
@@ -78,7 +79,7 @@ public class UpdateService {
     public record CheckView(boolean updatable, String current, String latest, String notes, String url) {
     }
 
-    public record ApplyView(boolean applied, String version) {
+    public record ApplyView(boolean applied, String version, boolean backendUpdated) {
     }
 
     /** 当前生效的前端版本：UI 目录里 version.json 的 version 字段；没有就是 bundled。 */
@@ -126,10 +127,6 @@ public class UpdateService {
         if (check == null || !check.updatable() || check.url() == null || check.url().isBlank()) {
             throw new IllegalStateException("没有可应用的更新，请先调用 check");
         }
-        Path root = ui.overrideRoot();
-        if (root == null) {
-            throw new IllegalStateException("无法确定数据目录，热更新不可用");
-        }
         byte[] zip;
         try {
             zip = authorizedGet(check.url(), byte[].class);
@@ -143,8 +140,22 @@ public class UpdateService {
             throw new IllegalStateException("更新包超过大小上限");
         }
 
-        String dirName = ("v" + check.latest() + "-" + System.currentTimeMillis()).replaceAll("[^A-Za-z0-9._-]", "_");
+        return applyZip(zip, check.latest());
+    }
+
+    /**
+     * 解压热更包、切换生效前端目录；包里若带 soartv-backend.jar，暂存到数据目录，
+     * 等下次重启时由桌面外壳替换安装目录里的后端 jar（见 main.rs 启动逻辑）。
+     */
+    ApplyView applyZip(byte[] zip, String version) {
+        Path root = ui.overrideRoot();
+        if (root == null) {
+            throw new IllegalStateException("无法确定数据目录，热更新不可用");
+        }
+        String dirName = ("v" + version + "-" + System.currentTimeMillis()).replaceAll("[^A-Za-z0-9._-]", "_");
         Path target = root.resolve(dirName).normalize();
+        Path pendingJar = null;
+        boolean backendUpdated = false;
         try {
             Files.createDirectories(target);
             extractZip(zip, target);
@@ -159,13 +170,46 @@ public class UpdateService {
             throw e;
         }
 
+        // 更新包若带后端 jar：先校验体积，再挪到数据目录暂存。
+        // 重启时由外壳把它复制到安装目录，替换掉旧的 soartv-backend.jar。
+        try {
+            Path jarInZip = target.resolve("soartv-backend.jar");
+            if (Files.isRegularFile(jarInZip)) {
+                long size = Files.size(jarInZip);
+                if (size < 1_000_000L) {
+                    throw new IllegalStateException("更新包里的后端 jar 异常（" + size + " 字节），已放弃应用");
+                }
+                Path dataDir = root.getParent();
+                if (dataDir == null) {
+                    throw new IllegalStateException("无法确定数据目录，后端热更不可用");
+                }
+                pendingJar = dataDir.resolve("backend-pending.jar");
+                Files.move(jarInZip, pendingJar, StandardCopyOption.REPLACE_EXISTING);
+                backendUpdated = true;
+                log.info("热更包包含后端 jar（{} MB），已暂存待重启替换：{}", size / 1024 / 1024, pendingJar);
+            }
+        } catch (IOException e) {
+            deleteQuietly(target);
+            throw new UncheckedIOException("暂存后端 jar 失败", e);
+        } catch (RuntimeException e) {
+            deleteQuietly(target);
+            throw e;
+        }
+
         if (!ui.switchTo(target)) {
             deleteQuietly(target);
+            if (pendingJar != null) {
+                try {
+                    Files.deleteIfExists(pendingJar);
+                } catch (IOException ignored) {
+                    // 删不掉也只是留一个待替换文件，下次更新的 jar 会覆盖它
+                }
+            }
             throw new IllegalStateException("切换 UI 目录失败");
         }
         cleanupOldVersions(root, dirName);
-        log.info("热更新完成：{} → {}（{}）", check.current(), check.latest(), target);
-        return new ApplyView(true, check.latest());
+        log.info("热更新完成：{}（{}）{}", version, target, backendUpdated ? "，含后端 jar" : "");
+        return new ApplyView(true, version, backendUpdated);
     }
 
     /**
