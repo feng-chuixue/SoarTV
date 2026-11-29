@@ -446,6 +446,9 @@
         v-model="cloudCollabOpen"
         :project-id="projectId"
         @update:pending-count="onPanelPendingCount"
+        :sync-active="resyncProgress.active"
+        :sync-phase="resyncProgress.phase"
+        :sync-percent="resyncProgress.percent"
         @resync="resyncFromServer"
       />
 
@@ -2497,62 +2500,87 @@ async function reloadFromServer() {
  * 然后对比服务端整图：补上本地缺的节点、移除服务端已删的节点；
  * 两边都有的节点一律不动 —— 保留当前位置、选中和撤销栈，不打断正在编辑的内容。
  */
+/** 同步进度：面板按 percent 画进度条，phase 给当前动作。 */
+const resyncProgress = reactive({ active: false, phase: '', percent: 0 })
+
+function setResync(phase: string, percent: number) {
+  resyncProgress.phase = phase
+  resyncProgress.percent = percent
+}
+
 async function resyncFromServer() {
+  if (resyncProgress.active) {
+    return
+  }
   if (saveConflict.value) {
     ElMessage.warning('画布有未处理的冲突，先点「载入最新」或「覆盖保存」再同步')
     return
   }
-  const detail = await canvasApi.detail(canvasId.value)
+  resyncProgress.active = true
+  setResync('准备同步', 6)
+  try {
+    setResync('读取服务端画布', 18)
+    const detail = await canvasApi.detail(canvasId.value)
 
-  // 1) 拉：服务端有、本地没有的节点与连线补到本地
-  const localNodeKeys = new Set(nodes.value.map((node) => node.id))
-  const localEdgeIds = new Set(edges.value.map((edge) => edge.id))
-  const remoteNodeKeys = new Set(detail.nodes.map((item) => item.key))
-  const remoteEdgeIds = new Set(detail.edges.map((item) => item.key))
+    setResync('比对节点', 32)
+    const localNodeKeys = new Set(nodes.value.map((node) => node.id))
+    const localEdgeIds = new Set(edges.value.map((edge) => edge.id))
+    const remoteNodeKeys = new Set(detail.nodes.map((item) => item.key))
+    const remoteEdgeIds = new Set(detail.edges.map((item) => item.key))
 
-  let pulledNodes = 0
-  for (const remote of detail.nodes) {
-    if (localNodeKeys.has(remote.key)) {
-      continue
+    const pendingPull = detail.nodes.filter((item) => !localNodeKeys.has(item.key))
+    let pulledNodes = 0
+    for (const remote of pendingPull) {
+      nodes.value.push(toFlowNode(remote))
+      pulledNodes += 1
+      // 节点多时让进度条跟着走，避免看起来卡在 32%
+      setResync(`拉取节点 ${pulledNodes}/${pendingPull.length}`, 32 + Math.round((pulledNodes / Math.max(1, pendingPull.length)) * 28))
     }
-    nodes.value.push(toFlowNode(remote))
-    pulledNodes += 1
-  }
-  let pulledEdges = 0
-  for (const remote of detail.edges) {
-    if (localEdgeIds.has(remote.key)) {
-      continue
+    let pulledEdges = 0
+    const pendingPullEdges = detail.edges.filter((item) => !localEdgeIds.has(item.key))
+    for (const remote of pendingPullEdges) {
+      edges.value.push(toFlowEdge(remote))
+      pulledEdges += 1
     }
-    edges.value.push(toFlowEdge(remote))
-    pulledEdges += 1
-  }
 
-  // 2) 推：本地有、服务端没有的（下面整图保存会一起写上去）
-  const pushedNodes = nodes.value.filter((node) => !remoteNodeKeys.has(node.id)).length
-  const pushedEdges = edges.value.filter((edge) => !remoteEdgeIds.has(edge.id)).length
+    const pushedNodes = nodes.value.filter((node) => !remoteNodeKeys.has(node.id)).length
+    const pushedEdges = edges.value.filter((edge) => !remoteEdgeIds.has(edge.id)).length
 
-  canvasVersion.value = Math.max(canvasVersion.value, detail.canvas.version ?? 0)
-  nodes.value.forEach((node) => fitNodeToMedia(node.id))
-  rebuildBaseline()
+    canvasVersion.value = Math.max(canvasVersion.value, detail.canvas.version ?? 0)
+    nodes.value.forEach((node) => fitNodeToMedia(node.id))
+    rebuildBaseline()
+    setResync('整理画布', 70)
 
-  if (!pulledNodes && !pulledEdges && !pushedNodes && !pushedEdges) {
-    ElMessage.info('本地与服务端已经一致')
-    return
+    if (!pulledNodes && !pulledEdges && !pushedNodes && !pushedEdges) {
+      setResync('已一致', 100)
+      ElMessage.info('本地与服务端已经一致')
+      return
+    }
+    const parts: string[] = []
+    if (pulledNodes) parts.push(`拉取 ${pulledNodes} 个节点`)
+    if (pulledEdges) parts.push(`拉取 ${pulledEdges} 条连线`)
+    if (!canEdit.value) {
+      // 只读成员只能拉，不能把本地改动推上去
+      setResync('完成', 100)
+      ElMessage.success(parts.length ? `已同步：${parts.join('，')}` : '本地与服务端已经一致')
+      return
+    }
+    setResync('写回服务端', 84)
+    await save()
+    if (pushedNodes) parts.push(`推送 ${pushedNodes} 个本地节点`)
+    if (pushedEdges) parts.push(`推送 ${pushedEdges} 条本地连线`)
+    setResync('完成', 100)
+    ElMessage.success(`已同步：${parts.join('，')}`)
+  } finally {
+    // 留一小段让 100% 可见，随后收起进度条
+    setTimeout(() => {
+      resyncProgress.active = false
+      resyncProgress.percent = 0
+      resyncProgress.phase = ''
+    }, 900)
   }
-  const parts: string[] = []
-  if (pulledNodes) parts.push(`拉取 ${pulledNodes} 个节点`)
-  if (pulledEdges) parts.push(`拉取 ${pulledEdges} 条连线`)
-  if (!canEdit.value) {
-    // 只读成员只能拉，不能把本地改动推上去
-    ElMessage.success(parts.length ? `已同步：${parts.join('，')}` : '本地与服务端已经一致')
-    return
-  }
-  // 把合并后的整图写回：本地独有的节点/连线由此推上去，两端收敛到同一份
-  await save()
-  if (pushedNodes) parts.push(`推送 ${pushedNodes} 个本地节点`)
-  if (pushedEdges) parts.push(`推送 ${pushedEdges} 条本地连线`)
-  ElMessage.success(`已同步：${parts.join('，')}`)
 }
+
 
 
 /**

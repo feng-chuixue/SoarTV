@@ -71,11 +71,15 @@
     <div class="sync-box">
       <div class="sync-head">
         <span>画布同步</span>
-        <button type="button" class="sync-btn" :disabled="syncing" @click="resync">
-          {{ syncing ? '同步中…' : '重新同步' }}
+        <button type="button" class="sync-btn" :disabled="syncActive" @click="resync">
+          {{ syncActive ? '同步中…' : '重新同步' }}
         </button>
       </div>
-      <p class="sync-tip">双向补齐：服务端有、本地没有的拉下来；本地有、服务端没有的推上去；两边都有的不动，不打断当前编辑。</p>
+      <div v-if="syncActive" class="sync-progress">
+        <div class="sync-bar"><i :style="{ width: `${Math.max(4, syncPercent ?? 0)}%` }" /></div>
+        <p class="sync-phase">{{ syncPhase || '处理中' }} · {{ syncPercent ?? 0 }}%</p>
+      </div>
+      <p v-else class="sync-tip">双向补齐：服务端有、本地没有的拉下来；本地有、服务端没有的推上去；两边都有的不动，不打断当前编辑。</p>
     </div>
 
     <p class="hint">
@@ -93,28 +97,23 @@ import { desktopApi } from '@/api'
 import { apiErrorMessage } from '@/api/http'
 import type { CloudCollabMember, CloudCollabState, CloudJoinRequest } from '@/api/types'
 
-const props = defineProps<{ projectId: number | null }>()
+const props = defineProps<{
+  projectId: number | null
+  syncActive?: boolean
+  syncPhase?: string
+  syncPercent?: number
+}>()
 const open = defineModel<boolean>({ default: false })
 const emit = defineEmits<{
   (e: 'update:pending-count', count: number): void
   (e: 'resync'): void
 }>()
 
-const syncing = ref(false)
-
-async function resync() {
-  if (syncing.value) {
+function resync() {
+  if (props.syncActive) {
     return
   }
-  syncing.value = true
-  try {
-    emit('resync')
-  } finally {
-    // 交给父组件拉完整图后按钮恢复；这里给个短延迟避免闪烁
-    setTimeout(() => {
-      syncing.value = false
-    }, 800)
-  }
+  emit('resync')
 }
 
 /** 面板数据；接口没返回时保持空壳，避免模板里到处判空。 */
@@ -575,5 +574,31 @@ header strong {
   color: var(--cv-faint);
   font-size: 10.5px;
   line-height: 1.5;
+}
+
+.sync-progress {
+  margin-top: 7px;
+}
+
+.sync-bar {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--cv-surface-3);
+}
+
+.sync-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--cv-accent);
+  transition: width 0.18s ease;
+}
+
+.sync-phase {
+  margin: 5px 0 0;
+  color: var(--cv-faint);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
 }
 </style>
