@@ -351,12 +351,20 @@ public class CanvasCollabHub {
         broadcastRaw(canvasId, write(message), null);
     }
 
-    /** 有人保存成功：把新版本号发下去，其他人跟着更新，下一次自己保存就不会误判成冲突。 */
-    public void publishSaved(Long canvasId, int version, Long userId) {
+    /**
+     * 有人保存成功：把新版本号发下去，其他人跟着更新，下一次自己保存就不会误判成冲突。
+     *
+     * <p>同时带上这次的节点数：保存是整图覆盖，对端如果因为 op 丢失导致节点数对不上，
+     * 就据此拉一次整图对齐；数量一致时不做任何动作，避免每次别人保存都打断本地。
+     */
+    public void publishSaved(Long canvasId, int version, Long userId, Integer nodeCount) {
         Map<String, Object> message = new LinkedHashMap<>();
         message.put("t", "saved");
         message.put("version", version);
         message.put("by", userId);
+        if (nodeCount != null) {
+            message.put("nodeCount", nodeCount);
+        }
         broadcast(canvasId, message, null);
     }
 

@@ -29,7 +29,7 @@ export interface CollabHandlers {
   onPeers?: (peers: CollabPeer[], self: CollabPeer | null) => void
   onOp?: (op: CollabOp, from: string) => void
   onNodeState?: (state: CollabNodeState) => void
-  onSaved?: (version: number, by: number) => void
+  onSaved?: (version: number, by: number, nodeCount: number) => void
   /** 每次进房成功（首次连接 / 断线重连）都会调一次：用于补发断线期间的本地改动 */
   onJoined?: () => void
   /** 服务端没能补发（离线太久），本地要么重新拉整图，要么继续用当前内存里的图 */
@@ -273,7 +273,8 @@ export class CanvasCollab {
         break
       }
       case 'saved':
-        this.handlers.onSaved?.(Number(payload.version) || 0, Number(payload.by) || 0)
+        this.handlers.onSaved?.(Number(payload.version) || 0, Number(payload.by) || 0,
+          Number(payload.nodeCount) || 0)
         break
       case 'evicted':
         this.handlers.onEvicted?.(String(payload.message ?? '你已不在这个项目里'))

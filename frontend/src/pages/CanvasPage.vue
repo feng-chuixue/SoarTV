@@ -1670,6 +1670,10 @@ onBeforeUnmount(() => {
   if (viewportSaveTimer) {
     clearTimeout(viewportSaveTimer)
   }
+  if (peerResyncTimer) {
+    clearTimeout(peerResyncTimer)
+    peerResyncTimer = null
+  }
   pollTimers.forEach((timer) => clearTimeout(timer))
   pollTimers.clear()
   stopCollabPolling()
@@ -2271,12 +2275,18 @@ function startCollab() {
     onNodeState: (state) => {
       applyNodeState(state)
     },
-    onSaved: (version) => {
+    onSaved: (version, by, nodeCount) => {
       if (!version) {
         return
       }
+      const othersSaved = by > 0 && by !== auth.user?.id
       // 别人保存成功：跟上版本号，否则自己下次保存会被判成冲突
       canvasVersion.value = Math.max(canvasVersion.value, version)
+      if (othersSaved && nodeCount > 0 && nodeCount !== nodes.value.length) {
+        // 节点数对不上 = 中间有 op 没到（断线、历史被裁）：保存是整图覆盖，
+        // 别人存完就把整图拉下来对齐。数量一致时不动，避免打断本地操作。
+        schedulePeerResync()
+      }
       if (saveConflict.value) {
         // 冲突其实是「两侧都在改」：对方的快照已包含转发过去的 op，
         // 用新版本号再存一次，把本地这份也落库，然后回到正常状态
@@ -2314,6 +2324,36 @@ function startCollab() {
   })
   collab.start()
   rebuildBaseline()
+}
+
+/**
+ * 对端保存后重新对齐整图。
+ *
+ * 协同的节点改动走增量 op，但 op 可能丢（断线、历史被裁、极端时序）；
+ * 一旦丢了，本地就会停在一个「少几个节点」的旧状态，之后自己保存还会把它写回去。
+ * 因为每次保存都是整图覆盖，所以别人存完就把整图拉下来是最彻底的收敛方式：
+ * 只在他存完、且本地没有未保存改动时做，并用 2 秒节流压住连续保存。
+ */
+let peerResyncTimer: ReturnType<typeof setTimeout> | null = null
+let lastPeerResyncAt = 0
+
+function schedulePeerResync() {
+  if (peerResyncTimer) {
+    clearTimeout(peerResyncTimer)
+  }
+  peerResyncTimer = setTimeout(() => {
+    peerResyncTimer = null
+    if (saveConflict.value || saveState.value !== 'saved' || nodeDragging.value) {
+      // 本地正在改：等下一次保存广播再对齐，不能在这里打断
+      return
+    }
+    const now = Date.now()
+    if (now - lastPeerResyncAt < 2000) {
+      return
+    }
+    lastPeerResyncAt = now
+    void load()
+  }, 400)
 }
 
 function stopCollab() {

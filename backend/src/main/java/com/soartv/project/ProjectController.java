@@ -131,8 +131,9 @@ public class ProjectController {
                                                               @RequestBody ProjectDtos.SaveGraphRequest req) {
         Long userId = SecurityUtils.currentUserId();
         int version = projectService.saveGraph(userId, id, req);
-        // 同一张画布的其他人跟着抬高版本号，否则他们下一次保存会误判成冲突
-        collabHub.publishSaved(id, version, userId);
+        // 同一张画布的其他人跟着抬高版本号，否则他们下一次保存会误判成冲突；
+        // 节点数一并带下去，对端据此判断是否需要整图对齐
+        collabHub.publishSaved(id, version, userId, req.nodes() == null ? 0 : req.nodes().size());
         return ApiResponse.ok(new ProjectDtos.SaveGraphResult(version));
     }
 
