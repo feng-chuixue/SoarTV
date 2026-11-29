@@ -6472,6 +6472,11 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   box-shadow: none;
 }
 
+/* 连线本身也给出「+」光标，和两端端口一致 */
+.stage :deep(.vue-flow__edge) {
+  cursor: crosshair;
+}
+
 .stage :deep(.vue-flow__edge-path) {
   stroke: var(--cv-edge);
   stroke-width: 1.5;

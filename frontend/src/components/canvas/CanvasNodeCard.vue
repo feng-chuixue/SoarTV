@@ -2119,15 +2119,14 @@ watch(toolsEl, (el) => {
   z-index: 8;
 }
 
-/* 端口是「拖出连线」的抓手：Vue Flow 默认给 connectable handle 的是十字光标（+ 号），
-   这里覆盖成抓取手势，和节点本身的拖动手感一致。 */
+/* 连接端口与连线区域统一用「+」光标：提示这里可以拉起/接上一条连线。 */
 :deep(.vue-flow__handle.cv-port),
 :deep(.vue-flow__handle.cv-port.connectable) {
-  cursor: grab;
+  cursor: crosshair;
 }
 
 :deep(.vue-flow__handle.cv-port:active) {
-  cursor: grabbing;
+  cursor: crosshair;
 }
 
 /* 端口中心必须正好落在节点边框上：Vue Flow 用它算连线端点，

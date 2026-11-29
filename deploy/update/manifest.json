@@ -1,5 +1,5 @@
 {
-  "version": "1.2.45",
-  "notes": "用户菜单移除「重新加载界面」",
+  "version": "1.2.46",
+  "notes": "连接端口与连线光标改为「+」",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
