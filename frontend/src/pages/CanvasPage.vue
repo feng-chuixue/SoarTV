@@ -6450,14 +6450,22 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   cursor: grabbing;
 }
 
-/* 空白画布同理：Vue Flow 给可平移的 pane 挂了 grab，静止时也是小手。
-   常态箭头，真正按住拖动（dragging）时才换成抓手。 */
-.stage :deep(.vue-flow__pane.draggable) {
+/* 空白画布同理：Vue Flow 在平移模式下挂 grab、框选模式下挂 pointer，
+   两种都是小手。这里统一盖成箭头，只有真正拖动中才是抓手。 */
+.stage :deep(.vue-flow__pane),
+.stage :deep(.vue-flow__pane.draggable),
+.stage :deep(.vue-flow__pane.selection),
+.stage :deep(.vue-flow__pane.selection.draggable) {
   cursor: default;
 }
 
 .stage :deep(.vue-flow__pane.dragging) {
   cursor: grabbing;
+}
+
+/* 框选出来的那块矩形也是「可拖动整组」的抓手 */
+.stage :deep(.vue-flow__nodesselection-rect) {
+  cursor: default;
 }
 
 .stage :deep(.vue-flow__node.selected) {

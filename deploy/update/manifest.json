@@ -1,5 +1,5 @@
 {
-  "version": "1.2.49",
-  "notes": "空白画布常态指针也改为箭头",
+  "version": "1.2.50",
+  "notes": "空白画布所有模式（含框选）指针改为箭头",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
