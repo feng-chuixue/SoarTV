@@ -1,5 +1,5 @@
 {
-  "version": "1.2.46",
-  "notes": "打开协同画布自动对齐云端；以云端地址为准，拒绝本地路径覆盖",
+  "version": "1.2.47",
+  "notes": "端口热区收窄到节点外侧 30px，不再侵入节点内部",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }

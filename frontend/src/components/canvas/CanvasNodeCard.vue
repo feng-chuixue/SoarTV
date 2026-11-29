@@ -2146,24 +2146,24 @@ watch(toolsEl, (el) => {
   pointer-events: auto;
 }
 
-/* 热区做成一片区域而不是一个点：竖向从中段铺开 112px，横向伸到节点外 56px，
-   鼠标停在这片范围里就能直接按下拖线，不用精确点到 24px 的圆点上 */
+/* 热区只在节点外侧：不再向卡片里伸，避免在节点上按住就被当成拖线。
+   范围也收小（向外 30px），够鼠标够得着，又不至于一大片都算连线区。 */
 :deep(.cv-port::before) {
   content: '';
   position: absolute;
-  top: -56px;
-  bottom: -56px;
-  border-radius: 18px;
+  top: -30px;
+  bottom: -30px;
+  border-radius: 14px;
 }
 
 :deep(.cv-port.left::before) {
-  left: -56px;
-  right: -16px;
+  left: -30px;
+  right: 0;
 }
 
 :deep(.cv-port.right::before) {
-  left: -16px;
-  right: -56px;
+  left: 0;
+  right: -30px;
 }
 
 /* 鼠标在哪半边就只出那一侧的「+」：另一侧彻底让位，避免两个图标同时跟着鼠标跑 */
