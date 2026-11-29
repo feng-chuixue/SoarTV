@@ -1,7 +1,7 @@
 <template>
   <div
     class="canvas-root"
-    :class="{ 'is-dragging': nodeDragging, 'is-panning': viewportMoving }"
+    :class="{ 'is-dragging': nodeDragging, 'is-panning': viewportMoving, 'space-pan': toolMode === 'move' }"
     :data-theme="appearance.theme"
     :style="{ '--cv-inv-zoom': 1 / (vp.zoom || 1) }"
     @contextmenu.prevent
@@ -6500,6 +6500,19 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
 }
 
 .stage :deep(.vue-flow__pane.dragging) {
+  cursor: grabbing;
+}
+
+/* 按住空格（或切到移动工具）时整块画布都是张开的小手，拖动中是抓紧的手 */
+.canvas-root.space-pan .stage,
+.canvas-root.space-pan :deep(.vue-flow__pane),
+.canvas-root.space-pan :deep(.vue-flow__node) {
+  cursor: grab;
+}
+
+.canvas-root.space-pan.is-panning .stage,
+.canvas-root.space-pan :deep(.vue-flow__pane.dragging),
+.canvas-root.space-pan :deep(.vue-flow__node.dragging) {
   cursor: grabbing;
 }
 
