@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 @Service
@@ -96,14 +97,67 @@ public class AssetService {
         asset.setProjectId(projectId);
         asset.setType(typeOf(stored.mime()));
         asset.setName(stored.originalName());
-        // 上云失败不该让整个上传失败：文件已经在本地落好了，
-        // 云端转传留待「素材上云」补，或桥接离线时本就不会传。
-        asset.setUrl(publishGenerated(userId, stored));
+        // 先返回本地地址：视频动辄几十上百 MB，同步等云端转传会让前端请求挂到超时。
+        // 云端转传放后台，完成后回写资产与引用它的节点，再推一版快照。
+        asset.setUrl(stored.url());
         asset.setMime(stored.mime());
         asset.setSizeBytes(stored.size());
         asset.setSource("UPLOAD");
         assetMapper.insert(asset);
+        scheduleCloudPublish(userId, asset.getId());
         return toView(asset);
+    }
+
+    /**
+     * 后台上云：本地已可用，转传完成后把资产地址换成云端地址，
+     * 并把画布节点里写死的本地地址一起改掉（否则协作者拿到的还是本机路径）。
+     */
+    private void scheduleCloudPublish(Long userId, Long assetId) {
+        CompletableFuture.runAsync(() -> {
+            Asset current = assetMapper.selectById(assetId);
+            if (current == null || !isLocalFileUrl(current.getUrl())) {
+                return;
+            }
+            String oldUrl = current.getUrl();
+            String remote;
+            try {
+                remote = publishAssetUrl(userId, oldUrl);
+            } catch (Exception e) {
+                log.warn("后台上云失败 assetId={}: {}", assetId, e.getMessage());
+                return;
+            }
+            if (remote == null) {
+                return;
+            }
+            current.setUrl(remote);
+            assetMapper.updateById(current);
+            int touched = rewriteNodesByUrl(oldUrl, remote);
+            log.info("后台上云完成 assetId={} {} -> {}，回写节点 {} 个", assetId, oldUrl, remote, touched);
+        });
+    }
+
+    /** 把引用某个本地地址的节点改成云端地址，并按画布推一版快照。 */
+    private int rewriteNodesByUrl(String oldUrl, String newUrl) {
+        List<CanvasNode> nodes = nodeMapper.selectList(new LambdaQueryWrapper<CanvasNode>()
+                .eq(CanvasNode::getDeleted, 0)
+                .like(CanvasNode::getData, oldUrl));
+        java.util.Set<Long> canvasIds = new java.util.LinkedHashSet<>();
+        for (CanvasNode node : nodes) {
+            String data = node.getData();
+            if (data == null || !data.contains(oldUrl)) {
+                continue;
+            }
+            node.setData(data.replace(oldUrl, newUrl));
+            nodeMapper.updateById(node);
+            canvasIds.add(node.getCanvasId());
+        }
+        CloudSyncService sync = cloudSyncProvider.getIfAvailable();
+        if (sync != null) {
+            for (Long canvasId : canvasIds) {
+                sync.pushImmediately(canvasId);
+            }
+        }
+        return canvasIds.size();
     }
 
     /**
