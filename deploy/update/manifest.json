@@ -1,5 +1,5 @@
 {
-  "version": "2.0.3",
-  "notes": "超分配置条收窄；模型下拉说明先配置超分模型",
+  "version": "2.0.4",
+  "notes": "超分节点重进画布后尺寸同步关联视频节点",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }

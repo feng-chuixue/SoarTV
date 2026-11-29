@@ -1883,6 +1883,8 @@ async function load() {
     edges.value = detail.edges.map(toFlowEdge)
     // 老节点可能没有 mediaSize，异步探测产物真实比例后再校正一次节点高度。
     nodes.value.forEach((node) => fitNodeToMedia(node.id))
+    // 超分节点尺寸跟关联视频节点保持一致（重新进入画布也要对齐）
+    syncAllUpscaleSizes()
     savedViewport = null
     if (detail.canvas.viewport) {
       try {
@@ -2622,11 +2624,21 @@ async function mergeCloudSnapshot() {
       if (result.addedEdges) parts.push(`补入 ${result.addedEdges} 条连线`)
       if (result.fixedNodes) parts.push(`更新 ${result.fixedNodes} 个节点的媒体地址`)
       if (result.assetsQueued) parts.push(`后台补下载 ${result.assetsQueued} 个云端素材`)
+      if (result.skippedDeleted) parts.push(`跳过 ${result.skippedDeleted} 个已删除的节点/连线`)
       ElMessage.success(`云端对齐完成：${parts.join('、')}`)
     } else if ((result.cloudVersion ?? 0) <= (result.localVersion ?? 0)) {
       ElMessage.info('本地已是最新（云端没有更新的版本，删除/修改不会被回退）')
     } else {
-      ElMessage.info('本地已包含云端的全部节点')
+      if (result.skippedDeleted) {
+        ElMessage.info(`本地已包含云端的全部节点（跳过 ${result.skippedDeleted} 个已删除的）`)
+      } else {
+        ElMessage.info('本地已包含云端的全部节点')
+      }
+    }
+    if (result.needsPublisher) {
+      ElMessage.warning(
+        `仍有 ${result.needsPublisher} 个媒体是对方机器的本机路径，本机打不开：需要生成方点一次「素材上云」`
+      )
     }
   } catch (e) {
     notifyError(apiErrorMessage(e))
@@ -4040,7 +4052,39 @@ async function fitNodeToMedia(nodeId: string) {
   }
   current.data.mediaSize = size
   syncNodeRatio(nodeId, size)
+  syncUpscaleSizesForVideo(nodeId)
   commit()
+}
+
+/** 超分节点尺寸跟着直接上游的视频节点走（重新进入画布后保持一致）。 */
+function syncUpscaleNodeSize(node: any) {
+  if (!node || node.data.type !== 'UPSCALE') {
+    return
+  }
+  const source = directUpstreamNodes(node.id).find((item) => item.data.type === 'VIDEO')
+  if (!source) {
+    return
+  }
+  const size = nodeSize(source)
+  const current = nodeSize(node)
+  if (current.width === size.width && current.height === size.height) {
+    return
+  }
+  const style = { ...(node.style ?? {}), width: `${size.width}px`, height: `${size.height}px` }
+  node.style = style
+  updateNode(node.id, { style })
+}
+
+/** 一次把画布上所有超分节点对齐到它们关联的视频节点尺寸。 */
+function syncAllUpscaleSizes() {
+  nodes.value.filter((node) => node.data.type === 'UPSCALE').forEach((node) => syncUpscaleNodeSize(node))
+}
+
+/** 某个视频节点尺寸变了（例如按真实分辨率校正后），同步它下游的超分节点。 */
+function syncUpscaleSizesForVideo(videoId: string) {
+  edges.value
+    .filter((edge) => edge.source === videoId)
+    .forEach((edge) => syncUpscaleNodeSize(findNode(edge.target)))
 }
 
 function currentZoom() {
