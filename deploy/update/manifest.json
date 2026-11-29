@@ -1,5 +1,5 @@
 {
-  "version": "1.2.48",
-  "notes": "画布默认背景改为空白（无点阵/网格）",
+  "version": "1.2.49",
+  "notes": "存储清理：扫描/清理进度、禁用原因提示",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }

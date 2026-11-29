@@ -159,10 +159,10 @@
             <button type="button" class="link" @click="loadCleanup">重试</button>
           </p>
 
-          <div class="clean-cards">
+          <div class="clean-cards" :class="{ 'is-scanning': cleanupLoading }">
             <div class="diag-card surface">
               <span class="diag-label">可回收（本地）</span>
-              <strong>{{ cleanup ? formatBytes(cleanup.eligibleBytes) : '—' }}</strong>
+              <strong>{{ cleanupLoading ? '…' : cleanup ? formatBytes(cleanup.eligibleBytes) : '—' }}</strong>
               <small>
                 {{ cleanup?.eligibleFiles ?? 0 }} 个可回收 · 宽限期内
                 {{ (cleanup?.orphanFiles ?? 0) - (cleanup?.eligibleFiles ?? 0) }} 个
@@ -170,20 +170,25 @@
             </div>
             <div class="diag-card surface">
               <span class="diag-label">回收站</span>
-              <strong>{{ cleanup ? formatBytes(cleanup.trashBytes) : '—' }}</strong>
+              <strong>{{ cleanupLoading ? '…' : cleanup ? formatBytes(cleanup.trashBytes) : '—' }}</strong>
               <small>{{ cleanup?.trashFiles ?? 0 }} 个文件 · 保留 7 天</small>
             </div>
             <div class="diag-card surface">
               <span class="diag-label">缩略图缓存</span>
-              <strong>{{ cleanup ? formatBytes(cleanup.thumbBytes) : '—' }}</strong>
+              <strong>{{ cleanupLoading ? '…' : cleanup ? formatBytes(cleanup.thumbBytes) : '—' }}</strong>
               <small>{{ cleanup?.thumbFiles ?? 0 }} 个文件 · 可随时重建</small>
             </div>
             <div class="diag-card surface">
               <span class="diag-label">云端无引用</span>
-              <strong>{{ cleanup?.cloudReady ? `${cleanup?.cloudOrphans.length ?? 0} 个` : '—' }}</strong>
+              <strong>{{ cleanupLoading ? '…' : cleanup?.cloudReady ? `${cleanup?.cloudOrphans.length ?? 0} 个` : '—' }}</strong>
               <small>{{ cleanup?.cloudNote || '云存储未启用' }}</small>
             </div>
           </div>
+
+          <p v-if="cleanupLoading" class="hint sm clean-progress">正在扫描素材目录与云存储…</p>
+          <p v-else-if="cleanupRunning" class="hint sm clean-progress">
+            {{ runningAction === 'trash' ? '正在清空回收站…' : runningAction === 'thumbs' ? '正在清理缩略图缓存…' : '正在清理，请稍候…' }}
+          </p>
 
           <div v-if="cleanup && cleanup.orphans.length" class="clean-list">
             <div v-for="item in cleanup.orphans.slice(0, 10)" :key="item.relative" class="clean-row">
@@ -203,8 +208,13 @@
             <span class="hint sm">
               宽限期内的新文件不会被动；云端删除直接生效。
             </span>
-            <button class="btn-ghost" :disabled="cleanupRunning || !cleanup?.eligibleFiles" @click="runCleanup(false)">
-              清理本地孤儿
+            <button
+              class="btn-ghost"
+              :disabled="cleanupRunning || !cleanup?.eligibleFiles"
+              :title="!cleanup ? '点上面「重新扫描」先读取可清理的文件' : !cleanup.eligibleFiles ? '没有可立即回收的文件' : ''"
+              @click="runCleanup(false)"
+            >
+              {{ runningAction === 'local' ? '清理中…' : '清理本地孤儿' }}
             </button>
             <button
               v-if="cleanup && cleanup.orphanFiles > cleanup.eligibleFiles"
@@ -213,20 +223,30 @@
               title="宽限期内的文件也一起移进回收站（仍可恢复）"
               @click="runCleanup(false, true)"
             >
-              立即清理（含宽限期内 {{ cleanup.orphanFiles - cleanup.eligibleFiles }} 个）
+              {{ runningAction === 'grace' ? '清理中…' : `立即清理（含宽限期内 ${cleanup.orphanFiles - cleanup.eligibleFiles} 个）` }}
             </button>
             <button
               class="btn-ghost"
               :disabled="cleanupRunning || !cleanup?.cloudReady || !cleanup?.cloudOrphans.length"
               @click="runCleanup(true)"
             >
-              同时清理云端
+              {{ runningAction === 'cloud' ? '清理中…' : '同时清理云端' }}
             </button>
-            <button class="btn-ghost" :disabled="cleanupRunning || !cleanup?.trashFiles" @click="emptyTrash">
-              清空回收站
+            <button
+              class="btn-ghost"
+              :disabled="cleanupRunning || !cleanup?.trashFiles"
+              :title="cleanup?.trashFiles ? '' : '回收站是空的'"
+              @click="emptyTrash"
+            >
+              {{ runningAction === 'trash' ? '清空中…' : '清空回收站' }}
             </button>
-            <button class="btn-ghost" :disabled="cleanupRunning || !cleanup?.thumbFiles" @click="clearThumbs">
-              清空缩略图
+            <button
+              class="btn-ghost"
+              :disabled="cleanupRunning || !cleanup?.thumbFiles"
+              :title="cleanup?.thumbFiles ? '' : '没有缩略图缓存'"
+              @click="clearThumbs"
+            >
+              {{ runningAction === 'thumbs' ? '清空中…' : '清空缩略图' }}
             </button>
           </footer>
         </section>
@@ -438,6 +458,8 @@ const cleanup = ref<StorageCleanupPreview | null>(null)
 const cleanupLoading = ref(false)
 const cleanupError = ref('')
 const cleanupRunning = ref(false)
+/** 当前正在执行的清理动作：用来把对应按钮文案切成「清理中…」，避免点了像没反应 */
+const runningAction = ref<'' | 'local' | 'grace' | 'cloud' | 'trash' | 'thumbs'>('')
 const storageDirDraft = ref('')
 const savingStorageDir = ref(false)
 const probes = reactive<Record<number, { ok: boolean; text: string }>>({})
@@ -772,6 +794,7 @@ async function runCleanup(withCloud: boolean, ignoreGrace = false) {
     return
   }
   cleanupRunning.value = true
+  runningAction.value = withCloud ? 'cloud' : ignoreGrace ? 'grace' : 'local'
   try {
     const result = await storageApi.cleanupApply({ local: true, cloud: withCloud, graceDays: grace })
     const parts = [`本地回收 ${result.localMoved} 个（${formatBytes(result.localBytes)}）`]
@@ -784,6 +807,7 @@ async function runCleanup(withCloud: boolean, ignoreGrace = false) {
     ElMessage.error(apiErrorMessage(e))
   } finally {
     cleanupRunning.value = false
+    runningAction.value = ''
   }
 }
 
@@ -798,6 +822,7 @@ async function emptyTrash() {
     return
   }
   cleanupRunning.value = true
+  runningAction.value = 'trash'
   try {
     const result = await storageApi.emptyTrash()
     ElMessage.success(`已释放 ${formatBytes(result.freedBytes)}`)
@@ -806,11 +831,13 @@ async function emptyTrash() {
     ElMessage.error(apiErrorMessage(e))
   } finally {
     cleanupRunning.value = false
+    runningAction.value = ''
   }
 }
 
 async function clearThumbs() {
   cleanupRunning.value = true
+  runningAction.value = 'thumbs'
   try {
     const result = await storageApi.clearThumbs()
     ElMessage.success(`已清空缩略图缓存，释放 ${formatBytes(result.freedBytes)}；下次打开画布会自动重建`)
@@ -1280,6 +1307,16 @@ function formatBytes(bytes: number) {
   gap: 8px;
   margin: 10px 0 0;
   color: #ff9b9b;
+}
+
+/* 扫描中：卡片整体压暗一点，数字位显示 … */
+.clean-cards.is-scanning .diag-card {
+  opacity: 0.7;
+}
+
+.clean-progress {
+  margin: 10px 0 0;
+  color: var(--muted);
 }
 
 .clean-error .link {

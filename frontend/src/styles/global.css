@@ -157,6 +157,15 @@ p {
   border-color: var(--border-strong);
 }
 
+/* 禁用态要有明确视觉：否则看起来能点、点了没反应 */
+.btn-ghost:disabled,
+.btn-ghost:disabled:hover {
+  opacity: 0.45;
+  border-color: var(--border);
+  background: transparent;
+  cursor: not-allowed;
+}
+
 .empty-state {
   display: flex;
   flex-direction: column;
