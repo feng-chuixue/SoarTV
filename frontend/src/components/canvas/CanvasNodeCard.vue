@@ -2119,6 +2119,17 @@ watch(toolsEl, (el) => {
   z-index: 8;
 }
 
+/* 端口是「拖出连线」的抓手：Vue Flow 默认给 connectable handle 的是十字光标（+ 号），
+   这里覆盖成抓取手势，和节点本身的拖动手感一致。 */
+:deep(.vue-flow__handle.cv-port),
+:deep(.vue-flow__handle.cv-port.connectable) {
+  cursor: grab;
+}
+
+:deep(.vue-flow__handle.cv-port:active) {
+  cursor: grabbing;
+}
+
 /* 端口中心必须正好落在节点边框上：Vue Flow 用它算连线端点，
    偏出去 12px 就会在线和卡片之间留下一条肉眼可见的缝。
    末尾再乘 --cv-inv-zoom（1/画布缩放），端口在屏幕上始终是 24px，和 libTV 一致。 */

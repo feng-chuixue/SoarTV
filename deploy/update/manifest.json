@@ -1,5 +1,5 @@
 {
-  "version": "1.2.43",
-  "notes": "检查更新改为重启更新：有更新才可点（红点提示），更新后自动重启 App",
+  "version": "1.2.44",
+  "notes": "节点连接端口光标改为抓取手势（不再是 + 号十字）",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
