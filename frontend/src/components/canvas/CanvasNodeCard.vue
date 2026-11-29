@@ -104,14 +104,14 @@
         @dblclick.stop
       >
         <button type="button" class="vb-arrow" title="上一版" @click.stop="cycleVersion(-1)">
-          <el-icon :size="11"><ArrowLeft /></el-icon>
+          <el-icon :size="10"><ArrowLeft /></el-icon>
         </button>
         <span class="vb-count">
-          <el-icon :size="12"><Files /></el-icon>
+          <el-icon :size="11"><Files /></el-icon>
           <em>{{ versionText }}</em>
         </span>
         <button type="button" class="vb-arrow" title="下一版" @click.stop="cycleVersion(1)">
-          <el-icon :size="11"><ArrowRight /></el-icon>
+          <el-icon :size="10"><ArrowRight /></el-icon>
         </button>
       </div>
       <span
@@ -1385,9 +1385,9 @@ watch(toolsEl, (el) => {
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 1px;
-  height: 22px;
-  padding: 0 2px;
+  gap: 0;
+  height: 19px;
+  padding: 0 1px;
   border: 1px solid var(--cv-divider);
   border-radius: 999px;
   background: var(--cv-tools);
@@ -1401,7 +1401,7 @@ watch(toolsEl, (el) => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 18px;
+  height: 15px;
   border: 0;
   border-radius: 999px;
   background: transparent;
@@ -1410,7 +1410,7 @@ watch(toolsEl, (el) => {
 }
 
 .vb-arrow {
-  width: 18px;
+  width: 15px;
   padding: 0;
 }
 
@@ -1419,9 +1419,9 @@ watch(toolsEl, (el) => {
 }
 
 .vb-count {
-  gap: 3px;
-  padding: 0 3px;
-  font-size: 11px;
+  gap: 2px;
+  padding: 0 2px;
+  font-size: 10px;
   line-height: 1;
   cursor: default;
 }
