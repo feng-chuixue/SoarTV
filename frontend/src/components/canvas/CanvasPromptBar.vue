@@ -553,10 +553,15 @@ const mentionGroups = computed(() => {
   const hit = (item: MediaOption) => !query || (item.title || '').toLowerCase().includes(query)
   const connected = linked.value.filter(hit)
   const rest = mediaNodes.value.filter((item) => !linkedIds.has(item.id) && hit(item))
-  return [
+  // 画布节点按类型分组：音频/视频数量少又难找，排在图片前面，
+  // 否则搜一个角色名，几十张图片会把那一两条音频压到列表最底部。
+  const groups = [
     { label: '已连接', items: connected },
-    { label: '画布节点', items: rest }
-  ].filter((group) => group.items.length > 0)
+    { label: '画布音频', items: rest.filter((item) => item.type === 'AUDIO') },
+    { label: '画布视频', items: rest.filter((item) => item.type === 'VIDEO') },
+    { label: '画布图片', items: rest.filter((item) => item.type === 'IMAGE') }
+  ]
+  return groups.filter((group) => group.items.length > 0)
 })
 
 /** 键盘上下移动用的扁平列表（跨分组）。 */

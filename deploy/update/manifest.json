@@ -1,5 +1,5 @@
 {
-  "version": "1.2.73",
-  "notes": "参考素材按类型提交：视频进 videos、音频进 audios，不再混进 images 被当成参考图；连线素材也收音频",
+  "version": "1.2.74",
+  "notes": "@ 引用菜单按类型分组：音频/视频排在图片前面，搜角色名时音频节点不再被一堆图片压到列表最底部",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
