@@ -494,10 +494,45 @@ public class PluginRuntime {
                 media.addAll(toMedia(expr.lookup(prefixResponse(node.asText("")), env), mediaKind(key)));
             }
         }
+        // 上游可能返回相对路径（如 /hd/tasks/xxx/result）：按渠道 Base URL 补成绝对地址，
+        // 否则结果下载时 URI 没有 scheme，任务会失败「URI with undefined scheme」。
+        media.replaceAll(item -> new Media(absolutize(item.url(), ctx.baseUrl()),
+                item.dataUrl(), item.inlineBytes(), item.mime(), item.ext()));
         if ("PENDING".equals(status) && (!media.isEmpty() || !text.isBlank())) {
             status = "SUCCEEDED";
         }
         return new Parsed(status, nextTaskId, text, media, message);
+    }
+
+    /** 把上游返回的相对结果地址补成绝对地址（渠道 Base URL 的 scheme + host）。 */
+    static String absolutize(String url, String baseUrl) {
+        if (url == null || url.isBlank()) {
+            return url;
+        }
+        String value = url.trim();
+        String lower = value.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("http://") || lower.startsWith("https://")
+                || lower.startsWith("data:") || lower.startsWith("asset:")) {
+            return value;
+        }
+        if (baseUrl == null || baseUrl.isBlank()) {
+            return value;
+        }
+        try {
+            URI base = URI.create(baseUrl.trim());
+            if (base.getScheme() == null || base.getHost() == null) {
+                return value;
+            }
+            if (value.startsWith("//")) {
+                return base.getScheme() + ":" + value;
+            }
+            if (value.startsWith("/")) {
+                return base.getScheme() + "://" + base.getRawAuthority() + value;
+            }
+        } catch (Exception ignored) {
+            // 解析不了就保持原样
+        }
+        return value;
     }
 
     /**
