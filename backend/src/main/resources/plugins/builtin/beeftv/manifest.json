@@ -276,6 +276,9 @@
           "messagePaths": [
             "error.message",
             "message"
+          ],
+          "errorPaths": [
+            "error.code"
           ]
         }
       },
@@ -569,6 +572,9 @@
           "messagePaths": [
             "error.message",
             "message"
+          ],
+          "errorPaths": [
+            "error.code"
           ]
         }
       },
@@ -685,6 +691,9 @@
           "messagePaths": [
             "error.message",
             "message"
+          ],
+          "errorPaths": [
+            "error.code"
           ]
         }
       }

@@ -417,17 +417,32 @@ public class PluginRuntime {
         env.put("response", expr.toJavaObject(body));
         env.put("taskId", taskId == null ? "" : taskId);
 
+        // 先归一出状态，再判断错误字段：异步协议（视频 / 图片）在「回执保存中 / 转存中」时
+        // 仍会带 error 对象（例如 BeefTV 的 media_receipt_pending / media_delivery_pending），
+        // 但任务状态明确是 in_progress——这种不能当失败，要继续轮询同一个 taskId。
+        String rawStatus = "";
+        if (responseSpec.has("status")) {
+            rawStatus = expr.text(expr.eval(responseSpec.path("status"), env));
+        }
+        if (rawStatus == null || rawStatus.isBlank()) {
+            rawStatus = firstFromPaths(env, strings(responseSpec.path("statusPaths")));
+        }
+        String status = normalizeStatus(rawStatus, env);
+        boolean statusKnown = rawStatus != null && !rawStatus.isBlank();
+
         for (String path : strings(responseSpec.path("errorPaths"))) {
             Object value = expr.lookup(prefixResponse(path), env);
             if (value != null && !value.toString().isBlank()
                     && !"0".equals(value.toString()) && !"null".equals(value.toString())) {
+                if (statusKnown && "PENDING".equals(status)) {
+                    // 上游明确还在进行中：继续轮询，不中断（错误说明会在最终 failed 时再报）
+                    continue;
+                }
                 String message = firstFromPaths(env, strings(responseSpec.path("messagePaths")));
                 throw BizException.badRequest("接口插件返回错误：" +
                         (message.isBlank() ? String.valueOf(value) : message));
             }
         }
-        String status = normalizeStatus(responseSpec.has("status")
-                ? expr.eval(responseSpec.path("status"), env) : null, env);
         String text = responseSpec.has("text")
                 ? expr.text(expr.eval(responseSpec.path("text"), env))
                 : firstFromPaths(env, strings(responseSpec.path("textPaths")));
@@ -439,13 +454,6 @@ public class PluginRuntime {
                 : firstFromPaths(env, strings(responseSpec.path("taskIdPaths")));
         if (nextTaskId.isBlank()) {
             nextTaskId = taskId == null ? "" : taskId;
-        }
-        if ("PENDING".equals(status) && responseSpec.has("status")) {
-            // 状态表达式可能没写，按 statusPaths 再兜一次
-            String fromPaths = firstFromPaths(env, strings(responseSpec.path("statusPaths")));
-            if (!fromPaths.isBlank()) {
-                status = normalizeStatus(fromPaths, env);
-            }
         }
         List<Media> media = new ArrayList<>();
         for (String key : new String[]{"images", "videos", "audios", "resultPaths", "resultUrlPaths"}) {
