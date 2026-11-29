@@ -1932,6 +1932,14 @@ async function reconcileRunningJobs() {
       }
       try {
         const job = await jobApi.get(jobId)
+        // jobId 在各自本地库自增，跨机必然撞号：只有「本机这张画布、这个节点」的任务
+        // 才允许拿来做对账，否则会把协作者的任务/产物套到自己节点上
+        if (
+          (job.canvasId != null && Number(job.canvasId) !== Number(canvasId.value)) ||
+          (job.nodeKey && job.nodeKey !== node.id)
+        ) {
+          return
+        }
         if (job.status === 'SUCCEEDED') {
           applyResult(node, job)
         } else if (job.status === 'FAILED' || job.status === 'CANCELED') {
@@ -1944,10 +1952,10 @@ async function reconcileRunningJobs() {
           pollJob(jobId, node.id)
         }
       } catch {
-        // 查不到 job（记录已清理）时，别让节点永远转圈
-        node.data.status = 'ERROR'
-        node.data.error = '生成任务已失效，请重新生成'
-        commit()
+        // 查不到 job：多半是协作者在对方机器上发起的任务（本机库里没有这条记录）。
+        // 保持 RUNNING 不动，交给实时 node 事件 / 云端快照收敛。
+        // 以前这里直接标 ERROR，会把对方正在生成的任务改成失败，还会把 ERROR 广播回去。
+        return
       }
     })
   )
@@ -2305,6 +2313,9 @@ function startCollab() {
   }
   stopCollab()
   collabCanvasId = canvasId.value
+  // 本次连接是否已经进过一次房：首次进房后 load() 已经对齐过云端，
+  // 只有重连才需要再对齐（见 onJoined）
+  let joinedOnce = false
   collab = new CanvasCollab(canvasId.value, {
     onStatus: (status) => {
       collabStatus.value = status
@@ -2353,6 +2364,17 @@ function startCollab() {
       // 重连成功：把断线期间攒下的差异补发出去。
       // 这里不能 rebuildBaseline——那会把当前状态当成已同步，差异就没了。
       scheduleCollabFlush()
+      // 首次进房不重复对齐（load() 之后已经调过 autoCloudAlign）；重连才补一次：
+      // 断线期间对方可能出了产物、终态事件也可能丢了，靠云端快照收敛回来。
+      // 本地有未保存改动或处于冲突态时不动，免得 load() 把正在编辑的内容冲掉。
+      if (!joinedOnce) {
+        joinedOnce = true
+        return
+      }
+      if (isCollabProject.value && saveState.value === 'saved' && !saveConflict.value) {
+        cloudAlignDone = false
+        void autoCloudAlign()
+      }
     },
     onResync: () => {
       // 离线太久补不齐：本地干净就直接重新拉一遍；本地还有没保存的改动时先落库，
@@ -4239,6 +4261,14 @@ function pollJob(jobId: number, nodeId: string) {
     }
     try {
       const job = await jobApi.get(jobId)
+      // 同一个防撞号校验：查回来的不是本机这张画布的任务就停，别拿它覆盖节点
+      if (
+        (job.canvasId != null && Number(job.canvasId) !== Number(canvasId.value)) ||
+        (job.nodeKey && job.nodeKey !== nodeId)
+      ) {
+        pollTimers.delete(nodeId)
+        return
+      }
       upsertJob(job)
       if (job.status === 'SUCCEEDED') {
         applyResult(node, job)
@@ -4846,10 +4876,24 @@ async function runUpscale(nodeId: string) {
     ElMessage.warning('先把一个视频节点连到这个超分节点')
     return
   }
-  const pool = models.value['VIDEO'] ?? []
-  const model = pool.find((item) => String(item.modelKey).toLowerCase().includes('auto-hd'))
+  // 超分模型实时查一次：节点刚创建时缓存可能还没加载完，避免误报「没有超分模型」
+  let pool = models.value['VIDEO'] ?? []
+  const isUpscaleModel = (item: { modelKey?: string }) =>
+    String(item.modelKey ?? '').toLowerCase().includes('auto-hd')
+  if (!pool.some(isUpscaleModel)) {
+    try {
+      pool = await modelApi.models('VIDEO')
+      models.value['VIDEO'] = pool
+    } catch {
+      // 查询失败就沿用已有缓存
+    }
+  }
+  const model = pool.find(isUpscaleModel)
   if (!model) {
-    ElMessage.warning('模型服务里还没有 auto-hd：先在设置里配置 DMC 的 Auto HD 模型')
+    const names = pool.map((item) => item.modelKey).filter(Boolean).slice(0, 4).join('、')
+    ElMessage.warning(
+      `没有找到超分模型 auto-hd${names ? `（当前视频模型：${names}）` : ''}：请在「设置 → 模型服务」里把 auto-hd 配到渠道并启用`
+    )
     return
   }
   const resolution = String(node.data.quality || '1080P')
