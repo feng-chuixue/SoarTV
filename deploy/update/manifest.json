@@ -1,5 +1,5 @@
 {
-  "version": "1.2.68",
-  "notes": "按住空格画布显示抓手光标",
+  "version": "1.2.69",
+  "notes": "错误提示不再压在节点上，重新生成成功清掉旧报错",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
