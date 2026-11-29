@@ -1,5 +1,5 @@
 {
-  "version": "1.2.66",
-  "notes": "音频节点改为点击播放按钮才播放（不再自动播）",
+  "version": "1.2.67",
+  "notes": "节点标题 hover 无变化，双击才进入编辑",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }

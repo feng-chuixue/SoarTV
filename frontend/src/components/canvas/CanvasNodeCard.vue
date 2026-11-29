@@ -77,13 +77,25 @@
         <em>{{ spec.label }}</em>
       </span>
       <input
+        v-if="titleEditing"
+        ref="titleInput"
         v-model="data.title"
-        class="node-title nodrag"
+        class="node-title editing nodrag"
         placeholder="未命名"
         maxlength="60"
-        @change="actions.commit()"
+        @blur="finishTitleEdit"
         @keydown.stop
+        @keydown.enter.prevent="finishTitleEdit"
+        @keydown.esc.prevent="cancelTitleEdit"
       />
+      <span
+        v-else
+        class="node-title static"
+        :title="data.title || '未命名'"
+        @dblclick.stop="startTitleEdit"
+      >
+        {{ data.title || '未命名' }}
+      </span>
       <div
         v-if="showVersionBadge"
         class="version-badge nodrag"
@@ -387,7 +399,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import type { Component } from 'vue'
 import { Handle, Position, useVueFlow } from '@vue-flow/core'
 import {
@@ -429,6 +441,38 @@ const props = defineProps<{
 
 const actions = inject(CANVAS_ACTIONS)!
 const hovered = ref(false)
+const titleEditing = ref(false)
+const titleDraft = ref('')
+const titleInput = ref<HTMLInputElement | null>(null)
+
+/** 标题默认只读文字，双击才进入编辑（hover 不做任何视觉提示）。 */
+function startTitleEdit() {
+  if (rootEl.value?.classList.contains('is-readonly')) {
+    return
+  }
+  titleDraft.value = props.data.title ?? ''
+  titleEditing.value = true
+  nextTick(() => {
+    titleInput.value?.focus()
+    titleInput.value?.select()
+  })
+}
+
+function finishTitleEdit() {
+  if (!titleEditing.value) {
+    return
+  }
+  titleEditing.value = false
+  actions.commit()
+}
+
+function cancelTitleEdit() {
+  if (!titleEditing.value) {
+    return
+  }
+  props.data.title = titleDraft.value
+  titleEditing.value = false
+}
 const audioEl = ref<HTMLAudioElement | null>(null)
 const audioPlaying = ref(false)
 
@@ -593,10 +637,12 @@ const hasMedia = computed(() => !!props.data.url && (props.data.type === 'IMAGE'
 /**
  * 标题栏浮到卡片外侧，不占节点高度：
  * - 有产物的图片/视频：图片区域 = 整个节点，比例严格等于生成画幅，contain 才不会留黑边；
- * - 全新空图片节点：跟 libTV 一样标题也在外侧；一旦写了提示词还没产物，回到卡内显示提示词。
+ * - 全新空图片节点：跟 libTV 一样标题也在外侧；一旦写了提示词还没产物，回到卡内显示提示词；
+ * - 音频节点：卡片里只有波形，标题一律放外侧，和图片 / 视频保持一致，卡内全留给波形。
  */
 const headOutside = computed(
   () =>
+    type.value === 'AUDIO' ||
     ((type.value === 'IMAGE' || type.value === 'VIDEO') && !!props.data.url) ||
     (type.value === 'IMAGE' && !(props.data.prompt || '').trim())
 )
@@ -1271,8 +1317,18 @@ watch(toolsEl, (el) => {
   font-weight: 500;
 }
 
-.node-title:hover,
-.node-title:focus {
+/* 只读态：普通文字，hover 不出现边框/底色，双击才变输入框 */
+.node-title.static {
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: default;
+}
+
+.node-title.editing,
+.node-title.editing:focus {
   border-color: var(--cv-node-border);
   background: var(--cv-surface);
   outline: none;
@@ -2327,8 +2383,8 @@ watch(toolsEl, (el) => {
   font-size: 13px;
 }
 
-.cv-node .node-head.outside .node-title:hover,
-.cv-node .node-head.outside .node-title:focus {
+.cv-node .node-head.outside .node-title.editing,
+.cv-node .node-head.outside .node-title.editing:focus {
   background: var(--cv-tools);
 }
 
