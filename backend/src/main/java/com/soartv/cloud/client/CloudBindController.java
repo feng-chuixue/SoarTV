@@ -861,6 +861,7 @@ public class CloudBindController {
             mergedNodes.put(node.key(), node);
         }
         int addedNodes = 0;
+        int fixedNodes = 0;
         for (JsonNode payload : payloads) {
             for (JsonNode item : payload.path("nodes")) {
                 ProjectDtos.NodeView view;
@@ -869,11 +870,22 @@ public class CloudBindController {
                 } catch (Exception ex) {
                     continue;
                 }
-                if (view.key() == null || mergedNodes.containsKey(view.key())) {
+                if (view.key() == null) {
                     continue;
                 }
-                mergedNodes.put(view.key(), view);
-                addedNodes++;
+                ProjectDtos.NodeView existing = mergedNodes.get(view.key());
+                if (existing == null) {
+                    mergedNodes.put(view.key(), view);
+                    addedNodes++;
+                    continue;
+                }
+                // 两边都有：本地是 /files/ 本机路径、云端是公网地址时采用云端。
+                // 上传是「先本地、后台上云」，各端保存时很容易把本地路径又写回快照，
+                // 只补缺失节点的话，这种「节点在但地址错」永远修不掉。
+                if (isLocalAssetUrl(existing) && isRemoteAssetUrl(view)) {
+                    mergedNodes.put(view.key(), view);
+                    fixedNodes++;
+                }
             }
         }
 
@@ -920,11 +932,32 @@ public class CloudBindController {
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("addedNodes", addedNodes);
+        out.put("fixedNodes", fixedNodes);
         out.put("addedEdges", addedEdges);
         out.put("localNodes", local.nodes().size());
         out.put("cloudVersion", latest == null ? 0 : latest.path("version").asInt(0));
         out.put("scannedVersions", payloads.size());
         return ApiResponse.ok(out);
+    }
+
+    /** 节点 data.url 是不是本机素材路径（/files/ 或 /uploads/）。 */
+    private boolean isLocalAssetUrl(ProjectDtos.NodeView node) {
+        String url = nodeUrl(node);
+        return url != null && (url.startsWith("/files/") || url.startsWith("/uploads/"));
+    }
+
+    /** 节点 data.url 是不是公网地址。 */
+    private boolean isRemoteAssetUrl(ProjectDtos.NodeView node) {
+        String url = nodeUrl(node);
+        return url != null && (url.startsWith("http://") || url.startsWith("https://"));
+    }
+
+    private String nodeUrl(ProjectDtos.NodeView node) {
+        if (!(node.data() instanceof java.util.Map<?, ?> data)) {
+            return null;
+        }
+        Object url = data.get("url");
+        return url instanceof String text ? text : null;
     }
 
     /** 解绑：清掉映射、停掉桥接。云端项目与快照保留不动。 */
