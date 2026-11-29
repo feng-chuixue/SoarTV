@@ -306,7 +306,9 @@ export const jobApi = {
   get: (id: number) => unwrap<JobView>(http.get(`/jobs/${id}`)),
   list: (params: { status?: string; canvasId?: number; page?: number; size?: number }) =>
     unwrap<PageResult<JobView>>(http.get('/jobs', { params })),
-  cancel: (id: number) => http.post(`/jobs/${id}/cancel`)
+  cancel: (id: number) => http.post(`/jobs/${id}/cancel`),
+  /** 清除已完成（成功/失败/取消）的任务记录，返回删除条数。 */
+  clearFinished: (canvasId: number) => unwrap<{ removed: number }>(http.post('/jobs/clear', { canvasId }))
 }
 
 export const adminApi = {

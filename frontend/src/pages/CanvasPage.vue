@@ -345,7 +345,7 @@
         </div>
       </header>
 
-      <CanvasTaskCapsule :jobs="canvasJobs" @refresh="loadJobs" @insert="insertJob" />
+      <CanvasTaskCapsule :jobs="canvasJobs" @refresh="loadJobs" @insert="insertJob" @clear="clearFinishedJobs" />
 
       <div class="zoom-slot">
         <CanvasZoomBar
@@ -5333,6 +5333,35 @@ function loadJobs() {
     .list({ canvasId: canvasId.value, page: 1, size: 50 })
     .then((result) => (canvasJobs.value = result.records))
     .catch((e) => ElMessage.error(apiErrorMessage(e)))
+}
+
+/** 任务胶囊里的「清除」：删掉已完成/失败/取消的任务记录，进行中的保留。 */
+async function clearFinishedJobs() {
+  const clearable = canvasJobs.value.filter((job) =>
+    ['SUCCEEDED', 'FAILED', 'CANCELED'].includes(job.status)
+  )
+  if (!clearable.length) {
+    notify('没有可清除的已完成任务', 'info')
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      `清除 ${clearable.length} 条已完成/失败的任务记录？生成结果、素材和画布节点都不受影响。`,
+      '清除任务',
+      { type: 'warning', confirmButtonText: '清除', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  try {
+    const result = await jobApi.clearFinished(canvasId.value)
+    canvasJobs.value = canvasJobs.value.filter(
+      (job) => !['SUCCEEDED', 'FAILED', 'CANCELED'].includes(job.status)
+    )
+    notify(`已清除 ${result.removed} 条任务`, 'success')
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  }
 }
 
 /** 新提交 / 轮询到新状态时同步右上角任务胶囊（同一任务按 id 覆盖）。 */

@@ -13,6 +13,16 @@
       <header>
         <strong>本画布任务</strong>
         <span class="count">{{ jobs.length }} 条</span>
+        <button
+          v-if="clearable > 0"
+          type="button"
+          class="clear-btn"
+          :title="`清除 ${clearable} 条已完成/失败任务（生成结果和画布节点不受影响）`"
+          @click="$emit('clear')"
+        >
+          <el-icon :size="11"><Delete /></el-icon>
+          清除
+        </button>
         <button type="button" class="icon" title="刷新" @click="$emit('refresh')">
           <el-icon :size="12"><Refresh /></el-icon>
         </button>
@@ -57,6 +67,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import {
   ArrowDown,
   Close,
+  Delete,
   EditPen,
   Headset,
   Loading,
@@ -74,7 +85,7 @@ import type { JobView } from '@/api/types'
  * 点开是任务列表，成功且有产物的可以直接插回画布（与生成历史一致）。
  */
 const props = defineProps<{ jobs: JobView[] }>()
-const emit = defineEmits<{ (e: 'refresh'): void; (e: 'insert', job: JobView): void }>()
+const emit = defineEmits<{ (e: 'refresh'): void; (e: 'insert', job: JobView): void; (e: 'clear'): void }>()
 
 const root = ref<HTMLElement | null>(null)
 const open = ref(false)
@@ -91,6 +102,11 @@ const summary = computed(() => {
 })
 
 const visible = computed(() => props.jobs.slice(0, 30))
+
+/** 可以清掉的：已完成 / 失败 / 已取消；排队和生成中的必须保留。 */
+const clearable = computed(
+  () => props.jobs.filter((job) => ['SUCCEEDED', 'FAILED', 'CANCELED'].includes(job.status)).length
+)
 
 function statusKey(status: string) {
   if (status === 'RUNNING' || status === 'QUEUED') return 'run'
@@ -139,6 +155,11 @@ function onPick(job: JobView) {
 /** 点面板外面收起；和画布自己的浮层互不影响。 */
 function onDocumentPointerDown(event: PointerEvent) {
   if (!open.value) return
+  const target = event.target as HTMLElement | null
+  // 清除任务的确认框是 body 层弹窗：点它的按钮不应该把任务面板一起收掉
+  if (target?.closest('.el-message-box, .el-overlay')) {
+    return
+  }
   if (root.value && !root.value.contains(event.target as Node)) {
     open.value = false
   }
@@ -243,6 +264,26 @@ onBeforeUnmount(() => {
   flex: 1;
   color: var(--cv-faint);
   font-size: 10.5px;
+}
+
+/* 清除已完成任务：小号文字按钮，放在条数和刷新之间 */
+.clear-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--cv-muted);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.clear-btn:hover {
+  background: var(--cv-surface-3);
+  color: var(--cv-text);
 }
 
 .icon {

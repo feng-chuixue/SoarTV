@@ -156,6 +156,23 @@ public class JobService {
         return toView(job);
     }
 
+    /**
+     * 清除已完成的任务记录（成功 / 失败 / 取消），进行中的保留。
+     * 只删任务行，不动生成的产物和素材；画布上的节点、资产都不受影响。
+     */
+    public int clearFinished(Long userId, Long canvasId) {
+        LambdaQueryWrapper<GenerationJob> query = new LambdaQueryWrapper<GenerationJob>()
+                .in(GenerationJob::getStatus, List.of("SUCCEEDED", "FAILED", "CANCELED"));
+        if (canvasId != null) {
+            // 共享画布：任务属于画布，清理按画布来（页面上看到的就是这些）
+            projectService.requireCanvas(userId, canvasId, ProjectService.ROLE_EDITOR);
+            query.eq(GenerationJob::getCanvasId, canvasId);
+        } else {
+            query.eq(GenerationJob::getUserId, userId);
+        }
+        return jobMapper.delete(query);
+    }
+
     public PageResult<JobDtos.JobView> list(Long userId, String status, Long canvasId, long page, long size) {
         LambdaQueryWrapper<GenerationJob> query = new LambdaQueryWrapper<GenerationJob>()
                 .orderByDesc(GenerationJob::getId);

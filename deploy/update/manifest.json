@@ -1,5 +1,5 @@
 {
-  "version": "1.2.55",
-  "notes": "视频播放按钮跟随节点缩放，不再固定大小挡画面",
+  "version": "1.2.56",
+  "notes": "任务胶囊加「清除」：一键清掉已完成/失败任务，进行中保留",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }

@@ -40,6 +40,17 @@ public class JobController {
         return ApiResponse.ok(jobService.list(SecurityUtils.currentUserId(), status, canvasId, page, size));
     }
 
+    public record ClearRequest(Long canvasId) {
+    }
+
+    /** 清除已完成（成功/失败/取消）的任务记录，进行中的不动。 */
+    @PostMapping("/clear")
+    public ApiResponse<java.util.Map<String, Object>> clear(@RequestBody(required = false) ClearRequest req) {
+        int removed = jobService.clearFinished(SecurityUtils.currentUserId(),
+                req == null ? null : req.canvasId());
+        return ApiResponse.ok(java.util.Map.of("removed", removed));
+    }
+
     @PostMapping("/{id}/cancel")
     public ApiResponse<Void> cancel(@PathVariable Long id) {
         jobService.cancel(SecurityUtils.currentUserId(), id);
