@@ -2,9 +2,9 @@
   "apiVersion": "beeftv.plugin/v2",
   "id": "dmc-channel",
   "name": "DMC 中国开源大模型 API",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "SoarTV · 依据 DMC 对接文档整理",
-  "description": "DMC（ll2 网关）接口插件：文本对话走 OpenAI 兼容 Chat Completions，视频生成走统一视频协议（MiniMax H3 / Seedance / Vidu Q3 / 可灵等），另附 MiniMax H3 原生多参协议。",
+  "description": "DMC（ll2 网关）接口插件：文本对话、统一视频、MiniMax H3 原生，以及 Auto HD 视频超分（/hd/tasks）。",
   "permissions": [
     "generation.run",
     "media.read"
@@ -20,7 +20,7 @@
       }
     ]
   },
-  "documentation": "# DMC（ll2）接口插件\n\n来源：[DMC 对接文档](https://zy7iohi7at.apifox.cn/) · 模型目录取自 [价格页](https://hub.ll2.cn/pricing) 的 `/api/pricing`（2026-11-28 快照，22 个模型）。\n本插件只声明请求格式，不含密钥与代码；与 DMC 运营方不存在隶属或授权关系。\n\n## 鉴权与地址\n\n- 网关：`https://api.ll2.cn`（控制台是 `https://hub.ll2.cn`，两者同一网关；`api2.ll2.cn` 备用线路尚未开放）。\n- 渠道 Base URL 填 **`https://api.ll2.cn`**（不带 `/v1`）。协议路径里已经写了 `/v1`、`/v2`，运行时会按版本前缀去重；填 `https://api.ll2.cn/v1` 也能跑文本与统一视频，但 MiniMax 原生接口会拼成 `/v1/v2/video_generation`。\n- 鉴权：`Authorization: Bearer sk-xxx`，在控制台「令牌」页创建，只完整显示一次。\n\n## 三个接口格式\n\n| 接口格式 | Provider | 方法 | 路径 | 适用模型 | 生命周期 |\n| --- | --- | --- | --- | --- | --- |\n| DMC · 文本对话 | `dmc-chat` | POST | `/v1/chat/completions` | deepseek / glm / k3 全系文本模型 | 同步 |\n| DMC · 统一视频协议 | `dmc-video` | POST | `/v1/video/generations` | MiniMax-H3、Seedance 2.0/2.5、Vidu Q3、可灵等 | 创建 → `GET /v1/video/generations/{task_id}` |\n| DMC · MiniMax H3 原生 | `dmc-minimax-h3` | POST | `/v2/video_generation` | MiniMax-H3，支持首尾帧、参考图/视频/音频 | 创建 → `GET /v2/query/video_generation/{task_id}` |\n\n## 模型清单（价格页快照）\n\n文本对话：`deepseek-v4-pro-0813`、`deepseek-v4.1-flash`、`deepseek-v4-flash-0731`、`glm-5.3`、`glm-5.3-flash`、`k3`。\n\n视频：`MiniMax-H3`、`doubao-seedance-2-0`、`doubao-seedance-2-0-fast`、`doubao-seedance-2-0-mini`、`doubao-seedance-2-5`、`viduq3-pro`、`viduq3-turbo`、`wan3.0-video`、`wan3.0-video-prime`、`magi-2`、`Super Vega 1.0-lite`、`Super Vega 1.0-pro`、`Super Vega 1.0-pro-fast`、`Super Vega 1.0-pro-mini`、`Super Vega 1.5-pro`。\n\n其余：`auto-hd`（视频超分，专用接口 `/hd/tasks`，参数与其他视频模型不同，本插件未内置）。\n\n> 模型 ID 区分大小写，以上面价格页的实时目录为准，少一个字母都会报模型不存在。\n\n## 视频参数怎么落到请求上\n\n统一协议只用到文档列出的通用字段：`model`、`prompt`、`duration`、`size`、`image`（首帧）、`images`（参考图）。画幅从画布的像素尺寸取 `size`（如 `1280x720`），时长取 `duration` 的整数秒。\nMiniMax 原生协议改用 `content[]` 数组：一项 `text`，再按参考素材追加 `image_url` / `video_url` / `audio_url`，`resolution` 固定 `768P`，有首尾帧时 `ratio` 自动切成 `adaptive`。\n\n## 素材与结果\n\n- DMC 的视频接口读的是**公网 HTTPS 地址**，不接受 Base64 / 内网地址。画布里接进来的本地素材需要先能公网访问（设置 · 存储里配对象存储，或素材本来就是外链）。\n- 结果地址有有效期（部分模型是带鉴权的相对路径），生成完成后请尽快「存素材」转存到本地资产库，不要长期依赖上游链接。\n- 轮询建议 5–10 秒一次；DMC 会自动按退避重试，不要在客户端无间隔轮询。\n\n## 常见错误\n\n| 现象 | 排查 |\n| --- | --- |\n| `401 invalid token` | 渠道里的 API Key 是否完整、Base URL 是否被改成了别的域名 |\n| 模型不存在 | 模型 ID 是否与价格页完全一致（大小写、点号、连字符） |\n| 参数报错 | 统一协议对可选字段容忍度低，先删掉 `duration` / `size` 再试 |\n| 素材读取失败 | `image` / `images` 是否为公网可直接下载的 HTTPS 地址 |\n| 任务 `FAILURE` | 看查询响应的 `reason` 字段，内容审核与素材问题都在这里 |\n",
+  "documentation": "# DMC（ll2）接口插件\n\n来源：[DMC 对接文档](https://zy7iohi7at.apifox.cn/) · 模型目录取自 [价格页](https://hub.ll2.cn/pricing) 的 `/api/pricing`（2026-11-28 快照，22 个模型）。\n本插件只声明请求格式，不含密钥与代码；与 DMC 运营方不存在隶属或授权关系。\n\n## 鉴权与地址\n\n- 网关：`https://api.ll2.cn`（控制台是 `https://hub.ll2.cn`，两者同一网关；`api2.ll2.cn` 备用线路尚未开放）。\n- 渠道 Base URL 填 **`https://api.ll2.cn`**（不带 `/v1`）。协议路径里已经写了 `/v1`、`/v2`，运行时会按版本前缀去重；填 `https://api.ll2.cn/v1` 也能跑文本与统一视频，但 MiniMax 原生接口会拼成 `/v1/v2/video_generation`。\n- 鉴权：`Authorization: Bearer sk-xxx`，在控制台「令牌」页创建，只完整显示一次。\n\n## 三个接口格式\n\n| 接口格式 | Provider | 方法 | 路径 | 适用模型 | 生命周期 |\n| --- | --- | --- | --- | --- | --- |\n| DMC · 文本对话 | `dmc-chat` | POST | `/v1/chat/completions` | deepseek / glm / k3 全系文本模型 | 同步 |\n| DMC · 统一视频协议 | `dmc-video` | POST | `/v1/video/generations` | MiniMax-H3、Seedance 2.0/2.5、Vidu Q3、可灵等 | 创建 → `GET /v1/video/generations/{task_id}` |\n| DMC · MiniMax H3 原生 | `dmc-minimax-h3` | POST | `/v2/video_generation` | MiniMax-H3，支持首尾帧、参考图/视频/音频 | 创建 → `GET /v2/query/video_generation/{task_id}` |\n\n## 模型清单（价格页快照）\n\n文本对话：`deepseek-v4-pro-0813`、`deepseek-v4.1-flash`、`deepseek-v4-flash-0731`、`glm-5.3`、`glm-5.3-flash`、`k3`。\n\n视频：`MiniMax-H3`、`doubao-seedance-2-0`、`doubao-seedance-2-0-fast`、`doubao-seedance-2-0-mini`、`doubao-seedance-2-5`、`viduq3-pro`、`viduq3-turbo`、`wan3.0-video`、`wan3.0-video-prime`、`magi-2`、`Super Vega 1.0-lite`、`Super Vega 1.0-pro`、`Super Vega 1.0-pro-fast`、`Super Vega 1.0-pro-mini`、`Super Vega 1.5-pro`。\n\n其余：`auto-hd`（视频超分，专用接口 `/hd/tasks`，参数与其他视频模型不同，本插件未内置）。\n\n> 模型 ID 区分大小写，以上面价格页的实时目录为准，少一个字母都会报模型不存在。\n\n## 视频参数怎么落到请求上\n\n统一协议只用到文档列出的通用字段：`model`、`prompt`、`duration`、`size`、`image`（首帧）、`images`（参考图）。画幅从画布的像素尺寸取 `size`（如 `1280x720`），时长取 `duration` 的整数秒。\nMiniMax 原生协议改用 `content[]` 数组：一项 `text`，再按参考素材追加 `image_url` / `video_url` / `audio_url`，`resolution` 固定 `768P`，有首尾帧时 `ratio` 自动切成 `adaptive`。\n\n## 素材与结果\n\n- DMC 的视频接口读的是**公网 HTTPS 地址**，不接受 Base64 / 内网地址。画布里接进来的本地素材需要先能公网访问（设置 · 存储里配对象存储，或素材本来就是外链）。\n- 结果地址有有效期（部分模型是带鉴权的相对路径），生成完成后请尽快「存素材」转存到本地资产库，不要长期依赖上游链接。\n- 轮询建议 5–10 秒一次；DMC 会自动按退避重试，不要在客户端无间隔轮询。\n\n## 常见错误\n\n| 现象 | 排查 |\n| --- | --- |\n| `401 invalid token` | 渠道里的 API Key 是否完整、Base URL 是否被改成了别的域名 |\n| 模型不存在 | 模型 ID 是否与价格页完全一致（大小写、点号、连字符） |\n| 参数报错 | 统一协议对可选字段容忍度低，先删掉 `duration` / `size` 再试 |\n| 素材读取失败 | `image` / `images` 是否为公网可直接下载的 HTTPS 地址 |\n| 任务 `FAILURE` | 看查询响应的 `reason` 字段，内容审核与素材问题都在这里 |\n\n## Auto HD 视频超分\n\nProvider `dmc-auto-hd`：`POST /hd/tasks` + `GET /hd/tasks/{taskId}`，适用模型 `auto-hd`。参数：`video_url`（取第一段参考视频）、`resolution`（720p/1080p/2k/4k，默认 1080p）、`duration`（默认 5）。不是生成模型，不能用来出视频。\n",
   "contributes": {
     "providers": [
       {
@@ -609,6 +609,156 @@
           "errorPaths": [
             "task.error.code",
             "base_resp.status_code",
+            "error.code"
+          ],
+          "resultEphemeral": true
+        }
+      },
+      {
+        "id": "dmc-auto-hd",
+        "label": "DMC · Auto HD 视频超分",
+        "presets": [
+          {
+            "id": "dmc-plugin",
+            "label": "DMC（接口插件）",
+            "baseUrl": "https://api.ll2.cn"
+          }
+        ],
+        "capabilities": [
+          "video"
+        ],
+        "baseUrl": "https://api.ll2.cn",
+        "requiresPublicMediaUrls": true,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "model",
+            "description": "模型名称：auto-hd。"
+          },
+          {
+            "name": "videos",
+            "type": "media[]",
+            "required": true,
+            "mapping": "video_url",
+            "description": "待超分视频公网 HTTPS 地址（取第一段参考视频）。"
+          },
+          {
+            "name": "resolution",
+            "type": "string",
+            "required": false,
+            "mapping": "resolution",
+            "description": "目标清晰度：720p、1080p、2k、4k（默认 1080p）。"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/hd/tasks",
+          "contentType": "application/json",
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "video_url": {
+              "$first": {
+                "$map": {
+                  "from": {
+                    "$sortByOrder": {
+                      "$ref": "request.videos"
+                    }
+                  },
+                  "as": "media",
+                  "in": {
+                    "$ref": "media.value"
+                  }
+                }
+              }
+            },
+            "resolution": {
+              "$coalesce": [
+                {
+                  "$lower": {
+                    "$ref": "request.resolution"
+                  }
+                },
+                "1080p"
+              ]
+            },
+            "duration": {
+              "$if": {
+                "condition": {
+                  "$gt": [
+                    {
+                      "$len": {
+                        "$toString": {
+                          "$ref": "request.duration"
+                        }
+                      }
+                    },
+                    0
+                  ]
+                },
+                "then": {
+                  "$toInt": {
+                    "$ref": "request.duration"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "poll": {
+          "method": "GET",
+          "path": "/hd/tasks/{{taskId}}"
+        },
+        "response": {
+          "taskId": {
+            "$coalesce": [
+              {
+                "$ref": "response.id"
+              },
+              {
+                "$ref": "response.task_id"
+              },
+              {
+                "$ref": "taskId"
+              }
+            ]
+          },
+          "status": {
+            "$coalesce": [
+              {
+                "$ref": "response.status"
+              },
+              "pending"
+            ]
+          },
+          "message": {
+            "$coalesce": [
+              {
+                "$ref": "response.error.message"
+              },
+              {
+                "$ref": "response.message"
+              }
+            ]
+          },
+          "videos": {
+            "$coalesce": [
+              {
+                "$ref": "response.url"
+              },
+              {
+                "$ref": "response.video_url"
+              }
+            ]
+          },
+          "errorPaths": [
             "error.code"
           ],
           "resultEphemeral": true
