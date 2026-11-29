@@ -334,8 +334,8 @@ public class PluginRuntime {
             }
         }
         if ("FAILED".equals(parsed.status())) {
-            throw BizException.badRequest("接口插件返回失败：" +
-                    (parsed.message() == null || parsed.message().isBlank() ? "上游未说明原因" : parsed.message()));
+            throw BizException.badRequest("接口插件返回失败：" + friendlyUpstreamError(
+                    parsed.message() == null || parsed.message().isBlank() ? "上游未说明原因" : parsed.message()));
         }
         if ("CANCELED".equals(parsed.status())) {
             throw new JobCanceledException();
@@ -439,8 +439,8 @@ public class PluginRuntime {
                     continue;
                 }
                 String message = firstFromPaths(env, strings(responseSpec.path("messagePaths")));
-                throw BizException.badRequest("接口插件返回错误：" +
-                        (message.isBlank() ? String.valueOf(value) : message));
+                String detail = friendlyUpstreamError(message.isBlank() ? String.valueOf(value) : message);
+                throw BizException.badRequest("接口插件返回错误：" + detail);
             }
         }
         String text = responseSpec.has("text")
@@ -473,6 +473,25 @@ public class PluginRuntime {
             status = "SUCCEEDED";
         }
         return new Parsed(status, nextTaskId, text, media, message);
+    }
+
+    /**
+     * 上游错误补一句可操作的中文提示。
+     *
+     * 只做"翻译"，不改判定：原文照旧保留，方便对照服务商文档排查。
+     */
+    private String friendlyUpstreamError(String message) {
+        String lower = message == null ? "" : message.toLowerCase(Locale.ROOT);
+        if (lower.contains("being saved") || lower.contains("same task reference")) {
+            return message + "（上游提示同一任务的结果仍在保存，等片刻后重新生成即可，不必重复点）";
+        }
+        if (lower.contains("rate limit") || lower.contains("too many requests")) {
+            return message + "（请求过于频繁，稍后再试）";
+        }
+        if (lower.contains("insufficient") || lower.contains("quota") || lower.contains("balance")) {
+            return message + "（上游余额或额度不足）";
+        }
+        return message;
     }
 
     private String normalizeStatus(Object raw, Map<String, Object> env) {
