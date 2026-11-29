@@ -884,7 +884,7 @@ import {
 import type { CanvasToolMode } from '@/components/canvas/toolMode'
 import { useGraphHistory } from '@/composables/useGraphHistory'
 import { exportCanvasZip } from '@/utils/canvasFile'
-import { orderReferencesByPrompt } from '@/utils/referenceOrder'
+import { compilePromptReferences } from '@/utils/referenceCompile'
 import { CanvasCollab, type CollabNodeState, type CollabOp, type CollabPeer, type CollabStatus } from '@/utils/collab'
 import { useAuthStore } from '@/stores/auth'
 
@@ -4046,7 +4046,7 @@ function buildParams(data: CanvasNodeData) {
     // 否则视频会被当成「参考图」发给上游，直接被判格式不支持。
     references: (data.references ?? [])
       .filter((item) => !!item?.url)
-      .map((item) => ({ url: item.url, type: item.type, name: item.name }))
+      .map((item) => ({ id: item.id, url: item.url, type: item.type, name: item.name }))
   }
   switch (data.type) {
     case 'IMAGE':
@@ -4123,16 +4123,24 @@ function collectContext(nodeId: string) {
       params.references = [...merged.values()]
     }
   }
-  // 参考素材顺序对齐提示词里的 @ 顺序：上游只按数组顺序看参考图、不认名字，
-  // 提示词先说赵宏山、参考数组却先给魏总时，生成结果会把两个人对调。
+  // 参考素材编译（对齐 BeefTV）：@ 引用换成「图片1 / 音频2」编号，并在提示词前
+  // 补一段【参考素材对照】，模型按编号认素材，改名/同名/顺序变化都不会串。
+  let prompt = promptParts.join('\n')
   if (Array.isArray(params.references)) {
-    params.references = orderReferencesByPrompt(
-      promptParts.join('\n'),
-      params.references as Array<{ url: string; type?: string; name?: string }>
-    )
+    const compiled = compilePromptReferences(prompt, params.references as Array<{
+      id?: string
+      url: string
+      type?: string
+      name?: string
+    }>)
+    if (compiled.errors.length) {
+      throw new Error(compiled.errors[0])
+    }
+    params.references = compiled.references
+    prompt = compiled.legend ? `${compiled.legend}\n\n${compiled.prompt}` : compiled.prompt
   }
   const skillId = node.data.skillId ?? skillNode?.data.skillId ?? null
-  return { prompt: promptParts.join('\n'), params, skillId: skillId ?? undefined }
+  return { prompt, params, skillId: skillId ?? undefined }
 }
 
 /**
@@ -4158,7 +4166,14 @@ async function generate(nodeId: string) {
     ElMessage.warning('先在设置里添加可用模型渠道')
     return
   }
-  const context = collectContext(nodeId)
+  // 参考素材编译失败（引用指向已删除/已移除的素材）要挡住生成，别把错误引用发出去
+  let context: ReturnType<typeof collectContext>
+  try {
+    context = collectContext(nodeId)
+  } catch (e) {
+    ElMessage.warning(apiErrorMessage(e) || '参考素材有问题，先调整后再生成')
+    return
+  }
   if (!context.prompt) {
     ElMessage.warning('先填写提示词')
     node.data.promptOpen = true

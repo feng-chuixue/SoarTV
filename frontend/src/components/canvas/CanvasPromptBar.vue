@@ -587,6 +587,24 @@ const titleIndex = computed(() => {
   return map
 })
 
+/**
+ * 素材 id → 引用对象：@[ref:<id>] token 靠它还原成 chip。
+ * 标题会改名、会重名，id 不会。
+ */
+const idIndex = computed(() => {
+  const map = new Map<string, MediaOption>()
+  const push = (item: { id: string; type: string; url: string; title?: string; name?: string }) => {
+    const title = String(item.title ?? item.name ?? '').trim()
+    if (item.id && item.url) {
+      map.set(item.id, { id: item.id, type: item.type, url: item.url, title })
+    }
+  }
+  refs.value.forEach((item) => push({ id: item.id, type: item.type, url: item.url, name: item.name }))
+  linked.value.forEach(push)
+  mediaNodes.value.forEach(push)
+  return map
+})
+
 /** 素材标题按长度从长到短：@ 后面优先认最长的那个（「赵宏山办公室」先于「赵宏山」）。 */
 const mentionTitles = computed(() => [...titleIndex.value.keys()].sort((a, b) => b.length - a.length))
 
@@ -609,11 +627,16 @@ function chipIcon(kind: string): HTMLElement {
   return box
 }
 
-function makeChip(title: string, url?: string, type?: string): HTMLElement {
+function makeChip(title: string, url?: string, type?: string, token?: string): HTMLElement {
   const chip = document.createElement('span')
   chip.className = 'mention-chip'
   chip.contentEditable = 'false'
   chip.dataset.mention = title
+  // 引用对象 id 的 token：提交生成时据此编译成「图片1 / 音频2」，
+  // 只存标题的话，改名/同名素材就没法对应了（对齐 BeefTV 的做法）。
+  if (token) {
+    chip.dataset.mentionToken = token
+  }
   const kind = (type || 'IMAGE').toUpperCase()
   if (url && kind === 'IMAGE') {
     const img = document.createElement('img')
@@ -663,6 +686,21 @@ function renderRich() {
       break
     }
     plain += text.slice(cursor, at)
+    // 新格式：@[ref:<素材id>]，按 id 精确还原（改名、同名都不会错）
+    if (text.startsWith('@[ref:', at)) {
+      const end = text.indexOf(']', at)
+      const id = end > at ? text.slice(at + 6, end) : ''
+      const ref = id ? idIndex.value.get(id) : undefined
+      if (ref) {
+        flushPlain()
+        el.appendChild(makeChip(ref.title, ref.url, ref.type, `@[ref:${id}]`))
+        cursor = end + 1
+        continue
+      }
+      plain += text.slice(at, end > at ? end + 1 : at + 1)
+      cursor = end > at ? end + 1 : at + 1
+      continue
+    }
     const rest = text.slice(at + 1)
     // @ 和标题之间常有空白（手打 @ 、输入法、粘贴都会带出来）：
     // 跳过这段空白再匹配标题，否则「@   魏总」永远还原不成胶囊。
@@ -676,7 +714,9 @@ function renderRich() {
     }
     flushPlain()
     const info = titleIndex.value.get(title)
-    el.appendChild(makeChip(title, info?.url, info?.type))
+    // 旧文本里的 @标题 也顺手升级成 token，下次保存后就走精确引用
+    const token = info?.id ? `@[ref:${info.id}]` : undefined
+    el.appendChild(makeChip(title, info?.url, info?.type, token))
     cursor = at + 1 + gap.length + title.length
   }
   flushPlain()
@@ -698,6 +738,11 @@ function serializeRich(): string {
       return
     }
     const element = node as HTMLElement
+    const token = element.dataset.mentionToken
+    if (token) {
+      out += token
+      return
+    }
     const mention = element.dataset.mention
     if (mention) {
       out += `@${mention}`
@@ -929,7 +974,7 @@ function pickMention(item: MediaOption) {
         }
       }
       range.deleteContents()
-      const chip = makeChip(title, item.url, item.type)
+      const chip = makeChip(title, item.url, item.type, item.id ? `@[ref:${item.id}]` : undefined)
       range.insertNode(chip)
       const after = document.createRange()
       after.setStartAfter(chip)
