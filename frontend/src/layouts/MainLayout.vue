@@ -41,6 +41,10 @@
                   检查更新
                   <span v-if="updateDot" class="dot" />
                 </el-dropdown-item>
+                <el-dropdown-item v-if="isDesktop" divided command="reload">
+                  <el-icon style="margin-right: 6px"><Refresh /></el-icon>
+                  重新加载界面
+                </el-dropdown-item>
                 <el-dropdown-item divided command="logout">退出登录</el-dropdown-item>
               </el-dropdown-menu>
             </template>
@@ -81,7 +85,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Collection, Connection, Download, Folder, HomeFilled, List, Loading, MoreFilled, Picture, Setting } from '@element-plus/icons-vue'
+import { Collection, Connection, Download, Folder, HomeFilled, List, Loading, MoreFilled, Picture, Refresh, Setting } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { desktopApi } from '@/api'
 import { apiErrorMessage } from '@/api/http'
@@ -124,6 +128,21 @@ async function handleCommand(command: string) {
   if (command === 'update') {
     await checkUpdate()
   }
+  if (command === 'reload') {
+    reloadUi()
+  }
+}
+
+/**
+ * 强制重新加载界面。
+ *
+ * 热更只换磁盘上的产物，WebView 仍可能拿缓存的 index.html —— 表现为「更新了但没变化」。
+ * 带上时间戳跳转可以绕开缓存，等于一次干净的刷新（不需要退出应用）。
+ */
+function reloadUi() {
+  const url = new URL(window.location.href)
+  url.searchParams.set('_v', String(Date.now()))
+  window.location.replace(url.toString())
 }
 
 /* ---------- 热更新 ---------- */

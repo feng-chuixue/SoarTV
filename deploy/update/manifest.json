@@ -1,5 +1,5 @@
 {
-  "version": "1.2.43",
-  "notes": "协作面板补「云端对齐」；Windows 内置页面补 version.json（修复始终加载旧热更包）",
+  "version": "1.2.44",
+  "notes": "新增右上角「重新加载界面」；上传本地优先、云端后台上传",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
