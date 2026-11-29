@@ -1,5 +1,5 @@
 {
-  "version": "1.2.75",
-  "notes": "参考素材只收直接连线上游媒体（1.2.74 之前的版本号被并行包占用，这里补发更高版本）",
+  "version": "1.2.77",
+  "notes": "参考素材按提示词里 @ 的出现顺序提交：先说赵宏山就先给赵宏山的图，角色不再串位",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }

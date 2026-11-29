@@ -884,6 +884,7 @@ import {
 import type { CanvasToolMode } from '@/components/canvas/toolMode'
 import { useGraphHistory } from '@/composables/useGraphHistory'
 import { exportCanvasZip } from '@/utils/canvasFile'
+import { orderReferencesByPrompt } from '@/utils/referenceOrder'
 import { CanvasCollab, type CollabNodeState, type CollabOp, type CollabPeer, type CollabStatus } from '@/utils/collab'
 import { useAuthStore } from '@/stores/auth'
 
@@ -4121,6 +4122,14 @@ function collectContext(nodeId: string) {
       }
       params.references = [...merged.values()]
     }
+  }
+  // 参考素材顺序对齐提示词里的 @ 顺序：上游只按数组顺序看参考图、不认名字，
+  // 提示词先说赵宏山、参考数组却先给魏总时，生成结果会把两个人对调。
+  if (Array.isArray(params.references)) {
+    params.references = orderReferencesByPrompt(
+      promptParts.join('\n'),
+      params.references as Array<{ url: string; type?: string; name?: string }>
+    )
   }
   const skillId = node.data.skillId ?? skillNode?.data.skillId ?? null
   return { prompt: promptParts.join('\n'), params, skillId: skillId ?? undefined }
