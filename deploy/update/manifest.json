@@ -1,5 +1,5 @@
 {
-  "version": "1.2.75",
-  "notes": "@ 引用胶囊还原不吃 @ 后的空白；点面板外立即收起 @ 列表",
+  "version": "1.2.76",
+  "notes": "音频/视频的 @ 胶囊改用类型图标，不再加载图片缩略图变成破图问号",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }

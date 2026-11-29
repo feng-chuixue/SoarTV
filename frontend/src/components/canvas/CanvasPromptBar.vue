@@ -590,17 +590,41 @@ const titleIndex = computed(() => {
 /** 素材标题按长度从长到短：@ 后面优先认最长的那个（「赵宏山办公室」先于「赵宏山」）。 */
 const mentionTitles = computed(() => [...titleIndex.value.keys()].sort((a, b) => b.length - a.length))
 
-function makeChip(title: string, url?: string): HTMLElement {
+/**
+ * chip 左侧的类型图标。音频 / 视频没有图片缩略图，硬塞 <img> 只会 404 变成破图问号，
+ * 所以只有图片才走缩略图，其余拿一个内联 SVG。
+ */
+function chipIcon(kind: string): HTMLElement {
+  const box = document.createElement('span')
+  box.className = 'chip-ic'
+  const paths =
+    kind === 'AUDIO'
+      ? '<path d="M4 13v-1a8 8 0 0 1 16 0v1"/><rect x="2" y="13" width="4.5" height="7" rx="2"/><rect x="17.5" y="13" width="4.5" height="7" rx="2"/>'
+      : kind === 'VIDEO'
+        ? '<rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-3v10l-6-3z"/>'
+        : '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.8"/><path d="M21 15.5l-5-5-5.5 5.5-2.5-2.5L3 19"/>'
+  box.innerHTML =
+    `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ` +
+    `stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`
+  return box
+}
+
+function makeChip(title: string, url?: string, type?: string): HTMLElement {
   const chip = document.createElement('span')
   chip.className = 'mention-chip'
   chip.contentEditable = 'false'
   chip.dataset.mention = title
-  if (url) {
+  const kind = (type || 'IMAGE').toUpperCase()
+  if (url && kind === 'IMAGE') {
     const img = document.createElement('img')
     img.src = previewUrl(url, 64)
     img.alt = ''
     img.draggable = false
+    // 缩略图 404（素材被删 / 云端代下失败）时换成类型图标，别留破图问号
+    img.onerror = () => img.replaceWith(chipIcon(kind))
     chip.appendChild(img)
+  } else {
+    chip.appendChild(chipIcon(kind))
   }
   const label = document.createElement('span')
   label.className = 'mention-label'
@@ -651,7 +675,8 @@ function renderRich() {
       continue
     }
     flushPlain()
-    el.appendChild(makeChip(title, titleIndex.value.get(title)?.url))
+    const info = titleIndex.value.get(title)
+    el.appendChild(makeChip(title, info?.url, info?.type))
     cursor = at + 1 + gap.length + title.length
   }
   flushPlain()
@@ -904,7 +929,7 @@ function pickMention(item: MediaOption) {
         }
       }
       range.deleteContents()
-      const chip = makeChip(title, item.url)
+      const chip = makeChip(title, item.url, item.type)
       range.insertNode(chip)
       const after = document.createRange()
       after.setStartAfter(chip)
@@ -2240,6 +2265,23 @@ function run() {
   border: 0;
   border-radius: 5px;
   object-fit: cover;
+}
+
+/* 音频 / 视频 chip 的类型图标：占位尺寸和图片缩略图一致，chip 高度不变 */
+:deep(.mention-chip .chip-ic) {
+  display: inline-grid;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 5px;
+  background: var(--cv-surface-2, rgba(127, 127, 127, 0.18));
+  color: var(--cv-muted);
+}
+
+:deep(.mention-chip .chip-ic svg) {
+  width: 13px;
+  height: 13px;
 }
 
 :deep(.mention-label) {
