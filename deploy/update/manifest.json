@@ -1,5 +1,5 @@
 {
-  "version": "1.2.51",
-  "notes": "macOS 节点复制粘贴恢复：编辑菜单按焦点切换，⌘C/⌘V 在画布可用",
+  "version": "1.2.52",
+  "notes": "协同：去掉按节点数自动重拉，修复删除的节点被同步回来",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
