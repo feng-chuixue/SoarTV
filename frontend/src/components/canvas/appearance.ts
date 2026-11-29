@@ -8,7 +8,8 @@ export interface AppearanceState {
 
 export const DEFAULT_APPEARANCE: AppearanceState = {
   theme: 'dark',
-  background: 'lines',
+  // 默认空白画布：不铺点阵/网格，让节点和连线自己成为视觉主体。
+  background: 'blank',
   snapToGrid: false,
   showConnections: true,
   // libTV 式交互：普通滚轮平移画布，⌘+滚轮缩放。缩放每帧触发全图重算，

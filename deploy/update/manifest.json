@@ -1,5 +1,5 @@
 {
-  "version": "1.2.47",
-  "notes": "存储清理：修复按钮/卡片排版错乱，补充无权限与失败提示",
+  "version": "1.2.48",
+  "notes": "画布默认背景改为空白（无点阵/网格）",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
