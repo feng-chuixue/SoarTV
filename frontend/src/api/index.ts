@@ -225,6 +225,8 @@ export const desktopApi = {
   updateCheck: () => unwrap<UpdateCheck>(http.get('/desktop/update/check', { timeout: 30000 })),
   /** 下载并应用更新（后端解压+切换目录），成功后前端刷新页面即可。 */
   updateApply: () => unwrap<UpdateApply>(http.post('/desktop/update/apply', null, { timeout: 300000 })),
+  /** 重启应用：后端返回后以退出码 75 结束，Tauri 外壳会重新拉起 App（更新靠这次重启生效）。 */
+  updateRestart: () => http.post('/desktop/update/restart', null, { timeout: 8000 }),
   /** 修改本地素材目录：后端会先复制旧素材到新目录，旧目录保留。 */
   setStorageDir: (path: string) =>
     unwrap<StorageDirChange>(http.put('/desktop/storage/dir', { path }, { timeout: 300000 }))

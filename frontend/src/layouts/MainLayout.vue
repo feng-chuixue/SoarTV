@@ -29,17 +29,17 @@
             <strong>{{ auth.user?.nickname || auth.user?.username }}</strong>
             <span>{{ auth.isAdmin() ? '@' + auth.user?.username : '创作者' }}</span>
           </div>
-          <el-dropdown trigger="click" @command="handleCommand">
+          <el-dropdown trigger="click" @command="handleCommand" @visible-change="onMenuVisible">
             <button class="more">
               <el-icon><MoreFilled /></el-icon>
-              <span v-if="updateDot" class="dot" />
+              <span v-if="updateAvailable" class="dot" />
             </button>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item v-if="isDesktop" command="update">
+                <el-dropdown-item v-if="isDesktop" command="update" :disabled="!updateAvailable">
                   <el-icon style="margin-right: 6px"><Download /></el-icon>
-                  检查更新
-                  <span v-if="updateDot" class="dot" />
+                  重启更新
+                  <span v-if="updateAvailable" class="dot" />
                 </el-dropdown-item>
                 <el-dropdown-item v-if="isDesktop" divided command="reload">
                   <el-icon style="margin-right: 6px"><Refresh /></el-icon>
@@ -58,7 +58,7 @@
     </main>
 
     <!-- 热更新对话框：检查 → 确认 → 下载应用 → 刷新 -->
-    <el-dialog v-model="updateDialog" title="软件更新" width="420px" :close-on-click-modal="updateState !== 'downloading'">
+    <el-dialog v-model="updateDialog" title="重启更新" width="420px" :close-on-click-modal="updateState !== 'downloading' && updateState !== 'restarting'">
       <div v-if="updateState === 'checking'" class="update-body">
         <el-icon class="is-loading" :size="22"><Loading /></el-icon>
         <span>正在检查更新…</span>
@@ -72,9 +72,14 @@
         <el-icon class="is-loading" :size="22"><Loading /></el-icon>
         <span>正在下载并应用更新，请稍候…</span>
       </div>
+      <div v-else-if="updateState === 'restarting'" class="update-body">
+        <el-icon class="is-loading" :size="22"><Loading /></el-icon>
+        <span>更新已就绪，正在重启 SoarTV…</span>
+      </div>
       <template #footer>
-        <el-button v-if="updateState === 'ready'" type="primary" @click="applyUpdate">立即更新</el-button>
+        <el-button v-if="updateState === 'ready'" type="primary" @click="applyUpdate">重启更新</el-button>
         <el-button v-else-if="updateState === 'downloading'" disabled>更新中…</el-button>
+        <el-button v-else-if="updateState === 'restarting'" disabled>重启中…</el-button>
         <el-button v-else @click="updateDialog = false">关闭</el-button>
       </template>
     </el-dialog>
@@ -146,9 +151,9 @@ function reloadUi() {
 }
 
 /* ---------- 热更新 ---------- */
-const updateDot = ref(false)
+const updateAvailable = ref(false)
 const updateDialog = ref(false)
-const updateState = ref<'checking' | 'ready' | 'downloading' | 'latest'>('checking')
+const updateState = ref<'checking' | 'ready' | 'downloading' | 'restarting' | 'latest'>('checking')
 const updateInfo = ref<UpdateCheck | null>(null)
 /** 只有桌面端（Tauri 壳）才提供 /api/desktop/* 接口，网页访问时隐藏更新入口 */
 const isDesktop = ref(false)
@@ -164,11 +169,23 @@ onMounted(async () => {
   if (!isDesktop.value) return
   try {
     const r = await desktopApi.updateCheck()
-    if (r.updatable) updateDot.value = true
+    updateAvailable.value = r.updatable
   } catch {
     // 没网/清单未发布：静默忽略
   }
 })
+
+/** 打开用户菜单时顺手静默刷新一次：红点和可点状态始终跟最新清单一致。 */
+async function onMenuVisible(visible: boolean) {
+  if (!visible || !isDesktop.value) return
+  try {
+    const r = await desktopApi.updateCheck()
+    updateAvailable.value = r.updatable
+    if (r.updatable) updateInfo.value = r
+  } catch {
+    // 没网：保持现状，不打扰
+  }
+}
 
 async function checkUpdate() {
   updateDialog.value = true
@@ -177,10 +194,10 @@ async function checkUpdate() {
     const r = await desktopApi.updateCheck()
     updateInfo.value = r
     if (r.updatable) {
-      updateDot.value = true
+      updateAvailable.value = true
       updateState.value = 'ready'
     } else {
-      updateDot.value = false
+      updateAvailable.value = false
       updateState.value = 'latest'
       ElMessage.success(`已是最新版本（${r.current}）`)
       updateDialog.value = false
@@ -196,34 +213,42 @@ async function applyUpdate() {
   updateState.value = 'downloading'
   try {
     const r = await desktopApi.updateApply()
-    if (r.applied) {
-      updateDot.value = false
-      ElMessage.success(`已更新到 ${r.version}，正在刷新…`)
-      // 等后端真的把生效目录切到新版本，再强制刷新：只等固定时间的话，
-      // webview 可能还在拿旧 index.html，用户就看到「更新了但没变化，重启才对」。
-      for (let i = 0; i < 20; i++) {
-        await new Promise((resolve) => setTimeout(resolve, 250))
-        try {
-          const current = await desktopApi.updateCurrent()
-          if (current.version === r.version) {
-            break
-          }
-        } catch {
-          // 切换过程中偶发失败，继续等
-        }
-      }
-      const url = new URL(window.location.href)
-      url.searchParams.set('_v', String(Date.now()))
-      // 直接跳到带时间戳的地址：换成 location.href 而不是 reload，
-      // reload 会命中 webview 缓存的旧 index.html，等于白刷。
-      window.location.replace(url.toString())
-      window.setTimeout(() => {
-        window.location.href = url.toString()
-      }, 1500)
-    } else {
+    if (!r.applied) {
       updateState.value = 'ready'
       ElMessage.warning('更新未生效，请重试')
+      return
     }
+    updateAvailable.value = false
+    // 等后端把生效目录切到新版本：重启后 Tauri 拉起的就是这份产物。
+    for (let i = 0; i < 20; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 250))
+      try {
+        const current = await desktopApi.updateCurrent()
+        if (current.version === r.version) {
+          break
+        }
+      } catch {
+        // 切换过程中偶发失败，继续等
+      }
+    }
+    updateState.value = 'restarting'
+    try {
+      await desktopApi.updateRestart()
+    } catch {
+      // 旧版 App 没有重启接口：退回刷新，至少前端更新能生效
+      ElMessage.warning('这版 App 不支持自动重启，正在刷新界面…')
+      const url = new URL(window.location.href)
+      url.searchParams.set('_v', String(Date.now()))
+      window.location.replace(url.toString())
+      return
+    }
+    // 后端已收到重启请求：300ms 后进程退出，Tauri 外壳重新拉起 App，页面会随之关闭。
+    // 万一外壳没重启（旧包），兜底提示用户手动重开。
+    window.setTimeout(() => {
+      if (document.visibilityState === 'visible') {
+        ElMessage.warning('如果窗口没有自动恢复，请手动重新打开 SoarTV')
+      }
+    }, 12000)
   } catch (e) {
     updateState.value = 'ready'
     ElMessage.error(apiErrorMessage(e) || '更新失败，请重试')

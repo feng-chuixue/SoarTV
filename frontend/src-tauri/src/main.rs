@@ -102,6 +102,33 @@ fn main() {
                 }
             }
 
+            // 后端以退出码 75 结束时表示「用户点了重启更新」（POST /api/desktop/update/restart）。
+            // 这里重新拉起整个 App：新前端产物（ui-update 里切换过）和新的 jar 都在下次启动生效。
+            let backend_for_watch = Arc::clone(&backend_for_setup);
+            let restart_handle = app.handle().clone();
+            std::thread::spawn(move || loop {
+                std::thread::sleep(Duration::from_millis(500));
+                let mut guard = match backend_for_watch.lock() {
+                    Ok(guard) => guard,
+                    Err(_) => return,
+                };
+                let Some(backend) = guard.as_mut() else {
+                    return;
+                };
+                match backend.child.try_wait() {
+                    Ok(Some(status)) => {
+                        guard.take();
+                        drop(guard);
+                        if status.code() == Some(75) {
+                            restart_handle.restart();
+                        }
+                        return;
+                    }
+                    Ok(None) => {}
+                    Err(_) => return,
+                }
+            });
+
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 let ready = wait_until_ready(port, START_TIMEOUT);

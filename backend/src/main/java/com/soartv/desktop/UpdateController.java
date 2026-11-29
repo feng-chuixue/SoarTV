@@ -47,6 +47,26 @@ public class UpdateController {
         }
     }
 
+    /**
+     * 重启应用：返回响应后进程以退出码 75 结束，Tauri 外壳看到这个码会重新拉起 App。
+     * 更新（前端热更 / 手动替换的后端 jar）都要经过一次完整重启才生效。
+     */
+    @PostMapping("/restart")
+    public ApiResponse<Void> restart() {
+        log.info("桌面端请求重启更新");
+        Thread restart = new Thread(() -> {
+            try {
+                Thread.sleep(300);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            System.exit(75);
+        }, "desktop-restart");
+        restart.setDaemon(false);
+        restart.start();
+        return ApiResponse.ok(null);
+    }
+
     /** 下载并应用更新：解压到数据目录并切换生效目录，前端随后刷新页面即可。 */
     @PostMapping("/apply")
     public ApiResponse<UpdateService.ApplyView> apply() {
