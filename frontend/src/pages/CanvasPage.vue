@@ -1397,8 +1397,10 @@ const promptNode = computed<Node | null>(() => {
   if (!node || !capabilityOf(node.data.type)) {
     return null
   }
-  // 本地上传的素材节点没有要生成的提示词，选中只做查看/整理，不弹提示词条
-  if ((node.data as CanvasNodeData).uploaded) {
+  // 本地上传的素材节点没有要生成的提示词，选中只做查看/整理，不弹提示词条；
+  // 音视频分离出来的音频是成品，同样不需要提示词条
+  const data = node.data as CanvasNodeData
+  if (data.uploaded || data.extracted) {
     return null
   }
   return node
@@ -4612,7 +4614,9 @@ async function extractAudioNode(nodeId: string) {
       title: `${(node.data.title as string) || '视频'} · 音频`,
       url: asset.url,
       assetId: asset.id,
-      status: 'DONE'
+      status: 'DONE',
+      // 分离出的成品音频：选中时不要再弹提示词条
+      extracted: true
     }, pos)
     // 提取出的音轨属于这个视频的产物，补一条 视频 → 音频 的关联线。
     connectNodes(nodeId, audioId)

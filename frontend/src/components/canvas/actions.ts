@@ -166,6 +166,8 @@ export interface CanvasNodeData {
   assetId: number | null
   /** 本地上传/素材库插入的媒体：选中时不出提示词条（没有要生成的提示词） */
   uploaded?: boolean
+  /** 加工产物（音视频分离出的音频等）：选中时不出提示词条（已经是成品） */
+  extracted?: boolean
   jobId: number | null
   progress: number
   error: string

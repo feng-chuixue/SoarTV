@@ -1,5 +1,5 @@
 {
-  "version": "1.2.62",
-  "notes": "素材上云按钮移到协作面板「画布同步」行，与重新同步并排",
+  "version": "1.2.63",
+  "notes": "音视频分离出的音频节点选中不再弹提示词条",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
