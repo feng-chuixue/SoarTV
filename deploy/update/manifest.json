@@ -1,5 +1,5 @@
 {
-  "version": "1.2.63",
-  "notes": "音视频分离出的音频节点选中不再弹提示词条",
+  "version": "1.2.64",
+  "notes": "上传到节点的音频/媒体不再弹提示词条",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }

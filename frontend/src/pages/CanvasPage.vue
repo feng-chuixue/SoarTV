@@ -4338,6 +4338,8 @@ async function onFilePicked(event: Event) {
       const asset = await assetApi.upload(file, projectId.value ?? undefined)
       if (node) {
         recordVersion(node.data, asset.url, asset.id)
+        // 上传到节点的素材是成品：选中时不要再弹提示词条
+        node.data.uploaded = true
         if (first && !node.data.title) {
           node.data.title = asset.name
         }
