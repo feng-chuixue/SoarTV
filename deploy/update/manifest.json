@@ -1,5 +1,5 @@
 {
-  "version": "2.0.5",
-  "notes": "节点下载：云端素材取回二进制再保存，失败给出提示",
+  "version": "2.0.6",
+  "notes": "含后端 jar：修复 /hd/tasks 路径与超分结果相对地址；Windows/Mac 均可重启更新",
   "url": "https://gitee.com/mrbo_luoli/soar-tv/raw/main/deploy/update/webui.zip"
 }
