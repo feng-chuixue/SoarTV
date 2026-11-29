@@ -98,7 +98,8 @@ public class JobService {
         jobMapper.insert(job);
 
         if (req.canvasId() != null && req.nodeKey() != null) {
-            nodeStateService.update(req.canvasId(), req.nodeKey(), "RUNNING", null, userId);
+            // 重新发起生成：顺手把上一次的报错清掉，节点不能带着旧错误进入新一轮
+            nodeStateService.update(req.canvasId(), req.nodeKey(), "RUNNING", Map.of("error", ""), userId);
         }
 
         jobExecutor.runAsync(job.getId());
@@ -206,7 +207,7 @@ public class JobService {
         job.setFinishedAt(LocalDateTime.now());
         jobMapper.updateById(job);
         if (job.getCanvasId() != null && job.getNodeKey() != null) {
-            nodeStateService.update(job.getCanvasId(), job.getNodeKey(), "IDLE", null, userId);
+            nodeStateService.update(job.getCanvasId(), job.getNodeKey(), "IDLE", Map.of("error", ""), userId);
         }
     }
 

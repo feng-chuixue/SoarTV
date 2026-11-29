@@ -361,10 +361,6 @@
       </div>
     </div>
 
-    <p v-if="data.error && statusKey === 'error'" class="node-error" :title="data.error">
-      {{ data.error }}
-    </p>
-
     <div v-if="running" class="run-progress"><i :style="{ width: `${Math.max(data.progress || 6, 4)}%` }" /></div>
 
     <Handle
@@ -1064,9 +1060,17 @@ const creator = computed(() => {
   return { name, color: raw?.color || '#6ea8ff', initial: (Array.from(name)[0] ?? '?').toUpperCase() }
 })
 
-const statusText = computed(
-  () => ({ idle: '就绪', running: '生成中', done: '已完成', error: '生成失败' })[statusKey.value] ?? ''
-)
+/**
+ * 状态点的悬浮文案：失败时直接给错误原文。
+ * 卡片上不再挂错误条——长文本会把媒体节点撑开、溢到卡片下方压住画布；
+ * 完整报错留在检查器面板，鼠标停在红点上也能看到。
+ */
+const statusText = computed(() => {
+  if (statusKey.value === 'error') {
+    return (props.data.error || '').trim() || '生成失败'
+  }
+  return ({ idle: '就绪', running: '生成中', done: '已完成' })[statusKey.value] ?? ''
+})
 
 /** 同一节点保留多个产物版本时的翻页徽章（图片/视频/音频）。 */
 const versions = computed(() => props.data.versions ?? [])
@@ -2083,20 +2087,6 @@ watch(toolsEl, (el) => {
   color: var(--cv-faint);
   font-size: 10.5px;
   line-height: 1.5;
-}
-
-.node-error {
-  flex: none;
-  overflow: hidden;
-  margin: 0 8px 6px;
-  padding: 4px 6px;
-  border-radius: 6px;
-  background: rgba(248, 113, 113, 0.12);
-  color: #ff9b9b;
-  font-size: 10.5px;
-  line-height: 1.5;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .run-progress {

@@ -468,6 +468,9 @@ public class JobExecutor {
         }
         Map<String, Object> extra = new LinkedHashMap<>();
         extra.put("jobId", job.getId());
+        // 成功产物写回了，上一次失败的报错必须一并清掉：节点数据里留着旧 error，
+        // 前端检查器会把它当成本次结果继续显示，看起来像「成功了却还报错」
+        extra.put("error", "");
         if (job.getResultText() != null) {
             extra.put("text", job.getResultText());
         }

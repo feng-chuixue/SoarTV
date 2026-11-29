@@ -4194,6 +4194,8 @@ function applyResult(node: any, job: JobView) {
   node.data.status = 'DONE'
   node.data.progress = 100
   node.data.genStage = ''
+  // 成功了一定要把上一次的报错清掉：否则检查器里还挂着旧错误，看起来像这次也失败了
+  node.data.error = ''
   node.data.text = job.resultText ?? node.data.text
   if (job.resultAssetUrl) {
     recordVersion(node.data, job.resultAssetUrl, job.resultAssetId ?? node.data.assetId ?? null)
