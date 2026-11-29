@@ -450,6 +450,7 @@
         :sync-phase="resyncProgress.phase"
         :sync-percent="resyncProgress.percent"
         @resync="resyncFromServer"
+        @merge-cloud="mergeCloudSnapshot"
       />
 
       <!-- 协作方式选择 -->
@@ -2506,6 +2507,39 @@ const resyncProgress = reactive({ active: false, phase: '', percent: 0 })
 function setResync(phase: string, percent: number) {
   resyncProgress.phase = phase
   resyncProgress.percent = percent
+}
+
+/**
+ * 云端对齐：拉云端最新快照，与本地按节点 key 取并集（本地已有节点保留），
+ * 合并结果写回本地、再推回云端。用于跨网络协作者丢过节点、本机服务端也没有的情况。
+ */
+async function mergeCloudSnapshot() {
+  if (resyncProgress.active) {
+    return
+  }
+  resyncProgress.active = true
+  setResync('读取云端快照', 30)
+  try {
+    const result = await desktopApi.cloudMergeSnapshot(canvasId.value)
+    setResync('重新载入画布', 75)
+    await load()
+    setResync('完成', 100)
+    if (result.addedNodes || result.addedEdges) {
+      ElMessage.success(
+        `云端对齐完成：补入 ${result.addedNodes} 个节点、${result.addedEdges} 条连线`
+      )
+    } else {
+      ElMessage.info('本地已包含云端的全部节点')
+    }
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  } finally {
+    setTimeout(() => {
+      resyncProgress.active = false
+      resyncProgress.percent = 0
+      resyncProgress.phase = ''
+    }, 900)
+  }
 }
 
 async function resyncFromServer() {

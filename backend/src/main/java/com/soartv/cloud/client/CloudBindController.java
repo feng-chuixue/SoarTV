@@ -790,6 +790,106 @@ public class CloudBindController {
         return payload;
     }
 
+    /**
+     * 云端对齐：把云端最新快照和本地画布按节点 key 合并，再推一版回云端。
+     *
+     * <p>跨网络的协作者各自有本地库，实时同步靠桥接 op；op 丢过之后两边就会出现
+     * 「一边有、一边没有」的节点。这个接口取并集：本地已有的保留（含未推上去的编辑），
+     * 云端独有的补进来，合并结果写回本地并推回云端，两端收敛。
+     */
+    @PostMapping("/canvases/{canvasId}/merge-snapshot")
+    public ApiResponse<Map<String, Object>> mergeCloudSnapshot(@PathVariable Long canvasId) {
+        long userId = SecurityUtils.currentUserId();
+        Canvas canvas = projectService.requireCanvas(userId, canvasId, ProjectService.ROLE_EDITOR);
+        Long cloudCanvasId = canvas.getCloudCanvasId();
+        if (cloudCanvasId == null) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "这张画布没有绑定云端");
+        }
+        JsonNode snapshot;
+        try {
+            snapshot = client.latestSnapshot(cloudCanvasId);
+        } catch (Exception ex) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "读取云端快照失败: " + ex.getMessage());
+        }
+        if (snapshot == null) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "云端还没有这张画布的快照");
+        }
+        JsonNode payload = snapshot.path("payload");
+        try {
+            if (payload.isTextual() && !payload.asText().isBlank()) {
+                payload = objectMapper.readTree(payload.asText());
+            }
+        } catch (Exception ex) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "云端快照解析失败: " + ex.getMessage());
+        }
+
+        ProjectDtos.CanvasDetail local = projectService.getCanvas(userId, canvasId);
+        Map<String, ProjectDtos.NodeView> mergedNodes = new LinkedHashMap<>();
+        for (ProjectDtos.NodeView node : local.nodes()) {
+            mergedNodes.put(node.key(), node);
+        }
+        int addedNodes = 0;
+        for (JsonNode item : payload.path("nodes")) {
+            ProjectDtos.NodeView view;
+            try {
+                view = objectMapper.convertValue(item, ProjectDtos.NodeView.class);
+            } catch (Exception ex) {
+                continue;
+            }
+            if (view.key() == null || mergedNodes.containsKey(view.key())) {
+                continue;
+            }
+            mergedNodes.put(view.key(), view);
+            addedNodes++;
+        }
+
+        Map<String, ProjectDtos.EdgeView> mergedEdges = new LinkedHashMap<>();
+        for (ProjectDtos.EdgeView edge : local.edges()) {
+            mergedEdges.put(edge.key(), edge);
+        }
+        int addedEdges = 0;
+        for (JsonNode item : payload.path("edges")) {
+            ProjectDtos.EdgeView view;
+            try {
+                view = objectMapper.convertValue(item, ProjectDtos.EdgeView.class);
+            } catch (Exception ex) {
+                continue;
+            }
+            if (view.key() == null || mergedEdges.containsKey(view.key())) {
+                continue;
+            }
+            mergedEdges.put(view.key(), view);
+            addedEdges++;
+        }
+
+        String viewport = local.canvas().viewport();
+        if (addedNodes > 0 || addedEdges > 0) {
+            int version = projectService.saveGraph(userId, canvasId,
+                    new ProjectDtos.SaveGraphRequest(new ArrayList<>(mergedNodes.values()),
+                            new ArrayList<>(mergedEdges.values()), viewport, null));
+            canvas = canvasMapper.selectById(canvasId);
+            // 合并结果推回云端，让对端下次对齐时也能拿到
+            try {
+                ObjectNode out = objectMapper.createObjectNode();
+                out.set("nodes", objectMapper.valueToTree(new ArrayList<>(mergedNodes.values())));
+                out.set("edges", objectMapper.valueToTree(new ArrayList<>(mergedEdges.values())));
+                if (viewport != null && !viewport.isBlank()) {
+                    out.set("viewport", objectMapper.readTree(viewport));
+                }
+                client.pushSnapshot(cloudCanvasId, version, out.toString(), mergedNodes.size());
+            } catch (Exception ex) {
+                log.warn("合并后推送云端快照失败 canvasId={}: {}", canvasId, ex.getMessage());
+            }
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("addedNodes", addedNodes);
+        out.put("addedEdges", addedEdges);
+        out.put("localNodes", local.nodes().size());
+        out.put("cloudVersion", snapshot.path("version").asInt(0));
+        return ApiResponse.ok(out);
+    }
+
     /** 解绑：清掉映射、停掉桥接。云端项目与快照保留不动。 */
     @PostMapping("/unbind")
     public ApiResponse<Void> unbind(@RequestBody UnbindRequest req) {

@@ -348,7 +348,13 @@ public class CanvasCollabHub {
         if (actorUserId != null) {
             message.put("by", actorUserId);
         }
-        broadcastRaw(canvasId, write(message), null);
+        String json = write(message);
+        broadcastRaw(canvasId, json, null);
+        // 终态才转发给云桥接：RUNNING 进度每 2.5s 一跳，转发到云端纯属浪费，
+        // 但完成/失败/取消必须过去，否则跨网络协作者永远看不到产物。
+        if (status != null && !"RUNNING".equals(status)) {
+            notifyListeners(room, json);
+        }
     }
 
     /**

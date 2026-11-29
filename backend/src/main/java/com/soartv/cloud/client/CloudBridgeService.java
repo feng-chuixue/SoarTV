@@ -354,8 +354,15 @@ public class CloudBridgeService {
                             : java.util.List.of());
                     hub.ingestBroadcast(localCanvasId, out);
                 }
-                case "saved", "node", "pong", "error", "evicted" -> {
-                    // saved/node 是云端自己的版本与任务状态，和本地 seq/version 无关，不注入
+                case "node" -> {
+                    // 别的机器生成的节点状态/结果：注入本地房间，本机前端才看得到
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> out = objectMapper.convertValue(node, Map.class);
+                    out.put("t", "node");
+                    hub.ingestBroadcast(localCanvasId, out);
+                }
+                case "saved", "pong", "error", "evicted" -> {
+                    // saved 是云端自己的版本号，和本地 seq/version 无关，不注入
                     if ("evicted".equals(type)) {
                         log.warn("云桥接被踢 canvas={} cloudCanvas={}: {}",
                                 localCanvasId, cloudCanvasId, node.path("message").asText(""));

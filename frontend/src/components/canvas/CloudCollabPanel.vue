@@ -74,12 +74,15 @@
         <button type="button" class="sync-btn" :disabled="syncActive" @click="resync">
           {{ syncActive ? '同步中…' : '重新同步' }}
         </button>
+        <button type="button" class="sync-btn" :disabled="syncActive" @click="emit('merge-cloud')">
+          云端对齐
+        </button>
       </div>
       <div v-if="syncActive" class="sync-progress">
         <div class="sync-bar"><i :style="{ width: `${Math.max(4, syncPercent ?? 0)}%` }" /></div>
         <p class="sync-phase">{{ syncPhase || '处理中' }} · {{ syncPercent ?? 0 }}%</p>
       </div>
-      <p v-else class="sync-tip">双向补齐：服务端有、本地没有的拉下来；本地有、服务端没有的推上去；两边都有的不动，不打断当前编辑。</p>
+      <p v-else class="sync-tip">「重新同步」对齐本机服务端；「云端对齐」把云端快照与本地按节点取并集，用于跨网络协作者丢过节点的情况。</p>
     </div>
 
     <p class="hint">
@@ -107,6 +110,7 @@ const open = defineModel<boolean>({ default: false })
 const emit = defineEmits<{
   (e: 'update:pending-count', count: number): void
   (e: 'resync'): void
+  (e: 'merge-cloud'): void
 }>()
 
 function resync() {
