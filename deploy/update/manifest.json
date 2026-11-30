@@ -1,5 +1,5 @@
 {
-  "version": "2.2.32",
-  "notes": "通用提示词支持上移/下移排序",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.32.zip"
+  "version": "2.2.33",
+  "notes": "通用提示词插入到光标所在位置",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.33.zip"
 }

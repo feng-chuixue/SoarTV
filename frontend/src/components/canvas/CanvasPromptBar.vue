@@ -1374,8 +1374,28 @@ function appendPreset(text: string) {
   actions.commit()
 }
 
-/** 通用提示词固定插入到正文最上方；切换时替换旧的通用提示词，不和原来的叠加。 */
+/** 通用提示词：插到当前光标所在位置（换行包住）；拿不到光标才退回到正文最上方。 */
 function prependCommon(text: string) {
+  const el = editorBoxRef.value
+  const sel = window.getSelection()
+  if (el && sel && sel.rangeCount && el.contains(sel.anchorNode)) {
+    const range = sel.getRangeAt(0)
+    range.deleteContents()
+    const block = document.createTextNode(`\n${text}\n`)
+    range.insertNode(block)
+    const after = document.createRange()
+    after.setStartAfter(block)
+    after.collapse(true)
+    sel.removeAllRanges()
+    sel.addRange(after)
+    syncFromDom()
+    props.data.prompt = serializeRich()
+    syncChipReferences()
+    actions.commit()
+    menu.value = null
+    return
+  }
+  // 没有光标（刚打开提示条就点）：沿用「放最上方」的行为
   let current = props.data.prompt ?? ''
   const known = [...commonPrompts.value, ...(DEFAULT_COMMON_PROMPTS[props.data.type] ?? [])]
   const previous = known.find((item) => current.startsWith(item.text))
