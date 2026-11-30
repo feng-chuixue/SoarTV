@@ -433,6 +433,8 @@ const props = defineProps<{
   editorOpen?: boolean
   pickConnect?: boolean
   mediaNodes?: MediaOption[]
+  /** 素材 url → 被引用次数：@ 面板按「常用」优先排序 */
+  usageCounts?: Record<string, number>
   /** 连线连接到当前节点的上游媒体，展示为「关联资产」 */
   linkedAssets?: MediaOption[]
 }>()
@@ -455,6 +457,10 @@ watch(boxHeight, (value) => localStorage.setItem(HEIGHT_KEY, String(value)))
 
 const menu = ref<'canvas' | 'preset' | 'common' | null>(null)
 const mediaNodes = computed(() => props.mediaNodes ?? [])
+const usageCounts = computed(() => props.usageCounts ?? {})
+function usageOf(item: MediaOption) {
+  return usageCounts.value[item.url] ?? 0
+}
 const linked = computed(() => props.linkedAssets ?? [])
 
 /** 放大编辑弹窗：独立大输入区，不再把画布上的小浮条撑高。 */
@@ -562,12 +568,17 @@ const mentionGroups = computed(() => {
   // 画布节点按类型分组：音频/视频数量少又难找，排在图片前面，
   // 否则搜一个角色名，几十张图片会把那一两条音频压到列表最底部。
   // @ 候选全部来自项目资产，按类型分组展示
+  // 常用：按被引用次数从多到少，排在本节点关联之后
+  const sorted = [...rest].sort((a, b) => usageOf(b) - usageOf(a))
+  const favorite = sorted.filter((item) => usageOf(item) > 0).slice(0, 8)
+  const favoriteIds = new Set(favorite.map((item) => item.id))
   const groups = [
     // 本节点已经关联的资产（连线上游 / 已在参考里）优先显示
     { label: '本节点关联', items: connected },
-    { label: '画布音频', items: rest.filter((item) => item.type === 'AUDIO') },
-    { label: '画布视频', items: rest.filter((item) => item.type === 'VIDEO') },
-    { label: '画布图片', items: rest.filter((item) => item.type === 'IMAGE') }
+    { label: '常用', items: favorite },
+    { label: '画布音频', items: sorted.filter((item) => !favoriteIds.has(item.id) && item.type === 'AUDIO') },
+    { label: '画布视频', items: sorted.filter((item) => !favoriteIds.has(item.id) && item.type === 'VIDEO') },
+    { label: '画布图片', items: sorted.filter((item) => !favoriteIds.has(item.id) && item.type === 'IMAGE') }
   ]
   return groups.filter((group) => group.items.length > 0)
 })

@@ -1,5 +1,5 @@
 {
-  "version": "2.2.21",
-  "notes": "空节点重新进入画布保持保存的尺寸，不再被生成画幅改回横屏",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.21.zip"
+  "version": "2.2.22",
+  "notes": "@ 引用：本节点关联之后新增「常用」分组，按被引用次数排序",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.22.zip"
 }

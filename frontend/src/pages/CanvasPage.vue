@@ -405,6 +405,7 @@
         :editor-open="promptEditorOpen"
         :pick-connect="pickConnectFor === promptNode.id"
         :media-nodes="promptMediaNodes"
+        :usage-counts="mentionUsageCounts"
         :linked-assets="promptLinkedAssets"
         @close="closePrompt"
         @toggle-pick="togglePickConnect"
@@ -1556,6 +1557,23 @@ watch(
 )
 
 /** @ 引用本项目所有画布里的图片/视频/音频节点（不查素材库）。 */
+/** 当前画布上每个素材被加入参考的次数（@ 面板里的「常用」排序用）。 */
+const mentionUsageCounts = computed<Record<string, number>>(() => {
+  const map: Record<string, number> = {}
+  for (const node of nodes.value) {
+    const refs = (node.data as CanvasNodeData).references
+    if (!Array.isArray(refs)) {
+      continue
+    }
+    for (const ref of refs) {
+      if (ref?.url) {
+        map[ref.url] = (map[ref.url] ?? 0) + 1
+      }
+    }
+  }
+  return map
+})
+
 const promptMediaNodes = computed(() =>
   projectMedia.value
     .filter((item) => item.url && ['IMAGE', 'VIDEO', 'AUDIO'].includes(item.type))
