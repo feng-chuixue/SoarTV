@@ -2,7 +2,7 @@
   "apiVersion": "beeftv.plugin/v2",
   "id": "dmc-channel",
   "name": "DMC 中国开源大模型 API",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "author": "SoarTV · 依据 DMC 对接文档整理",
   "description": "DMC（ll2 网关）接口插件：文本对话、统一视频、MiniMax H3 原生，以及 Auto HD 视频超分（/hd/tasks）。",
   "permissions": [
