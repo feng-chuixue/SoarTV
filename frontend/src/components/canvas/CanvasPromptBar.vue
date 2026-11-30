@@ -670,6 +670,8 @@ function renderRich() {
   if (!el) {
     return
   }
+  // 外部数据重建（切节点/切版本）：chip 集合以新文本为准，不做「消失删除」diff
+  previousChipTitles.clear()
   const text = editorText.value
   const titles = mentionTitles.value
   el.innerHTML = ''
@@ -723,6 +725,8 @@ function renderRich() {
     cursor = at + 1 + gap.length + title.length
   }
   flushPlain()
+  // 文本里手打 / 粘贴出来的 @标题 也补进参考，避免「文本有图、参考条没有」
+  syncChipReferences()
 }
 
 /** DOM → 纯文本：chip 还原成 @标题，<br> 还原成换行。 */
@@ -825,8 +829,74 @@ function updateMentionPos() {
   }
 }
 
+/** 上一次 DOM 里的 chip 标题集合：用来发现「自动还原出来的 chip」和「被删掉的 chip」。 */
+const previousChipTitles = new Set<string>()
+
+/**
+ * 文本里的 @chip 与参考列表保持一致：
+ * - 文本里自动还原出来的 chip（手打 / 粘贴的 @标题）补进参考并补连线；
+ * - chip 被删掉时，同步移除参考、断开连线。
+ */
+function syncChipReferences() {
+  const el = editorBoxRef.value
+  if (!el) {
+    return
+  }
+  const current = new Set<string>()
+  el.querySelectorAll('.mention-chip').forEach((chip) => {
+    const title = (chip as HTMLElement).dataset.mention || ''
+    if (title) {
+      current.add(title)
+    }
+  })
+  let changed = false
+  // 消失的 chip：移除参考 + 断连线
+  for (const title of previousChipTitles) {
+    if (current.has(title)) {
+      continue
+    }
+    const media = titleIndex.value.get(title)
+    if (!media) {
+      continue
+    }
+    const index = refs.value.findIndex((item) => item.url === media.url)
+    if (index >= 0) {
+      refs.value.splice(index, 1)
+      changed = true
+    }
+    const node = mediaNodes.value.find((item) => item.url === media.url)
+    if (node) {
+      actions.cutLink(node.id, props.nodeKey)
+    }
+  }
+  // 新增的 chip（文本里自动还原的）：补进参考并补连线
+  for (const title of current) {
+    if (previousChipTitles.has(title)) {
+      continue
+    }
+    const media = titleIndex.value.get(title)
+    if (!media) {
+      continue
+    }
+    if (!refs.value.some((item) => item.url === media.url)) {
+      refs.value.push({ id: media.id, type: media.type, url: media.url, name: media.title || title })
+      const node = mediaNodes.value.find((item) => item.url === media.url)
+      if (node) {
+        actions.ensureLink(node.id, props.nodeKey)
+      }
+      changed = true
+    }
+  }
+  previousChipTitles.clear()
+  current.forEach((title) => previousChipTitles.add(title))
+  if (changed) {
+    actions.commit()
+  }
+}
+
 function onRichInput() {
   syncFromDom()
+  syncChipReferences()
   const before = textBeforeCaret()
   // @ 的边界不能只认空格：中文稿子里「侧面平视，@机组」前面是逗号，
   // 用 (^|\s) 会导致面板根本不弹。改成「前面不是字母/数字/@」即触发，
@@ -1678,8 +1748,8 @@ function run() {
   z-index: 41;
   left: 50%;
   top: 50%;
-  width: min(94vw, 880px);
-  max-height: 88vh;
+  width: min(94vw, 1100px);
+  max-height: 92vh;
   /* 配置面板向上弹出，不能被滚动容器裁掉 */
   overflow: visible;
   padding: 14px 16px 16px;
