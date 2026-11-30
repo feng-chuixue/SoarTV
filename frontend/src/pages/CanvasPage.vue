@@ -3884,9 +3884,11 @@ function pasteClipboard() {
     data.title = data.title?.trim() ? `${data.title.trim()}_copy` : data.title
     // 粘贴出来的节点算当前用户建的
     data.createdBy = creatorTag()
-    // 副本重新开始：不带原来的任务与进度，避免重复轮询
-    data.status = 'IDLE'
-    data.progress = 0
+    // 粘贴出来的副本：带着旧产物（视频/图片/音频照常显示），
+    // 但打上 duplicated 标记——生成成功后把旧产物清掉，只留新生成的。
+    data.duplicated = true
+    data.status = data.url ? 'DONE' : 'IDLE'
+    data.progress = data.url ? 100 : 0
     data.error = ''
     data.jobId = null
     let x = item.position.x

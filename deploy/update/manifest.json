@@ -1,5 +1,5 @@
 {
-  "version": "2.2.9",
-  "notes": "修复协同画布：复制副本生成成功后后端回填会清掉旧产物，只留新视频",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.9.zip"
+  "version": "2.2.10",
+  "notes": "复制粘贴（⌘C/⌘V）出来的副本也带旧产物，生成成功后清旧产物",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.10.zip"
 }
