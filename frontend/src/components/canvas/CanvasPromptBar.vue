@@ -199,7 +199,11 @@
             @click.stop="toggleModelPanel"
           >
             <el-icon :size="13"><Histogram /></el-icon>
-            <span class="model-name">{{ modelButtonLabel }}</span>
+            <span class="model-name">
+              <template v-if="!modelChosen">默认模型 · </template>
+              <span v-if="modelButtonBadge" class="model-badge" :title="modelButtonGroup">{{ modelButtonBadge }}</span>
+              {{ modelButtonName }}
+            </span>
             <el-icon :size="10" class="caret"><ArrowDown /></el-icon>
           </button>
 
@@ -1093,12 +1097,31 @@ const activeGroupModels = computed(
   () => modelGroups.value.find((group) => group.name === activeGroupName.value)?.items ?? []
 )
 
-const modelButtonLabel = computed(() => {
-  const current = models.value.find((item) => item.modelKey === props.data.modelKey)
-  if (current) {
-    return splitModel(current).name
+/** 渠道简称：取渠道名的首字/首字母做图标，避免长渠道名把模型名挤掉。 */
+function channelBadge(group: string) {
+  const text = (group || '').trim()
+  if (!text) {
+    return ''
   }
-  return models.value.length ? `默认模型 · ${defaultModelLabel.value}` : '未配置模型'
+  const first = Array.from(text)[0]
+  return /[a-zA-Z]/.test(first) ? first.toUpperCase() : first
+}
+
+const modelChosen = computed(() => models.value.some((item) => item.modelKey === props.data.modelKey))
+
+/** 按钮上展示的模型（指定了就显示指定的，否则是默认模型）。 */
+const modelButtonModel = computed(() => {
+  const current = models.value.find((item) => item.modelKey === props.data.modelKey)
+  return current ?? defaultModel.value ?? null
+})
+
+const modelButtonGroup = computed(() => (modelButtonModel.value ? splitModel(modelButtonModel.value).group : ''))
+const modelButtonBadge = computed(() => channelBadge(modelButtonGroup.value))
+const modelButtonName = computed(() => {
+  if (!modelButtonModel.value) {
+    return models.value.length ? defaultModelLabel.value : '未配置模型'
+  }
+  return splitModel(modelButtonModel.value).name
 })
 
 function toggleModelPanel() {
@@ -2469,9 +2492,32 @@ function run() {
 }
 
 .model-name {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.model-name em,
+.model-name {
+  text-overflow: ellipsis;
+}
+
+/* 渠道用一个字的图标表示，省出空间给模型名 */
+.model-badge {
+  display: inline-grid;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  place-items: center;
+  border-radius: 4px;
+  background: var(--cv-accent-soft, rgba(139, 108, 255, 0.28));
+  color: var(--cv-accent, #b39bff);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
 }
 
 .model-btn.open {

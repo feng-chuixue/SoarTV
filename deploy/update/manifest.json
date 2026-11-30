@@ -1,5 +1,5 @@
 {
-  "version": "2.1.0",
-  "notes": "协同：节点删除墓碑（删除不再复活）、远程任务镜像、任务列表与历史展示；含后端 jar",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.1.0.zip"
+  "version": "2.1.1",
+  "notes": "提示词条：默认模型的渠道改成单字徽标，模型名不再被截断",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.1.1.zip"
 }
