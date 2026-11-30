@@ -4296,7 +4296,11 @@ async function generate(nodeId: string) {
     return
   }
   const pool = modelsFor(node.data.type)
-  const model = pool.find((item) => item.modelKey === node.data.modelKey) ?? pool[0]
+  // 节点没单独指定模型时，用「默认模型」而不是列表第一个：
+  // 列表第一个可能是别家渠道的模型，点生成会莫名其妙换成它。
+  const model = pool.find((item) => item.modelKey === node.data.modelKey)
+    ?? pool.find((item) => item.isDefault)
+    ?? pool[0]
   if (!model) {
     ElMessage.warning('先在设置里添加可用模型渠道')
     return

@@ -1,5 +1,5 @@
 {
-  "version": "2.2.13",
-  "notes": "点击节点标题也选中并弹出提示词条；双击标题仍可改名",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.13.zip"
+  "version": "2.2.14",
+  "notes": "生成时没指定模型就用默认模型，不再拿模型列表第一个（会把聚创模型写进节点）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.14.zip"
 }
