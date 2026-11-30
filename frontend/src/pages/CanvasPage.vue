@@ -4060,6 +4060,34 @@ function duplicateSelection() {
   commit()
 }
 
+/** 节点改名后，把所有引用它的地方改成新名字（参考素材名 + @[ref:旧名] token）。 */
+function renameReferences(nodeId: string, from: string, to: string) {
+  const node = findNode(nodeId)
+  const url = (node?.data.url as string) || ''
+  let changed = false
+  for (const item of nodes.value) {
+    const refs = (item.data as CanvasNodeData).references
+    if (Array.isArray(refs)) {
+      for (const ref of refs) {
+        const hitName = from && ref?.name === from
+        const hitUrl = url && ref?.url === url
+        if ((hitName || hitUrl) && ref?.name !== to) {
+          ref.name = to
+          changed = true
+        }
+      }
+    }
+    const prompt = (item.data as CanvasNodeData).prompt
+    if (typeof prompt === 'string' && from && to && prompt.includes(`@[ref:${from}]`)) {
+      ;(item.data as CanvasNodeData).prompt = prompt.split(`@[ref:${from}]`).join(`@[ref:${to}]`)
+      changed = true
+    }
+  }
+  if (changed) {
+    commit()
+  }
+}
+
 function resizeNode(nodeId: string, width: number, height: number) {
   const node = findGraphNode(nodeId) ?? findNode(nodeId)
   if (!node) {
@@ -6783,6 +6811,7 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   removeShot,
   commit,
   resize: resizeNode,
+  renameReferences,
   syncNodeRatio,
   zoom: currentZoom,
   ensureModels,

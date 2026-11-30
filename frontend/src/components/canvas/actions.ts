@@ -238,6 +238,8 @@ export interface CanvasActions {
   removeShot: (nodeId: string, shotIndex: number) => void
   commit: () => void
   resize: (nodeId: string, width: number, height: number) => void
+  /** 节点改名后，同步所有引用它的参考素材名称与 @ 引用 token */
+  renameReferences: (nodeId: string, from: string, to: string) => void
   /** 按画幅比例同步媒体节点高度（保持当前宽度）；画幅无法解析时不改动。 */
   syncNodeRatio: (nodeId: string, size: string) => void
   zoom: () => number

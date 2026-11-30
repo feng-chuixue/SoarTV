@@ -493,7 +493,14 @@ function finishTitleEdit() {
   if (!titleEditing.value) {
     return
   }
+  const before = (titleDraft.value ?? '').trim()
+  const after = (props.data.title ?? '').trim()
   titleEditing.value = false
+  // 改名后同步引用：参考素材列表里的名字、提示词里的 @[ref:旧名] 都换成新名，
+  // 否则引用会因为找不到旧标题而失效。
+  if (after && before && after !== before) {
+    actions.renameReferences(props.id, before, after)
+  }
   actions.commit()
 }
 
