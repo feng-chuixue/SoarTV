@@ -200,7 +200,6 @@
           >
             <el-icon :size="13"><Histogram /></el-icon>
             <span class="model-name">
-              <template v-if="!modelChosen">默认模型 · </template>
               <span v-if="modelButtonBadge" class="model-badge" :title="modelButtonGroup">{{ modelButtonBadge }}</span>
               {{ modelButtonName }}
             </span>

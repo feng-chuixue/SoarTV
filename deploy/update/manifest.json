@@ -1,5 +1,5 @@
 {
-  "version": "2.1.1",
-  "notes": "提示词条：默认模型的渠道改成单字徽标，模型名不再被截断",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.1.1.zip"
+  "version": "2.1.2",
+  "notes": "提示词条：去掉默认模型文字，只显示渠道徽标+模型名",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.1.2.zip"
 }
