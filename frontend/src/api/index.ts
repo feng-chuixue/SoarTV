@@ -71,6 +71,11 @@ export const projectApi = {
     unwrap<ProjectView>(http.patch(`/projects/${id}`, payload)),
   remove: (id: number) => http.delete(`/projects/${id}`),
   canvases: (id: number) => unwrap<CanvasView[]>(http.get(`/projects/${id}/canvases`)),
+  /** 项目下所有画布的媒体节点（@ 引用用）。 */
+  media: (id: number) =>
+    unwrap<Array<{ id: string; canvasId: number; canvasName: string; type: string; url: string; title: string }>>(
+      http.get(`/projects/${id}/media`)
+    ),
   createCanvas: (id: number, name?: string) => unwrap<CanvasView>(http.post(`/projects/${id}/canvases`, { name })),
   members: (id: number) => unwrap<ProjectMemberView[]>(http.get(`/projects/${id}/members`)),
   addMember: (id: number, username: string, role: string) =>

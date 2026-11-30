@@ -88,6 +88,12 @@ public class ProjectController {
         return ApiResponse.ok();
     }
 
+    /** 项目下所有画布的媒体节点（@ 引用用），不查素材库。 */
+    @GetMapping("/projects/{id}/media")
+    public ApiResponse<List<java.util.Map<String, Object>>> media(@PathVariable Long id) {
+        return ApiResponse.ok(projectService.listProjectMedia(SecurityUtils.currentUserId(), id));
+    }
+
     @GetMapping("/projects/{id}/canvases")
     public ApiResponse<List<ProjectDtos.CanvasView>> canvases(@PathVariable Long id) {
         Long userId = SecurityUtils.currentUserId();

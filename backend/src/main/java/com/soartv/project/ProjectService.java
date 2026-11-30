@@ -391,6 +391,49 @@ public class ProjectService {
         return out;
     }
 
+    /**
+     * 项目下所有画布的图片/视频/音频节点，供提示词条 @ 引用。
+     * 只读画布节点，不查素材库——@ 引用的是画布里的素材。
+     */
+    public List<Map<String, Object>> listProjectMedia(Long userId, Long projectId) {
+        requireProject(userId, projectId, ROLE_VIEWER);
+        List<Canvas> canvases = canvasMapper.selectList(
+                new LambdaQueryWrapper<Canvas>().eq(Canvas::getProjectId, projectId));
+        if (canvases.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, Canvas> byId = new LinkedHashMap<>();
+        for (Canvas canvas : canvases) {
+            byId.put(canvas.getId(), canvas);
+        }
+        List<com.soartv.project.entity.CanvasNode> nodes = nodeMapper.selectList(
+                new LambdaQueryWrapper<com.soartv.project.entity.CanvasNode>()
+                        .in(com.soartv.project.entity.CanvasNode::getCanvasId, byId.keySet())
+                        .in(com.soartv.project.entity.CanvasNode::getType, List.of("IMAGE", "VIDEO", "AUDIO")));
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (com.soartv.project.entity.CanvasNode node : nodes) {
+            try {
+                JsonNode data = objectMapper.readTree(node.getData() == null ? "{}" : node.getData());
+                String url = data.path("url").asText("");
+                if (url.isBlank()) {
+                    continue;
+                }
+                Canvas canvas = byId.get(node.getCanvasId());
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("id", node.getNodeKey());
+                item.put("canvasId", node.getCanvasId());
+                item.put("canvasName", canvas == null ? "" : canvas.getName());
+                item.put("type", node.getType());
+                item.put("url", url);
+                item.put("title", data.path("title").asText(node.getTitle() == null ? "" : node.getTitle()));
+                out.add(item);
+            } catch (Exception ignored) {
+                // 单条数据坏了不影响整张清单
+            }
+        }
+        return out;
+    }
+
     public int saveGraph(Long userId, Long canvasId, ProjectDtos.SaveGraphRequest req) {
         Canvas canvas = requireCanvas(userId, canvasId, ROLE_EDITOR);
         String viewport = req.viewport() == null || req.viewport().isBlank() ? null : req.viewport();

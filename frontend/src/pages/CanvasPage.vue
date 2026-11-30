@@ -1347,8 +1347,8 @@ const collabTitle = computed(() => {
 })
 const assetsLoading = ref(false)
 const assets = ref<AssetView[]>([])
-/** 本项目资产库：@ 引用时除了画布节点，也能搜到项目里其它画布的素材。 */
-const projectAssets = ref<AssetView[]>([])
+/** 本项目所有画布的媒体节点：@ 引用用（不查素材库）。 */
+const projectMedia = ref<Array<{ id: string; canvasId: number; canvasName: string; type: string; url: string; title: string }>>([])
 /** 素材抽屉的两段：本画布里的媒体，和公用资产库。 */
 const assetTab = ref<'canvas' | 'library'>('canvas')
 const uploadingAsset = ref(false)
@@ -1540,15 +1540,15 @@ watch(
   }
 )
 
-/** @ 只引用项目资产（画布图片/视频/音频），不再直接列画布节点。 */
+/** @ 引用本项目所有画布里的图片/视频/音频节点（不查素材库）。 */
 const promptMediaNodes = computed(() =>
-  projectAssets.value
-    .filter((asset) => asset.url && ['IMAGE', 'VIDEO', 'AUDIO'].includes(asset.type))
-    .map((asset) => ({
-      id: `asset-${asset.id}`,
-      type: asset.type,
-      url: asset.url,
-      title: asset.name || ''
+  projectMedia.value
+    .filter((item) => item.url && ['IMAGE', 'VIDEO', 'AUDIO'].includes(item.type))
+    .map((item) => ({
+      id: `canvas-${item.canvasId}-${item.id}`,
+      type: item.type,
+      url: item.url,
+      title: item.title || item.canvasName || ''
     }))
 )
 
@@ -1910,7 +1910,7 @@ async function load() {
       .then((rows) => (skills.value = rows))
       .catch(() => undefined)
     canvases.value = await projectApi.canvases(detail.canvas.projectId)
-    void loadProjectAssets()
+    void loadProjectMedia()
     const projects = await projectApi.list({ page: 1, size: 100 })
     const currentProject = projects.records.find((p) => p.id === detail.canvas.projectId)
     projectName.value = currentProject?.name ?? ''
@@ -5530,16 +5530,15 @@ function openLibrary() {
   loadAssets()
 }
 
-/** 本项目资产（按 projectId 拉），给 @ 引用用，失败不打扰。 */
-async function loadProjectAssets() {
+/** 拉本项目所有画布的媒体节点，给 @ 引用用；失败不打扰。 */
+async function loadProjectMedia() {
   if (!projectId.value) {
     return
   }
   try {
-    const result = await assetApi.list({ projectId: projectId.value, page: 1, size: 500 })
-    projectAssets.value = result.records
+    projectMedia.value = await projectApi.media(projectId.value)
   } catch {
-    projectAssets.value = []
+    projectMedia.value = []
   }
 }
 

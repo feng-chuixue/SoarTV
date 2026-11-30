@@ -1,5 +1,5 @@
 {
-  "version": "2.1.9",
-  "notes": "@ 只引用项目资产（图片/视频/音频），不再直接列画布节点",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.1.9.zip"
+  "version": "2.2.0",
+  "notes": "@ 引用改为项目全部画布的图片/视频/音频节点（新增项目媒体接口），不查素材库",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.0.zip"
 }
