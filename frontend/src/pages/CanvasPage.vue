@@ -865,7 +865,7 @@ import {
   WarningFilled
 } from '@element-plus/icons-vue'
 import dayjs from 'dayjs'
-import { assetApi, canvasApi, desktopApi, jobApi, modelApi, projectApi, settingApi, skillApi } from '@/api'
+import { assetApi, canvasApi, desktopApi, jobApi, modelApi, projectApi, skillApi } from '@/api'
 import { apiErrorStatus } from '@/api/http'
 import { apiErrorMessage } from '@/api/http'
 import { notifyError } from '@/utils/notify'
@@ -1770,9 +1770,6 @@ onBeforeUnmount(() => {
   stopCollab()
 })
 
-/** 设置里的「默认生成参数」：新建节点时套用。 */
-const defaultGenParams = ref<{ size?: string; quality?: string; duration?: string; count?: string } | null>(null)
-
 function defaultData(type: string): CanvasNodeData {
   const data: CanvasNodeData = {
     type,
@@ -1781,10 +1778,8 @@ function defaultData(type: string): CanvasNodeData {
     prompt: '',
     negativePrompt: '',
     modelKey: '',
-    size: type === 'VIDEO'
-      ? (defaultGenParams.value?.size || '1280x720')
-      : '1792x1024',
-    duration: type === 'VIDEO' ? (defaultGenParams.value?.duration || '5') : '5',
+    size: type === 'VIDEO' ? '1280x720' : '1792x1024',
+    duration: '5',
     skillId: null,
     voice: 'alloy',
     format: 'mp3',
@@ -1795,10 +1790,8 @@ function defaultData(type: string): CanvasNodeData {
     progress: 0,
     error: '',
     promptOpen: false,
-    quality: type === 'VIDEO'
-      ? (defaultGenParams.value?.quality || '720P')
-      : type === 'AUDIO' ? '标准' : '2K',
-    count: defaultGenParams.value?.count || '1',
+    quality: type === 'VIDEO' ? '720P' : type === 'AUDIO' ? '标准' : '2K',
+    count: '1',
     referenceMode: 'all',
     // 生成音频默认开启（只有显式关掉才是 'off'）
     generateAudio: 'on',
@@ -1897,11 +1890,6 @@ async function load() {
     // 必须先把模型缓存清掉再铺节点：节点挂载时会立刻请求模型，
     // 晚一步清空会把已经回来的结果 wipe 掉，卡片就一直显示「未配置模型」。
     models.value = {}
-    void settingApi.read<Record<string, string>>('gen-defaults')
-      .then((saved) => {
-        defaultGenParams.value = saved ?? null
-      })
-      .catch(() => {})
     const detail = await canvasApi.detail(canvasId.value)
     projectId.value = detail.canvas.projectId
     canvasName.value = detail.canvas.name

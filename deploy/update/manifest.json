@@ -1,5 +1,5 @@
 {
-  "version": "2.2.18",
-  "notes": "复制节点时下游连线也带到副本（上游连线此前已带）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.18.zip"
+  "version": "2.2.19",
+  "notes": "移除设置里的默认生成参数卡片",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.19.zip"
 }

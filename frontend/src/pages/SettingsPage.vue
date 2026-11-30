@@ -47,46 +47,6 @@
           </article>
         </div>
 
-        <section class="surface gen-defaults-card">
-          <header class="common-head">
-            <div>
-              <h3>默认生成参数</h3>
-              <p class="hint sm">
-                新建画布节点时套用这些参数；节点上仍可单独调整，不影响已保存的节点。
-              </p>
-            </div>
-            <button type="button" class="btn-primary" :disabled="savingGenDefaults" @click="saveGenDefaults">
-              {{ savingGenDefaults ? '保存中…' : '保存' }}
-            </button>
-          </header>
-          <div class="gen-grid">
-            <label>
-              <span>视频比例</span>
-              <el-select v-model="genDefaults.size" style="width: 100%">
-                <el-option v-for="item in GEN_RATIOS" :key="item.value" :label="item.label" :value="item.value" />
-              </el-select>
-            </label>
-            <label>
-              <span>清晰度</span>
-              <el-select v-model="genDefaults.quality" style="width: 100%">
-                <el-option v-for="item in GEN_QUALITIES" :key="item.value" :label="item.label" :value="item.value" />
-              </el-select>
-            </label>
-            <label>
-              <span>时长</span>
-              <el-select v-model="genDefaults.duration" style="width: 100%">
-                <el-option v-for="item in GEN_DURATIONS" :key="item.value" :label="item.label" :value="item.value" />
-              </el-select>
-            </label>
-            <label>
-              <span>数量</span>
-              <el-select v-model="genDefaults.count" style="width: 100%">
-                <el-option v-for="item in GEN_COUNTS" :key="item.value" :label="item.label" :value="item.value" />
-              </el-select>
-            </label>
-          </div>
-        </section>
-
         <section class="surface common-form">
           <header class="common-head">
             <div>
@@ -615,7 +575,7 @@ function applyCloudProvider() {
 
 onMounted(async () => {
   void detectDesktop()
-  await Promise.all([loadChannels(), loadDefaults(), loadGenDefaults(), loadTransport(), loadStorage(), loadCommonPrompts()])
+  await Promise.all([loadChannels(), loadDefaults(), loadTransport(), loadStorage(), loadCommonPrompts()])
   void loadCleanup()
   await loadDiagnostics()
 })
@@ -705,46 +665,6 @@ async function loadChannels() {
     channels.value = await modelApi.channels()
   } catch (e) {
     ElMessage.error(apiErrorMessage(e))
-  }
-}
-
-/** 默认生成参数：新建节点时套用（比例/清晰度/时长/数量）。 */
-const genDefaults = reactive({ size: '1280x720', quality: '720P', duration: '5', count: '1' })
-const savingGenDefaults = ref(false)
-const GEN_RATIOS = [
-  { value: '1280x720', label: '16:9 横屏' },
-  { value: '720x1280', label: '9:16 竖屏' },
-  { value: '1024x1024', label: '1:1 方形' },
-  { value: '1152x864', label: '4:3' },
-  { value: '864x1152', label: '3:4' }
-]
-const GEN_QUALITIES = ['480P', '720P', '1080P', '2K', '4K'].map((value) => ({ value, label: value }))
-const GEN_DURATIONS = ['5', '10', '15'].map((value) => ({ value, label: `${value} 秒` }))
-const GEN_COUNTS = ['1', '2', '3', '4'].map((value) => ({ value, label: `${value} 个` }))
-
-async function loadGenDefaults() {
-  try {
-    const saved = await settingApi.read<Record<string, string>>('gen-defaults')
-    if (saved) {
-      if (saved.size) genDefaults.size = saved.size
-      if (saved.quality) genDefaults.quality = saved.quality
-      if (saved.duration) genDefaults.duration = saved.duration
-      if (saved.count) genDefaults.count = saved.count
-    }
-  } catch {
-    // 没配置过就用内置默认
-  }
-}
-
-async function saveGenDefaults() {
-  savingGenDefaults.value = true
-  try {
-    await settingApi.save('gen-defaults', { ...genDefaults })
-    ElMessage.success('默认生成参数已保存')
-  } catch (e) {
-    ElMessage.error(apiErrorMessage(e))
-  } finally {
-    savingGenDefaults.value = false
   }
 }
 
@@ -1002,24 +922,7 @@ function formatBytes(bytes: number) {
 </script>
 
 <style scoped>
-.gen-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 12px 16px;
-  margin-top: 12px;
-}
 
-.gen-grid label {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  color: var(--muted, #8a8f99);
-  font-size: 12px;
-}
-
-.gen-grid label > span {
-  font-weight: 500;
-}
 
 .page {
   padding: 30px 34px 44px;
