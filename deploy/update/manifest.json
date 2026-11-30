@@ -1,5 +1,5 @@
 {
-  "version": "2.2.5",
-  "notes": "删除 @ 音频/视频 chip 同步删参考与连线；hover chip 高亮上方参考；编辑框真正放大",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.5.zip"
+  "version": "2.2.6",
+  "notes": "复制任何节点都不带旧产物：生成后只显示新视频/图片，原节点不变",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.6.zip"
 }

@@ -3719,17 +3719,19 @@ function cloneNodesWithEdges(sourceIds: string[], offset: { x: number; y: number
     copy.progress = 0
     copy.error = ''
     copy.jobId = null
-    // 复制的是「生成类」节点时，副本是待生成的新节点：不继承旧产物，
-    // 否则副本上会同时挂着复制来的资产和新生成的资产。
-    // 上传/截取/分离出来的素材或成品节点照旧复制（复用同一份素材）。
-    if (!copy.uploaded && !copy.extracted && !copy.trimmed) {
-      copy.url = ''
-      copy.assetId = null
-      copy.versions = []
-      copy.mediaSize = ''
-      copy.genStage = ''
-      copy.uploading = false
-    }
+    // 复制的节点是「待生成的新节点」：不带任何旧产物，
+    // 否则副本上会同时挂着复制来的视频/图片和新生成的产物。
+    // 上传/截取/分离的标记也一并去掉，副本才能正常出提示词条、重新生成。
+    copy.url = ''
+    copy.assetId = null
+    copy.versions = []
+    copy.versionIndex = 0
+    copy.mediaSize = ''
+    copy.genStage = ''
+    copy.uploading = false
+    copy.uploaded = false
+    copy.extracted = false
+    copy.trimmed = false
     // 副本加后缀，一眼能分清来源
     copy.title = copy.title?.trim() ? `${copy.title.trim()}_副本` : copy.title
     // 副本算当前用户建的（复制别人的节点后，标记跟着变成自己）
