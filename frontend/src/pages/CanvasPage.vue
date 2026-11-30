@@ -1845,12 +1845,12 @@ function toFlowNode(node: CanvasNodeDto): Node {
   const spec = specOf(kind)
   let width = node.width && node.width >= spec.min.width ? Math.round(node.width) : spec.size.width
   let height = node.height && node.height >= spec.min.height ? Math.round(node.height) : spec.size.height
-  // 只有「真实产物尺寸」（mediaSize）才覆盖保存的宽高；
-  // 生成画幅（data.size）只用于没有产物的空节点兜底，不能覆盖用户调过的节点尺寸，
-  // 否则空节点从竖屏返回项目再进来会被改回横屏。
+  // 媒体节点的显示尺寸跟着「产物真实比例，没有产物就跟着生成画幅」走：
+  // 空节点选 9:16 就显示竖屏，改画幅时尺寸也同步（见 syncNodeRatio），
+  // 不会出现配置写 9:16、节点还是横屏的情况。
   if (VERSIONED_TYPES.has(kind)) {
     const data = node.data as CanvasNodeData | null
-    const display = mediaDisplaySize(data?.mediaSize)
+    const display = mediaDisplaySize(data?.mediaSize || data?.size)
     if (display) {
       width = display.width
       height = display.height

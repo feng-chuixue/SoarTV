@@ -1,5 +1,5 @@
 {
-  "version": "2.2.23",
-  "notes": "提示词引用 token 改为资产标题（@[ref:标题]），生成按标题匹配",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.23.zip"
+  "version": "2.2.24",
+  "notes": "节点显示尺寸跟生成画幅一致：选 9:16 就是竖屏",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.24.zip"
 }
