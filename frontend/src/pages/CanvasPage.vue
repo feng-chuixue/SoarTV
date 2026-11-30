@@ -1848,8 +1848,10 @@ function normalizeType(raw: string): NodeKind {
 function toFlowNode(node: CanvasNodeDto): Node {
   const kind = normalizeType(node.type)
   const spec = specOf(kind)
-  let width = node.width && node.width >= spec.min.width ? Math.round(node.width) : spec.size.width
-  let height = node.height && node.height >= spec.min.height ? Math.round(node.height) : spec.size.height
+  // 只要保存的宽高是有效正数就照用：竖屏节点只有 176 宽，用 spec.min（288）去校验
+  // 会把 176×313 换成 384×313，看起来就是个正方形。
+  let width = node.width && node.width > 0 ? Math.round(node.width) : spec.size.width
+  let height = node.height && node.height > 0 ? Math.round(node.height) : spec.size.height
   // 只有真实的产物尺寸才覆盖保存的宽高；空节点保留用户保存时的尺寸
   // （选了 9:16 的竖屏节点、或手动调整过的尺寸，重新进入画布不会被改回横屏）。
   if (VERSIONED_TYPES.has(kind)) {
