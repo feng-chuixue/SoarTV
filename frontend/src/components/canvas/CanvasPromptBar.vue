@@ -1489,22 +1489,31 @@ function setSizeValue(size: string) {
   actions.commit()
 }
 
-/** 清晰度：优先官方 resolution/size 档位，回退内置按类型的固定档。 */
+/** 清晰度：官方档位在前，内置的通用档（2K/4K 等）也保留，合并展示不丢选项。 */
 const qualityOptions = computed<SelectOption[]>(() => {
   const provider = fromProvider(modelOptions.value?.qualities ?? [])
-  if (provider.length) {
-    return provider
+  const builtin = (() => {
+    switch (props.data.type) {
+      case 'IMAGE':
+        return ['1K', '2K', '4K'].map((v) => ({ value: v, label: v }))
+      case 'VIDEO':
+        return ['480P', '720P', '1080P', '2K', '4K'].map((v) => ({ value: v, label: v }))
+      case 'AUDIO':
+        return ['标准', '高清'].map((v) => ({ value: v, label: v }))
+      default:
+        return []
+    }
+  })()
+  if (!provider.length) {
+    return builtin
   }
-  switch (props.data.type) {
-    case 'IMAGE':
-      return ['1K', '2K', '4K'].map((v) => ({ value: v, label: v }))
-    case 'VIDEO':
-      return ['480P', '720P', '1080P', '4K'].map((v) => ({ value: v, label: v }))
-    case 'AUDIO':
-      return ['标准', '高清'].map((v) => ({ value: v, label: v }))
-    default:
-      return []
+  const merged = [...provider]
+  for (const item of builtin) {
+    if (!merged.some((p) => p.value === item.value || p.label === item.label)) {
+      merged.push(item)
+    }
   }
+  return merged
 })
 
 function setDurationNumber(event: Event) {

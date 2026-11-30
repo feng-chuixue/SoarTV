@@ -1,5 +1,5 @@
 {
-  "version": "2.2.34",
-  "notes": "节点改名后自动同步引用名称与 @ token，引用不再因改名失效被删",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.34.zip"
+  "version": "2.2.35",
+  "notes": "清晰度选项合并：官方档位 + 内置 2K/4K 不再丢失",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.35.zip"
 }
