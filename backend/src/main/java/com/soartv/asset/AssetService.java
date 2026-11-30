@@ -441,9 +441,15 @@ public class AssetService {
         Path tmp = null;
         try {
             tmp = Files.createTempFile("soartv-frame-", ".jpg");
-            ProcessBuilder pb = new ProcessBuilder(ffmpegPath, "-y", "-v", "error",
-                    "-ss", String.format(Locale.ROOT, "%.3f", seconds), "-i", video.toString(),
-                    "-frames:v", "1", "-q:v", "2", tmp.toString());
+            // 尾帧用 -sseof 从结尾前 1 秒开始解码取一帧：直接 seek 到 duration-0.08
+            // 在部分封装（moov 在尾部 / 云端下载的 mp4）上会取不到帧，报「视频文件不可用」。
+            ProcessBuilder pb = "LAST".equals(normalizedMode)
+                    ? new ProcessBuilder(ffmpegPath, "-y", "-v", "error",
+                            "-sseof", "-1", "-i", video.toString(),
+                            "-frames:v", "1", "-q:v", "2", tmp.toString())
+                    : new ProcessBuilder(ffmpegPath, "-y", "-v", "error",
+                            "-ss", String.format(Locale.ROOT, "%.3f", seconds), "-i", video.toString(),
+                            "-frames:v", "1", "-q:v", "2", tmp.toString());
             pb.redirectErrorStream(true);
             int code = runProcess(pb);
             if (code != 0 || !Files.isRegularFile(tmp) || Files.size(tmp) == 0) {
@@ -782,6 +788,24 @@ public class AssetService {
         asset.setSource("GENERATED");
         assetMapper.insert(asset);
         return asset;
+    }
+
+    /**
+     * 生成产物上传云存储后，把资产地址换成公网地址。
+     *
+     * <p>生成流程是「先入库、再上云」：入库用本地地址，保证进程被杀时任务也能凭 resultAssetId
+     * 恢复；上云成功后再回来改这一行。节点回填（syncNode）读到的是这里的最终地址。
+     */
+    public void updateAssetUrl(Long assetId, String url) {
+        if (assetId == null || url == null || url.isBlank()) {
+            return;
+        }
+        Asset asset = assetMapper.selectById(assetId);
+        if (asset == null || url.equals(asset.getUrl())) {
+            return;
+        }
+        asset.setUrl(url);
+        assetMapper.updateById(asset);
     }
 
     public PageResult<AssetDtos.AssetView> list(Long userId, String type, Long projectId, long page, long size) {
