@@ -435,7 +435,11 @@ public class AssetService {
         } else if ("LAST".equals(normalizedMode)) {
             seconds = Math.max(0, probeDuration(video) - 0.08);
         } else {
-            seconds = time != null && Double.isFinite(time) ? Math.max(0, time) : 0;
+            // 播放到片尾再截「当前帧」时，时间可能正好等于/超过时长，
+            // 直接 -ss 到末尾会取不到帧；这里留 0.08 秒余量。
+            double duration = probeDuration(video);
+            double limit = Math.max(0, duration - 0.08);
+            seconds = time != null && Double.isFinite(time) ? Math.min(Math.max(0, time), limit) : 0;
         }
 
         Path tmp = null;
@@ -452,6 +456,14 @@ public class AssetService {
                             "-frames:v", "1", "-q:v", "2", tmp.toString());
             pb.redirectErrorStream(true);
             int code = runProcess(pb);
+            if ((code != 0 || !Files.isRegularFile(tmp) || Files.size(tmp) == 0) && !"LAST".equals(normalizedMode)) {
+                // 定位取帧失败时用结尾前 1 秒兜底再试一次（短视频/特殊封装的常见坑）
+                ProcessBuilder retry = new ProcessBuilder(ffmpegPath, "-y", "-v", "error",
+                        "-sseof", "-1", "-i", video.toString(),
+                        "-frames:v", "1", "-q:v", "2", tmp.toString());
+                retry.redirectErrorStream(true);
+                code = runProcess(retry);
+            }
             if (code != 0 || !Files.isRegularFile(tmp) || Files.size(tmp) == 0) {
                 throw BizException.badRequest("截取关键帧失败，请确认视频文件可用");
             }

@@ -1,5 +1,5 @@
 {
-  "version": "2.2.30",
-  "notes": "修复竖屏节点加载尺寸被 spec.min 放大成方形（176×313 不再变 384×313）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.30.zip"
+  "version": "2.2.31",
+  "notes": "修复视频播到片尾时截当前帧失败（时间越界自动收敛+兜底重试）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.31.zip"
 }
