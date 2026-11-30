@@ -71,7 +71,13 @@
       </div>
     </div>
 
-    <header v-if="type !== 'FRAME'" class="node-head" :class="{ outside: headOutside }">
+    <header
+      v-if="type !== 'FRAME'"
+      class="node-head"
+      :class="{ outside: headOutside }"
+      @click.stop="actions.selectOnly(id)"
+      @dblclick.stop
+    >
       <span class="kind">
         <el-icon :size="12"><component :is="spec.icon" /></el-icon>
         <em>{{ spec.label }}</em>

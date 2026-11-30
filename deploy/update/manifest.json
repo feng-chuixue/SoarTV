@@ -1,5 +1,5 @@
 {
-  "version": "2.2.12",
-  "notes": "默认模型弹层打开时显示按钮那个模型所在渠道，不再跳到第一个供应商",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.12.zip"
+  "version": "2.2.13",
+  "notes": "点击节点标题也选中并弹出提示词条；双击标题仍可改名",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.13.zip"
 }
