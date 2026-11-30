@@ -30,7 +30,9 @@ public final class ProjectDtos {
                               String status, long canvasCount, String role,
                               LocalDateTime createdAt, LocalDateTime updatedAt,
                               /** 绑定的云端项目 id：非空表示这是一个协同项目 */
-                              Long cloudProjectId) {
+                              Long cloudProjectId,
+                              /** 最后打开的画布 id：项目库再次进入时回到这张 */
+                              Long lastCanvasId) {
     }
 
     public record CanvasView(Long id, Long projectId, String name, String viewport, Integer sort, Integer version) {

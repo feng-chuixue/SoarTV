@@ -88,6 +88,15 @@ public class ProjectController {
         return ApiResponse.ok();
     }
 
+    /** 记录这个项目最后打开的画布。 */
+    @PutMapping("/projects/{id}/last-canvas")
+    public ApiResponse<Void> setLastCanvas(@PathVariable Long id, @RequestBody java.util.Map<String, Object> body) {
+        Object raw = body == null ? null : body.get("canvasId");
+        Long canvasId = raw == null ? null : Long.valueOf(String.valueOf(raw));
+        projectService.setLastCanvas(SecurityUtils.currentUserId(), id, canvasId);
+        return ApiResponse.ok(null);
+    }
+
     /** 项目下所有画布的媒体节点（@ 引用用），不查素材库。 */
     @GetMapping("/projects/{id}/media")
     public ApiResponse<List<java.util.Map<String, Object>>> media(@PathVariable Long id) {

@@ -27,6 +27,8 @@ export interface SessionView {
 }
 
 export interface ProjectView {
+  /** 最后打开的画布 id：项目库再次进入时回到这张 */
+  lastCanvasId?: number | null;
   id: number
   name: string
   description?: string | null

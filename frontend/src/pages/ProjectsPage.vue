@@ -232,12 +232,15 @@ async function openProject(project: ProjectView) {
       router.push(`/canvas/${created.id}`)
       return
     }
-    // 优先回到这个项目上次打开的画布；没有记录或画布已删就用第一张
-    let lastCanvasId = 0
-    try {
-      lastCanvasId = Number(localStorage.getItem(`soartv.lastCanvas.${project.id}`) || 0)
-    } catch {
-      lastCanvasId = 0
+    // 优先回到这个项目上次打开的画布；后端记录优先（换端口/重启不丢），
+    // 本机 localStorage 记录兜底，都没有或画布已删就用第一张。
+    let lastCanvasId = Number(project.lastCanvasId || 0)
+    if (!lastCanvasId) {
+      try {
+        lastCanvasId = Number(localStorage.getItem(`soartv.lastCanvas.${project.id}`) || 0)
+      } catch {
+        lastCanvasId = 0
+      }
     }
     const target = canvases.find((item) => item.id === lastCanvasId) ?? canvases[0]
     router.push(`/canvas/${target.id}`)

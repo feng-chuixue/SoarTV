@@ -1,5 +1,5 @@
 {
-  "version": "2.2.7",
-  "notes": "复制副本带旧产物；副本生成成功后清掉旧产物只留新生成",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.7.zip"
+  "version": "2.2.8",
+  "notes": "项目最后打开的画布改为后端持久化（重启/换端口不丢）；修复再进项目总回画布1",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.8.zip"
 }

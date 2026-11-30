@@ -72,6 +72,9 @@ export const projectApi = {
   remove: (id: number) => http.delete(`/projects/${id}`),
   canvases: (id: number) => unwrap<CanvasView[]>(http.get(`/projects/${id}/canvases`)),
   /** 项目下所有画布的媒体节点（@ 引用用）。 */
+  /** 记录项目最后打开的画布（后端持久化，App 重启不丢）。 */
+  setLastCanvas: (id: number, canvasId: number) =>
+    unwrap<void>(http.put(`/projects/${id}/last-canvas`, { canvasId })),
   media: (id: number) =>
     unwrap<Array<{ id: string; canvasId: number; canvasName: string; type: string; url: string; title: string }>>(
       http.get(`/projects/${id}/media`)

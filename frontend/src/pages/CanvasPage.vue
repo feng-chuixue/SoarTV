@@ -1878,12 +1878,14 @@ async function load() {
     const detail = await canvasApi.detail(canvasId.value)
     projectId.value = detail.canvas.projectId
     canvasName.value = detail.canvas.name
-    // 记住这个项目最后打开的画布：从项目库再进来时回到这张，而不是永远第一张
+    // 记住这个项目最后打开的画布：从项目库再进来时回到这张，而不是永远第一张。
+    // 后端持久化一份（App 重启端口变化时 localStorage 按 origin 隔离会丢，靠它兜底）。
     try {
       localStorage.setItem(`soartv.lastCanvas.${projectId.value}`, String(canvasId.value))
     } catch {
       // 隐身模式写不了，忽略
     }
+    void projectApi.setLastCanvas(projectId.value, canvasId.value).catch(() => {})
     // 角色决定能不能写；版本号决定这次保存会不会把别人的改动盖掉
     canvasRole.value = detail.role || 'OWNER'
     canvasVersion.value = detail.canvas.version ?? 0

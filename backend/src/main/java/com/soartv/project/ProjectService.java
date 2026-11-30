@@ -126,7 +126,25 @@ public class ProjectService {
         Map<Long, String> finalRoles = roles;
         return PageResult.of(result, p -> new ProjectDtos.ProjectView(p.getId(), p.getName(), p.getDescription(),
                 p.getCoverUrl(), p.getFolder(), p.getStatus(), finalCounts.getOrDefault(p.getId(), 0L),
-                roleOfMember(p, userId, finalRoles), p.getCreatedAt(), p.getUpdatedAt(), p.getCloudProjectId()));
+                roleOfMember(p, userId, finalRoles), p.getCreatedAt(), p.getUpdatedAt(), p.getCloudProjectId(), p.getLastCanvasId()));
+    }
+
+    /** 记录这个项目最后打开的画布（存在后端，App 重启/换端口也不会丢）。 */
+    public void setLastCanvas(Long userId, Long projectId, Long canvasId) {
+        requireProject(userId, projectId, ROLE_VIEWER);
+        if (canvasId == null) {
+            return;
+        }
+        Canvas canvas = canvasMapper.selectById(canvasId);
+        if (canvas == null || !projectId.equals(canvas.getProjectId())) {
+            return;
+        }
+        Project project = projectMapper.selectById(projectId);
+        if (project == null) {
+            return;
+        }
+        project.setLastCanvasId(canvasId);
+        projectMapper.updateById(project);
     }
 
     public ProjectDtos.ProjectView create(Long userId, ProjectDtos.CreateProjectRequest req) {
@@ -154,7 +172,7 @@ public class ProjectService {
 
         return new ProjectDtos.ProjectView(project.getId(), project.getName(), project.getDescription(),
                 project.getCoverUrl(), project.getFolder(), project.getStatus(), 1, ROLE_OWNER,
-                project.getCreatedAt(), project.getUpdatedAt(), project.getCloudProjectId());
+                project.getCreatedAt(), project.getUpdatedAt(), project.getCloudProjectId(), project.getLastCanvasId());
     }
 
     public ProjectDtos.ProjectView update(Long userId, Long projectId, ProjectDtos.UpdateProjectRequest req) {
@@ -182,7 +200,8 @@ public class ProjectService {
                 .eq(Canvas::getProjectId, projectId));
         return new ProjectDtos.ProjectView(project.getId(), project.getName(), project.getDescription(),
                 project.getCoverUrl(), project.getFolder(), project.getStatus(), canvasCount,
-                roleOf(userId, project), project.getCreatedAt(), project.getUpdatedAt(), project.getCloudProjectId());
+                roleOf(userId, project), project.getCreatedAt(), project.getUpdatedAt(), project.getCloudProjectId(),
+                project.getLastCanvasId());
     }
 
     @Transactional

@@ -22,6 +22,8 @@ public class Project {
     private String coverUrl;
     private String folder;
     private String status;
+    /** 这个项目最后打开的画布：从项目库再进来时用它恢复，避免总是画布 1。 */
+    private Long lastCanvasId;
     @TableLogic
     private Integer deleted;
     private LocalDateTime createdAt;
