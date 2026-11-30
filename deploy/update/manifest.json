@@ -1,5 +1,5 @@
 {
-  "version": "2.1.6",
-  "notes": "视频工具条：音频分离/视频截取改名并调序；截取片段选中不再弹提示词条",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.1.6.zip"
+  "version": "2.1.7",
+  "notes": "@ 引用弹层可滚动，项目资产多时不再显示不全",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.1.7.zip"
 }

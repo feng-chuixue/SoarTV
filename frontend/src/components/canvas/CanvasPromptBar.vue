@@ -2187,6 +2187,8 @@ function run() {
   left: 0;
   right: 0;
   bottom: calc(100% + 6px);
+  display: flex;
+  flex-direction: column;
   max-height: 340px;
   overflow: hidden;
   border: 1px solid var(--cv-node-border-hover);
@@ -2215,8 +2217,11 @@ function run() {
 }
 
 .pm-list {
-  max-height: 290px;
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
   overflow: auto;
+  overscroll-behavior: contain;
   padding: 4px 6px 8px;
 }
 
