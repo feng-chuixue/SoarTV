@@ -1177,7 +1177,14 @@ function mediaLabel(type: string) {
 }
 
 function addReference(item: MediaOption) {
-  if (refs.value.some((ref) => ref.url === item.url)) {
+  const sameUrl = refs.value.find((ref) => ref.url === item.url)
+  if (sameUrl) {
+    // 同一素材换了引用 id（例如从旧节点 id 换成项目画布节点 id）：
+    // 参考列表里的 id 必须跟 @[ref:...] 同步，否则生成时会报「找不到对应素材」。
+    if (item.id && sameUrl.id !== item.id) {
+      sameUrl.id = item.id
+      actions.commit()
+    }
     menu.value = null
     return
   }

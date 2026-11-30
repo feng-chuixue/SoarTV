@@ -1,5 +1,5 @@
 {
-  "version": "2.2.0",
-  "notes": "@ 引用改为项目全部画布的图片/视频/音频节点（新增项目媒体接口），不查素材库",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.0.zip"
+  "version": "2.2.1",
+  "notes": "修复 @ 引用同素材换了 id 后报找不到素材（参考列表 id 自动同步）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.1.zip"
 }
