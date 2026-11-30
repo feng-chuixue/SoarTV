@@ -1211,7 +1211,9 @@ const activeGroupName = computed(() => {
   if (modelGroup.value) {
     return modelGroup.value
   }
-  const current = models.value.find((item) => item.modelKey === props.data.modelKey)
+  // 与按钮上显示的模型保持同一个分组：节点没指定模型时按钮显示的是默认模型，
+  // 弹层也必须打开默认模型所在的分组，而不是列表里的第一个供应商。
+  const current = modelButtonModel.value
   return current ? splitModel(current).group : modelGroups.value[0]?.name ?? ''
 })
 
