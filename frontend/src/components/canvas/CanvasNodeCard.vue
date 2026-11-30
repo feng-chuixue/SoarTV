@@ -1205,14 +1205,16 @@ const tools = computed<NodeTool[]>(() => {
     if (props.data.type === 'VIDEO') {
       // 对齐参考产品：关键帧截取 / 视频处理都做成下拉胶囊。
       list.push({ id: 'frames', label: '关键帧截取', icon: Camera, dropdown: 'frames', run: () => {} })
-      list.push({ id: 'extract-audio', label: '音视频分离', icon: Scissor, run: () => actions.extractAudio(props.id) })
+      list.push({ id: 'extract-audio', label: '音频分离', icon: Scissor, run: () => actions.extractAudio(props.id) })
+      // 视频截取紧跟在音频分离右边
+      list.push({ id: 'trim', label: '视频截取', icon: Crop, run: () => actions.openTrim(props.id) })
       list.push({ id: 'upscale', label: '超分', icon: MagicStick, run: () => actions.upscale(props.id) })
     }
     list.push({ id: 'download', label: '下载', icon: Download, run: () => actions.download(props.id) })
-    if (isClip) {
-      // 音视频节点：按时间区间截取，替代「存素材」。
+    if (props.data.type === 'AUDIO') {
+      // 音频节点：按时间区间截取，替代「存素材」。
       list.push({ id: 'trim', label: '截取', icon: Crop, run: () => actions.openTrim(props.id) })
-    } else {
+    } else if (!isClip) {
       list.push({
         id: 'save',
         label: props.data.assetId ? '已入库' : '存素材',

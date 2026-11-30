@@ -168,6 +168,8 @@ export interface CanvasNodeData {
   uploaded?: boolean
   /** 加工产物（音视频分离出的音频等）：选中时不出提示词条（已经是成品） */
   extracted?: boolean
+  /** 截取产生的片段：成品素材，选中时不弹提示词条 */
+  trimmed?: boolean
   jobId: number | null
   progress: number
   error: string

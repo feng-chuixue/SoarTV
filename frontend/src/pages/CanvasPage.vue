@@ -1451,7 +1451,7 @@ const promptNode = computed<Node | null>(() => {
   // 本地上传的素材节点没有要生成的提示词，选中只做查看/整理，不弹提示词条；
   // 音视频分离出来的音频是成品，同样不需要提示词条
   const data = node.data as CanvasNodeData
-  if (data.uploaded || data.extracted) {
+  if (data.uploaded || data.extracted || data.trimmed) {
     return null
   }
   // 音频节点只有「新建的空节点」才需要提示词条（用来生成配音）；
@@ -5217,7 +5217,9 @@ async function applyTrim(start: number, end: number) {
       title: `${title} · 截取 ${range}`,
       url: asset.url,
       assetId: asset.id,
-      status: 'DONE'
+      status: 'DONE',
+      // 截取出来的是成品片段：选中时不要再弹提示词条
+      trimmed: true
     }, pos)
     connectNodes(node.id, newId)
     fitNodeToMedia(newId)
