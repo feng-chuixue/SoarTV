@@ -791,9 +791,11 @@ public class AssetService {
             query.eq(Asset::getType, type.toUpperCase());
         }
         if (projectId != null) {
-            query.eq(Asset::getProjectId, projectId);
+            // 「存素材」收进的是跨项目公用库（project_id 为空），项目视图要把它们一起带上，
+            // 否则画布2 里根本 @ 不到画布1 存过的素材。
+            query.apply("(project_id = {0} OR project_id IS NULL)", projectId);
         }
-        Page<Asset> result = assetMapper.selectPage(new Page<>(page, Math.min(size, 100)), query);
+        Page<Asset> result = assetMapper.selectPage(new Page<>(page, Math.min(size, 500)), query);
         return PageResult.of(result, this::toView);
     }
 
@@ -801,13 +803,14 @@ public class AssetService {
      * 协作项目里的素材：不按上传者过滤，成员都能看到同一个项目下别人传的文件。
      * 调用方必须先做项目成员校验（Controller 里已做）。
      */
-    public PageResult<AssetDtos.AssetView> listInProject(Long projectId, String type, long page, long size) {
+    public PageResult<AssetDtos.AssetView> listInProject(Long userId, Long projectId, String type, long page, long size) {
         LambdaQueryWrapper<Asset> query = new LambdaQueryWrapper<Asset>()
-                .eq(Asset::getProjectId, projectId).orderByDesc(Asset::getCreatedAt);
+                .apply("(project_id = {0} OR (project_id IS NULL AND user_id = {1}))", projectId, userId)
+                .orderByDesc(Asset::getCreatedAt);
         if (type != null && !type.isBlank()) {
             query.eq(Asset::getType, type.toUpperCase());
         }
-        Page<Asset> result = assetMapper.selectPage(new Page<>(page, Math.min(size, 100)), query);
+        Page<Asset> result = assetMapper.selectPage(new Page<>(page, Math.min(size, 500)), query);
         return PageResult.of(result, this::toView);
     }
 

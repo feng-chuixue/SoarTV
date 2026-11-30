@@ -5546,7 +5546,7 @@ async function loadProjectAssets() {
     return
   }
   try {
-    const result = await assetApi.list({ projectId: projectId.value, page: 1, size: 200 })
+    const result = await assetApi.list({ projectId: projectId.value, page: 1, size: 500 })
     projectAssets.value = result.records
   } catch {
     projectAssets.value = []

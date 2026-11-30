@@ -37,7 +37,7 @@ public class AssetController {
         if (projectId != null) {
             // 项目素材是成员共享的：先确认是成员，再按项目维度查（不按上传者过滤）
             projectService.requireProject(userId, projectId, ProjectService.ROLE_VIEWER);
-            return ApiResponse.ok(assetService.listInProject(projectId, type, page, size));
+            return ApiResponse.ok(assetService.listInProject(userId, projectId, type, page, size));
         }
         return ApiResponse.ok(assetService.list(userId, type, null, page, size));
     }
