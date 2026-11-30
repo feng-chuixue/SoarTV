@@ -691,6 +691,15 @@
       <template #header>
         <div class="np-head">
           <span class="np-title">{{ previewData?.title || '产物预览' }}</span>
+          <button
+            v-if="previewData?.type === 'VIDEO' && previewNodeId"
+            type="button"
+            class="np-btn"
+            title="截取当前播放位置的关键帧，放到画布上"
+            @click="previewExtractFrame"
+          >
+            关键帧截取
+          </button>
           <button type="button" class="np-close" title="关闭" @click="previewOpen = false">
             <el-icon :size="16"><Close /></el-icon>
           </button>
@@ -719,7 +728,13 @@
           draggable="false"
           :style="previewImageStyle"
         />
-        <video v-else-if="previewData.type === 'VIDEO'" :src="previewData.url" controls autoplay />
+        <video
+          v-else-if="previewData.type === 'VIDEO'"
+          ref="previewVideoRef"
+          :src="previewData.url"
+          controls
+          autoplay
+        />
         <audio v-else-if="previewData.type === 'AUDIO'" :src="previewData.url" controls autoplay />
       </div>
       <p v-else class="np-empty">这个节点还没有产物。</p>
@@ -4741,6 +4756,19 @@ function openAssetsForNode() {
 /* ---------- 节点产物预览 / 节点信息 ---------- */
 
 const previewOpen = ref(false)
+/** 预览里的 video 元素：截取关键帧要取当前播放时间。 */
+const previewVideoRef = ref<HTMLVideoElement | null>(null)
+
+/** 预览弹窗里：截取当前播放位置的关键帧。 */
+async function previewExtractFrame() {
+  const nodeId = previewNodeId.value
+  if (!nodeId) {
+    return
+  }
+  const time = previewVideoRef.value?.currentTime ?? 0
+  previewOpen.value = false
+  await extractFrameNode(nodeId, 'CURRENT', Math.max(0, time))
+}
 const infoOpen = ref(false)
 const previewData = ref<CanvasNodeData | null>(null)
 /** 预览是从哪个节点打开的：版本胶片条要用它回写节点（素材预览没有节点，为 null）。 */
@@ -5112,7 +5140,7 @@ const FRAME_LABELS: Record<'CURRENT' | 'FIRST' | 'LAST', string> = {
 }
 
 /** 视频关键帧截取：生成图片节点，并补一条 视频 → 图片 的关联线。 */
-async function extractFrameNode(nodeId: string, mode: 'CURRENT' | 'FIRST' | 'LAST') {
+async function extractFrameNode(nodeId: string, mode: 'CURRENT' | 'FIRST' | 'LAST', time?: number) {
   if (extractingFrame.value) {
     return
   }
@@ -5124,7 +5152,11 @@ async function extractFrameNode(nodeId: string, mode: 'CURRENT' | 'FIRST' | 'LAS
   extractingFrame.value = true
   try {
     const title = (node.data.title as string) || '视频'
-    const asset = await assetApi.extractFrame(node.data.url, `${title} · ${FRAME_LABELS[mode]}`, mode)
+    // 预览里截取的是「当前播放到的那一帧」：名称带上时间，方便区分
+    const label = mode === 'CURRENT' && Number.isFinite(time)
+      ? `当前帧 ${formatClock(Math.max(0, time as number))}`
+      : FRAME_LABELS[mode]
+    const asset = await assetApi.extractFrame(node.data.url, `${title} · ${label}`, mode, time)
     const videoSpec = specOf('VIDEO')
     const imageSpec = specOf('IMAGE')
     const videoW = Number(String((node.style as Record<string, unknown> | undefined)?.width ?? '').replace('px', '')) || videoSpec.size.width
@@ -5135,14 +5167,14 @@ async function extractFrameNode(nodeId: string, mode: 'CURRENT' | 'FIRST' | 'LAS
       y: (node.position?.y ?? 0) + videoH + 20 + childCount * 60 + imageSpec.size.height / 2
     }
     const imageId = addNode('IMAGE', {
-      title: `${title} · ${FRAME_LABELS[mode]}`,
+      title: `${title} · ${label}`,
       url: asset.url,
       assetId: asset.id,
       status: 'DONE'
     }, pos)
     connectNodes(nodeId, imageId)
     fitNodeToMedia(imageId)
-    ElMessage.success(`${FRAME_LABELS[mode]}已截取，已放到画布并连接视频节点`)
+    ElMessage.success(`${label}已截取，已放到画布并连接视频节点`)
   } catch (e) {
     notifyError(apiErrorMessage(e))
   } finally {
