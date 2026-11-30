@@ -3801,7 +3801,11 @@ function cloneNodesWithEdges(sourceIds: string[], offset: { x: number; y: number
         target: idMap.get(edge.target) ?? edge.target
       })
     } else if (copiedSet.has(edge.target) && !copiedSet.has(edge.source) && nodeExists(edge.source)) {
+      // 上游 → 副本：把源节点上游的连线也接到副本上
       newEdges.push({ ...edge, id: edgeId(), target: idMap.get(edge.target) ?? edge.target })
+    } else if (copiedSet.has(edge.source) && !copiedSet.has(edge.target) && nodeExists(edge.target)) {
+      // 副本 → 下游：下游连线也带到副本上
+      newEdges.push({ ...edge, id: edgeId(), source: idMap.get(edge.source) ?? edge.source })
     }
   })
   edges.value.push(...newEdges)
