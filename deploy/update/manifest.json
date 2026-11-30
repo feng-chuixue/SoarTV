@@ -1,5 +1,5 @@
 {
-  "version": "2.2.19",
-  "notes": "移除设置里的默认生成参数卡片",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.19.zip"
+  "version": "2.2.20",
+  "notes": "复制粘贴（⌘C/⌘V）也带上源节点的上下游连线",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.20.zip"
 }

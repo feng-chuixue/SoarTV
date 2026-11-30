@@ -3951,6 +3951,33 @@ function pasteClipboard() {
     })
   })
 
+  // 粘贴集合以外的连线（源节点的上游/下游）也带到副本上：
+  // 之前只复制「两端都选中」的边，粘贴出来的副本和原来连着的节点就断开了。
+  const pastedIds = new Set(clip.nodes.map((item) => item.id))
+  const addedPairs = new Set(edges.value.map((edge) => `${edge.source}->${edge.target}`))
+  edges.value.forEach((edge) => {
+    const sourceIn = pastedIds.has(edge.source)
+    const targetIn = pastedIds.has(edge.target)
+    if (!sourceIn && !targetIn) {
+      return
+    }
+    if (sourceIn && targetIn) {
+      // 集合内部的边前面已经复制过
+      return
+    }
+    const source = idMap.get(edge.source) ?? edge.source
+    const target = idMap.get(edge.target) ?? edge.target
+    if (!nodes.value.some((item) => item.id === source) || !nodes.value.some((item) => item.id === target)) {
+      return
+    }
+    const pair = `${source}->${target}`
+    if (addedPairs.has(pair)) {
+      return
+    }
+    addedPairs.add(pair)
+    edges.value.push({ ...edge, id: edgeId(), source, target })
+  })
+
   linkCopiedReferences(newIds)
   applySelection(newIds)
   commit()
