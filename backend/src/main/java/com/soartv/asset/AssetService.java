@@ -445,24 +445,31 @@ public class AssetService {
         Path tmp = null;
         try {
             tmp = Files.createTempFile("soartv-frame-", ".jpg");
-            // 尾帧用 -sseof 从结尾前 1 秒开始解码取一帧：直接 seek 到 duration-0.08
-            // 在部分封装（moov 在尾部 / 云端下载的 mp4）上会取不到帧，报「视频文件不可用」。
-            ProcessBuilder pb = "LAST".equals(normalizedMode)
+            // 尾帧要取「真正的最后一帧」：从结尾前 0.1 秒解码，剩下基本就最后一两帧；
+            // -sseof -1 取到的是结尾前一秒，画面不是片尾。
+            String lastSeek = "LAST".equals(normalizedMode) ? "-0.1" : null;
+            ProcessBuilder pb = lastSeek != null
                     ? new ProcessBuilder(ffmpegPath, "-y", "-v", "error",
-                            "-sseof", "-1", "-i", video.toString(),
+                            "-sseof", lastSeek, "-i", video.toString(),
                             "-frames:v", "1", "-q:v", "2", tmp.toString())
                     : new ProcessBuilder(ffmpegPath, "-y", "-v", "error",
                             "-ss", String.format(Locale.ROOT, "%.3f", seconds), "-i", video.toString(),
                             "-frames:v", "1", "-q:v", "2", tmp.toString());
             pb.redirectErrorStream(true);
             int code = runProcess(pb);
-            if ((code != 0 || !Files.isRegularFile(tmp) || Files.size(tmp) == 0) && !"LAST".equals(normalizedMode)) {
-                // 定位取帧失败时用结尾前 1 秒兜底再试一次（短视频/特殊封装的常见坑）
+            boolean failed = code != 0 || !Files.isRegularFile(tmp) || Files.size(tmp) == 0;
+            // 取不到帧就逐步放宽 seek（短视频、特殊封装、结尾关键帧稀疏都会遇到）：
+            // 尾帧 -0.1 → -0.5 → -1，普通当前帧 → 结尾前 1 秒兜底。
+            for (String fallback : "LAST".equals(normalizedMode) ? List.of("-0.5", "-1") : List.of("-1")) {
+                if (!failed) {
+                    break;
+                }
                 ProcessBuilder retry = new ProcessBuilder(ffmpegPath, "-y", "-v", "error",
-                        "-sseof", "-1", "-i", video.toString(),
+                        "-sseof", fallback, "-i", video.toString(),
                         "-frames:v", "1", "-q:v", "2", tmp.toString());
                 retry.redirectErrorStream(true);
                 code = runProcess(retry);
+                failed = code != 0 || !Files.isRegularFile(tmp) || Files.size(tmp) == 0;
             }
             if (code != 0 || !Files.isRegularFile(tmp) || Files.size(tmp) == 0) {
                 throw BizException.badRequest("截取关键帧失败，请确认视频文件可用");

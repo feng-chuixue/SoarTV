@@ -1,5 +1,5 @@
 {
-  "version": "2.2.36",
-  "notes": "引用 token 改用素材 url：改名/同名都不会失效",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.36.zip"
+  "version": "2.2.37",
+  "notes": "截取尾帧改为结尾前 0.1 秒（真正的最后一帧附近），失败自动放宽",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.37.zip"
 }
