@@ -1,5 +1,5 @@
 {
-  "version": "2.2.27",
-  "notes": "离开画布前立刻保存未落盘改动；加载保留节点尺寸（9:16 不再变横屏）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.27.zip"
+  "version": "2.2.28",
+  "notes": "新建节点沿用上一个媒体节点的画幅/清晰度/时长/数量",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.28.zip"
 }

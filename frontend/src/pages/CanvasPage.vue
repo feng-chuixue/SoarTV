@@ -3101,12 +3101,31 @@ function addNode(type: string, preset: Partial<CanvasNodeData> = {}, position?: 
       : { x: 120, y: 120 }
   const offset = (nodes.value.length % 5) * 26
   const id = `${type.toLowerCase()}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`
+  // 新建节点沿用「上一个媒体节点」的生成参数（画幅/清晰度/时长/数量）：
+  // 在一排 9:16 竖屏镜头里新加一个，不该又回到 16:9。
+  const reference = [...nodes.value]
+    .reverse()
+    .find((item) => ['IMAGE', 'VIDEO', 'AUDIO'].includes(item.data?.type))
+  const inherited: Partial<CanvasNodeData> = {}
+  if (reference && ['IMAGE', 'VIDEO', 'AUDIO'].includes(type)) {
+    const refData = reference.data as CanvasNodeData
+    if (refData.size) inherited.size = refData.size
+    if (refData.quality) inherited.quality = refData.quality
+    if (refData.duration) inherited.duration = refData.duration
+    if (refData.count) inherited.count = refData.count
+  }
   const node: Node = {
     id,
     type,
     position: { x: Math.round(center.x - size.width / 2 + offset), y: Math.round(center.y - size.height / 2 + offset) },
     style: { width: `${size.width}px`, height: `${size.height}px` },
-    data: { ...defaultData(type), title: '', ...preset, createdBy: preset.createdBy ?? creatorTag() }
+    data: {
+      ...defaultData(type),
+      title: '',
+      ...inherited,
+      ...preset,
+      createdBy: preset.createdBy ?? creatorTag()
+    }
   }
   // 选中态以 Vue Flow 的 node.selected 为准：直接在模型节点上标记，
   // 否则下方 selected 位图 watcher 会用全 false 位图把选中清掉，新节点不出浮层。
