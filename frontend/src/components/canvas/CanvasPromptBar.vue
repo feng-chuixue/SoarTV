@@ -102,6 +102,7 @@
         v-for="(item, index) in displayRefs"
         :key="`${item.id}-${index}`"
         class="ref-chip"
+        :class="{ 'ref-hot': hoverChipUrl && item.url === hoverChipUrl }"
         :title="item.name || '点击放大查看'"
       >
         <img
@@ -137,10 +138,12 @@
       :data-placeholder="placeholder"
       :style="
         editorOpen
-          ? { fontSize: `${editorFontSize}px`, height: '46vh' }
+          ? { fontSize: `${editorFontSize}px`, height: '64vh' }
           : { fontSize: `${fontSize}px`, height: `${boxHeight}px` }
       "
       @input="onRichInput"
+      @pointerover="onEditorPointerOver"
+      @pointerout="onEditorPointerOut"
       @blur="onPromptBlur"
       @keydown="onRichKeydown"
       @keydown.esc.stop="onEditorEscape"
@@ -640,6 +643,10 @@ function makeChip(title: string, url?: string, type?: string, token?: string): H
   if (token) {
     chip.dataset.mentionToken = token
   }
+  // 记录素材地址：删除 chip / hover 联动时按 url 精确对应，标题重名也不会错
+  if (url) {
+    chip.dataset.mentionUrl = url
+  }
   const kind = (type || 'IMAGE').toUpperCase()
   if (url && kind === 'IMAGE') {
     const img = document.createElement('img')
@@ -671,7 +678,7 @@ function renderRich() {
     return
   }
   // 外部数据重建（切节点/切版本）：chip 集合以新文本为准，不做「消失删除」diff
-  previousChipTitles.clear()
+  previousChips.clear()
   const text = editorText.value
   const titles = mentionTitles.value
   el.innerHTML = ''
@@ -829,11 +836,44 @@ function updateMentionPos() {
   }
 }
 
-/** 上一次 DOM 里的 chip 标题集合：用来发现「自动还原出来的 chip」和「被删掉的 chip」。 */
-const previousChipTitles = new Set<string>()
+/** 鼠标停在文本里的 @chip 上时，上面参考条对应的高亮。 */
+const hoverChipUrl = ref('')
+
+function onEditorPointerOver(event: PointerEvent) {
+  const chip = (event.target as HTMLElement | null)?.closest?.('.mention-chip') as HTMLElement | null
+  if (!chip) {
+    return
+  }
+  const url = chip.dataset.mentionUrl || ''
+  const title = chip.dataset.mention || ''
+  const media = url ? mediaByUrl(url) : titleIndex.value.get(title)
+  hoverChipUrl.value = media?.url || url
+}
+
+function onEditorPointerOut(event: PointerEvent) {
+  const chip = (event.target as HTMLElement | null)?.closest?.('.mention-chip')
+  if (chip) {
+    hoverChipUrl.value = ''
+  }
+}
+
+/** 上一次 DOM 里的 chip：key 优先用素材 url（标题可能重名）。 */
+const previousChips = new Map<string, { url: string; title: string }>()
+
+function mediaByUrl(url: string) {
+  if (!url) {
+    return null
+  }
+  return (
+    refs.value.find((item) => item.url === url) ??
+    linked.value.find((item) => item.url === url) ??
+    mediaNodes.value.find((item) => item.url === url) ??
+    null
+  )
+}
 
 /**
- * 文本里的 @chip 与参考列表保持一致：
+ * 文本里的 @chip 与参考列表保持一致（图片/视频/音频都按 url 对齐）：
  * - 文本里自动还原出来的 chip（手打 / 粘贴的 @标题）补进参考并补连线；
  * - chip 被删掉时，同步移除参考、断开连线。
  */
@@ -842,53 +882,66 @@ function syncChipReferences() {
   if (!el) {
     return
   }
-  const current = new Set<string>()
+  const current = new Map<string, { url: string; title: string }>()
   el.querySelectorAll('.mention-chip').forEach((chip) => {
+    const url = (chip as HTMLElement).dataset.mentionUrl || ''
     const title = (chip as HTMLElement).dataset.mention || ''
-    if (title) {
-      current.add(title)
+    const key = url || `title:${title}`
+    if (url || title) {
+      current.set(key, { url, title })
     }
   })
   let changed = false
-  // 消失的 chip：移除参考 + 断连线
-  for (const title of previousChipTitles) {
-    if (current.has(title)) {
+  // 消失的 chip：移除参考 + 断连线（url 优先，标题兜底）
+  for (const [key, info] of previousChips) {
+    if (current.has(key)) {
       continue
     }
-    const media = titleIndex.value.get(title)
-    if (!media) {
+    const media = mediaByUrl(info.url) ?? titleIndex.value.get(info.title)
+    const url = media?.url || info.url
+    if (!url) {
       continue
     }
-    const index = refs.value.findIndex((item) => item.url === media.url)
+    const index = refs.value.findIndex((item) => item.url === url)
     if (index >= 0) {
       refs.value.splice(index, 1)
       changed = true
     }
-    const node = mediaNodes.value.find((item) => item.url === media.url)
+    const node = mediaNodes.value.find((item) => item.url === url)
     if (node) {
       actions.cutLink(node.id, props.nodeKey)
     }
   }
   // 新增的 chip（文本里自动还原的）：补进参考并补连线
-  for (const title of current) {
-    if (previousChipTitles.has(title)) {
+  for (const [key, info] of current) {
+    if (previousChips.has(key)) {
       continue
     }
-    const media = titleIndex.value.get(title)
-    if (!media) {
+    const media = info.url ? mediaByUrl(info.url) : titleIndex.value.get(info.title)
+    const url = media?.url || info.url
+    if (!url) {
       continue
     }
-    if (!refs.value.some((item) => item.url === media.url)) {
-      refs.value.push({ id: media.id, type: media.type, url: media.url, name: media.title || title })
-      const node = mediaNodes.value.find((item) => item.url === media.url)
+    if (!refs.value.some((item) => item.url === url)) {
+      const node = mediaNodes.value.find((item) => item.url === url)
+      refs.value.push({
+        id: media?.id || node?.id || url,
+        type: media?.type || node?.type || 'IMAGE',
+        url,
+        name: (media as { title?: string; name?: string } | null)?.title
+          || (media as { name?: string } | null)?.name
+          || info.title
+          || (node as { title?: string } | null)?.title
+          || ''
+      })
       if (node) {
         actions.ensureLink(node.id, props.nodeKey)
       }
       changed = true
     }
   }
-  previousChipTitles.clear()
-  current.forEach((title) => previousChipTitles.add(title))
+  previousChips.clear()
+  current.forEach((value, key) => previousChips.set(key, value))
   if (changed) {
     actions.commit()
   }
@@ -2124,6 +2177,11 @@ function run() {
   color: var(--cv-accent);
   font-size: 9px;
   line-height: 14px;
+}
+
+.ref-chip.ref-hot {
+  border-color: var(--cv-accent, #b39bff);
+  box-shadow: 0 0 0 2px var(--cv-accent-soft, rgba(167, 139, 250, 0.35));
 }
 
 .ref-chip {
