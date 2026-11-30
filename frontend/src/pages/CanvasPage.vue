@@ -4321,6 +4321,9 @@ function collectContext(nodeId: string) {
     if (compiled.errors.length) {
       throw new Error(compiled.errors[0])
     }
+    if (compiled.warnings.length) {
+      ElMessage.warning(compiled.warnings[0])
+    }
     params.references = compiled.references
     prompt = compiled.legend ? `${compiled.legend}\n\n${compiled.prompt}` : compiled.prompt
   }

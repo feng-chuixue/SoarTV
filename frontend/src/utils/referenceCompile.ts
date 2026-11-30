@@ -28,6 +28,8 @@ export interface CompileResult {
   references: ReferenceItemFull[]
   legend: string
   errors: string[]
+  /** 失效的引用：已从提示词里移除，不阻断生成 */
+  warnings: string[]
 }
 
 interface MentionEvent {
@@ -151,15 +153,17 @@ export function compilePromptReferences(
   }
 
   const errors: string[] = []
+  const warnings: string[] = []
   let out = text
   // 从后往前替换，前面的位置不受影响
   for (const event of [...events].reverse()) {
     if (event.ref) {
       out = `${out.slice(0, event.start)}@${labels.get(keyOf(event.ref))}${out.slice(event.end)}`
     } else if (event.missingToken) {
-      errors.push(
-        `提示词里的引用「${event.missingToken}」找不到对应素材（可能已删除或移出参考），请重新选择后再生成`
-      )
+      // 引用对不上（素材被移出参考 / 旧 token）：把这段 token 从提示词里删掉，
+      // 只给提示，不阻断生成——素材本身还在，需要时重新 @ 一次即可。
+      out = `${out.slice(0, event.start)}${out.slice(event.end)}`
+      warnings.push(`提示词里的引用「${event.missingToken}」已失效，已自动移除；需要的话重新 @ 一次该素材`)
     }
   }
 
@@ -169,5 +173,5 @@ export function compilePromptReferences(
   })
   const legend = legendLines.length ? `【参考素材对照】\n${legendLines.join('\n')}` : ''
 
-  return { prompt: out, references: ordered, legend, errors }
+  return { prompt: out, references: ordered, legend, errors, warnings }
 }

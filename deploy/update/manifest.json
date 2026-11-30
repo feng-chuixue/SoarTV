@@ -1,5 +1,5 @@
 {
-  "version": "2.2.24",
-  "notes": "节点显示尺寸跟生成画幅一致：选 9:16 就是竖屏",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.24.zip"
+  "version": "2.2.25",
+  "notes": "失效的 @ 引用自动从提示词移除并提示，不再阻断生成",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.25.zip"
 }
