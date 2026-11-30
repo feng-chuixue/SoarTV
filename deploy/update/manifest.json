@@ -1,5 +1,5 @@
 {
-  "version": "2.2.20",
-  "notes": "复制粘贴（⌘C/⌘V）也带上源节点的上下游连线",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.20.zip"
+  "version": "2.2.21",
+  "notes": "空节点重新进入画布保持保存的尺寸，不再被生成画幅改回横屏",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.21.zip"
 }

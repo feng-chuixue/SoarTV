@@ -1827,11 +1827,12 @@ function toFlowNode(node: CanvasNodeDto): Node {
   const spec = specOf(kind)
   let width = node.width && node.width >= spec.min.width ? Math.round(node.width) : spec.size.width
   let height = node.height && node.height >= spec.min.height ? Math.round(node.height) : spec.size.height
-  // 媒体节点按产物真实比例（没有则用生成画幅）同时校正宽高：横屏基准宽 352，竖屏为一半 176。
+  // 只有「真实产物尺寸」（mediaSize）才覆盖保存的宽高；
+  // 生成画幅（data.size）只用于没有产物的空节点兜底，不能覆盖用户调过的节点尺寸，
+  // 否则空节点从竖屏返回项目再进来会被改回横屏。
   if (VERSIONED_TYPES.has(kind)) {
     const data = node.data as CanvasNodeData | null
-    const size = data?.mediaSize || data?.size
-    const display = mediaDisplaySize(size)
+    const display = mediaDisplaySize(data?.mediaSize)
     if (display) {
       width = display.width
       height = display.height
