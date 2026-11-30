@@ -73,6 +73,20 @@
             <article v-for="(item, index) in commonPrompts[commonCapability]" :key="index" class="common-item">
               <input v-model="item.label" class="common-name" placeholder="显示名称，例如 三视图" />
               <textarea v-model="item.text" class="common-text" rows="3" placeholder="填写完整提示词，点击节点上的通用提示词时会插入到正文最上方" />
+              <div class="common-order">
+                <button
+                  type="button"
+                  title="上移"
+                  :disabled="index === 0"
+                  @click="moveCommonPrompt(index, -1)"
+                >↑</button>
+                <button
+                  type="button"
+                  title="下移"
+                  :disabled="index === (commonPrompts[commonCapability]?.length ?? 1) - 1"
+                  @click="moveCommonPrompt(index, 1)"
+                >↓</button>
+              </div>
               <button type="button" class="common-del" title="删除这条" @click="removeCommonPrompt(index)">删除</button>
             </article>
             <p v-if="!commonPrompts[commonCapability]?.length" class="empty">
@@ -724,6 +738,20 @@ function removeCommonPrompt(index: number) {
   commonPrompts[commonCapability.value].splice(index, 1)
 }
 
+/** 上移/下移一条通用提示词：数组顺序就是保存顺序，节点下拉按这个顺序展示。 */
+function moveCommonPrompt(index: number, delta: number) {
+  const list = commonPrompts[commonCapability.value]
+  if (!list) {
+    return
+  }
+  const target = index + delta
+  if (target < 0 || target >= list.length) {
+    return
+  }
+  const [item] = list.splice(index, 1)
+  list.splice(target, 0, item)
+}
+
 async function saveCommonPrompts() {
   for (const cap of COMMON_PROMPT_CAPABILITIES) {
     const invalid = (commonPrompts[cap] ?? []).some((item) => !item.label.trim() || !item.text.trim())
@@ -1013,7 +1041,7 @@ function formatBytes(bytes: number) {
 
 .common-item {
   display: grid;
-  grid-template-columns: minmax(140px, 180px) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(140px, 180px) minmax(0, 1fr) auto auto;
   gap: 10px;
   align-items: start;
 }
@@ -1040,6 +1068,33 @@ function formatBytes(bytes: number) {
   min-height: 66px;
   resize: vertical;
   line-height: 1.6;
+}
+
+.common-order {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.common-order button {
+  width: 30px;
+  height: 22px;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.1));
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted, #8a8f99);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.common-order button:hover:not(:disabled) {
+  color: var(--text, #e6e6e6);
+  border-color: var(--accent, #7a5cff);
+}
+
+.common-order button:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 
 .common-del {
