@@ -3092,15 +3092,6 @@ function normalizeAudioNodeSizes() {
 function addNode(type: string, preset: Partial<CanvasNodeData> = {}, position?: { x: number; y: number },
                  sizeOverride?: { width: number; height: number }) {
   const spec = specOf(type)
-  const size = sizeOverride ?? (type === 'AUDIO' ? AUDIO_NODE_SIZE : referenceNodeSize() ?? spec.size)
-  const rect = stageRef.value?.getBoundingClientRect()
-  const center = position
-    ? position
-    : rect
-      ? screenToFlowCoordinate({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
-      : { x: 120, y: 120 }
-  const offset = (nodes.value.length % 5) * 26
-  const id = `${type.toLowerCase()}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`
   // 新建节点沿用「上一个媒体节点」的生成参数（画幅/清晰度/时长/数量）：
   // 在一排 9:16 竖屏镜头里新加一个，不该又回到 16:9。
   const reference = [...nodes.value]
@@ -3114,6 +3105,17 @@ function addNode(type: string, preset: Partial<CanvasNodeData> = {}, position?: 
     if (refData.duration) inherited.duration = refData.duration
     if (refData.count) inherited.count = refData.count
   }
+  // 节点尺寸跟着继承来的画幅走：9:16 就建竖屏节点，别出现「显示 9:16、节点是横屏」。
+  const inheritedDisplay = inherited.size ? mediaDisplaySize(inherited.size) : null
+  const size = sizeOverride ?? (type === 'AUDIO' ? AUDIO_NODE_SIZE : inheritedDisplay ?? referenceNodeSize() ?? spec.size)
+  const rect = stageRef.value?.getBoundingClientRect()
+  const center = position
+    ? position
+    : rect
+      ? screenToFlowCoordinate({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
+      : { x: 120, y: 120 }
+  const offset = (nodes.value.length % 5) * 26
+  const id = `${type.toLowerCase()}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`
   const node: Node = {
     id,
     type,

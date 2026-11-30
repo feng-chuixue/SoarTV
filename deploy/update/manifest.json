@@ -1,5 +1,5 @@
 {
-  "version": "2.2.28",
-  "notes": "新建节点沿用上一个媒体节点的画幅/清晰度/时长/数量",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.28.zip"
+  "version": "2.2.29",
+  "notes": "新建节点尺寸跟着继承的画幅走（9:16 就建竖屏），不再显示与实际不一致",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.29.zip"
 }
