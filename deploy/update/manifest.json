@@ -1,5 +1,5 @@
 {
-  "version": "2.2.6",
-  "notes": "复制任何节点都不带旧产物：生成后只显示新视频/图片，原节点不变",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.6.zip"
+  "version": "2.2.7",
+  "notes": "复制副本带旧产物；副本生成成功后清掉旧产物只留新生成",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.7.zip"
 }

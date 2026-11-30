@@ -170,6 +170,8 @@ export interface CanvasNodeData {
   extracted?: boolean
   /** 截取产生的片段：成品素材，选中时不弹提示词条 */
   trimmed?: boolean
+  /** 复制出来的副本：带着旧产物，但生成成功后要把旧产物清掉 */
+  duplicated?: boolean
   jobId: number | null
   progress: number
   error: string

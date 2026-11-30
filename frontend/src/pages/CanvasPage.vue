@@ -3719,19 +3719,15 @@ function cloneNodesWithEdges(sourceIds: string[], offset: { x: number; y: number
     copy.progress = 0
     copy.error = ''
     copy.jobId = null
-    // 复制的节点是「待生成的新节点」：不带任何旧产物，
-    // 否则副本上会同时挂着复制来的视频/图片和新生成的产物。
-    // 上传/截取/分离的标记也一并去掉，副本才能正常出提示词条、重新生成。
-    copy.url = ''
-    copy.assetId = null
-    copy.versions = []
-    copy.versionIndex = 0
-    copy.mediaSize = ''
+    // 副本保留复制来的产物（旧视频/图片/音频照常显示）；
+    // 打上 duplicated 标记：生成成功后会把这一批旧产物清掉，只留新生成的。
+    copy.duplicated = true
+    copy.status = 'DONE'
+    copy.progress = 100
+    copy.error = ''
+    copy.jobId = null
     copy.genStage = ''
     copy.uploading = false
-    copy.uploaded = false
-    copy.extracted = false
-    copy.trimmed = false
     // 副本加后缀，一眼能分清来源
     copy.title = copy.title?.trim() ? `${copy.title.trim()}_副本` : copy.title
     // 副本算当前用户建的（复制别人的节点后，标记跟着变成自己）
@@ -4411,6 +4407,15 @@ function applyResult(node: any, job: JobView) {
   node.data.error = ''
   node.data.text = job.resultText ?? node.data.text
   if (job.resultAssetUrl) {
+    // 复制来的副本：第一次生成成功后，旧产物（连同版本历史）全部清掉，
+    // 节点上只保留这次新生成的视频/图片/音频。
+    if (node.data.duplicated) {
+      node.data.versions = []
+      node.data.versionIndex = 0
+      node.data.assetId = null
+      node.data.mediaSize = ''
+      node.data.duplicated = false
+    }
     recordVersion(node.data, job.resultAssetUrl, job.resultAssetId ?? node.data.assetId ?? null)
     fitNodeToMedia(node.id)
   }
