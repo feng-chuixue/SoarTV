@@ -1,5 +1,5 @@
 {
-  "version": "2.2.14",
-  "notes": "生成时没指定模型就用默认模型，不再拿模型列表第一个（会把聚创模型写进节点）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.14.zip"
+  "version": "2.2.15",
+  "notes": "@ 引用优先显示本节点关联的资产（连线上游/已引用）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.15.zip"
 }

@@ -563,6 +563,8 @@ const mentionGroups = computed(() => {
   // 否则搜一个角色名，几十张图片会把那一两条音频压到列表最底部。
   // @ 候选全部来自项目资产，按类型分组展示
   const groups = [
+    // 本节点已经关联的资产（连线上游 / 已在参考里）优先显示
+    { label: '本节点关联', items: connected },
     { label: '画布音频', items: rest.filter((item) => item.type === 'AUDIO') },
     { label: '画布视频', items: rest.filter((item) => item.type === 'VIDEO') },
     { label: '画布图片', items: rest.filter((item) => item.type === 'IMAGE') }
