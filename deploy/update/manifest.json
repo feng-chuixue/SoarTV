@@ -1,5 +1,5 @@
 {
-  "version": "2.2.26",
-  "notes": "修复截取尾帧：改用结尾前 1 秒解码取帧，云端/特殊封装视频也能截",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.26.zip"
+  "version": "2.2.27",
+  "notes": "离开画布前立刻保存未落盘改动；加载保留节点尺寸（9:16 不再变横屏）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.27.zip"
 }

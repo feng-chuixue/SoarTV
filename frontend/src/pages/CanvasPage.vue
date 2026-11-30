@@ -1760,6 +1760,11 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  // 防抖保存还没到点就离开画布（比如返回项目）：立刻补一次，
+  // 否则节点尺寸/画幅这类刚改的东西会丢，重新进来又变回旧样子。
+  if (saveState.value === 'dirty' && hydrated && canEdit.value) {
+    void save()
+  }
   window.removeEventListener('keydown', onKeydown)
   window.removeEventListener('keyup', onKeyup)
   window.removeEventListener('pointerdown', closeFloating, true)
@@ -1845,12 +1850,11 @@ function toFlowNode(node: CanvasNodeDto): Node {
   const spec = specOf(kind)
   let width = node.width && node.width >= spec.min.width ? Math.round(node.width) : spec.size.width
   let height = node.height && node.height >= spec.min.height ? Math.round(node.height) : spec.size.height
-  // 媒体节点的显示尺寸跟着「产物真实比例，没有产物就跟着生成画幅」走：
-  // 空节点选 9:16 就显示竖屏，改画幅时尺寸也同步（见 syncNodeRatio），
-  // 不会出现配置写 9:16、节点还是横屏的情况。
+  // 只有真实的产物尺寸才覆盖保存的宽高；空节点保留用户保存时的尺寸
+  // （选了 9:16 的竖屏节点、或手动调整过的尺寸，重新进入画布不会被改回横屏）。
   if (VERSIONED_TYPES.has(kind)) {
     const data = node.data as CanvasNodeData | null
-    const display = mediaDisplaySize(data?.mediaSize || data?.size)
+    const display = mediaDisplaySize(data?.mediaSize)
     if (display) {
       width = display.width
       height = display.height
