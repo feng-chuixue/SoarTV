@@ -6518,6 +6518,11 @@ function onKeydown(event: KeyboardEvent) {
     return
   }
   if (meta && event.code === 'KeyC') {
+    // 用户选中了页面文本（例如节点上的报错信息）：让浏览器原生复制，别抢去复制节点
+    const selection = window.getSelection()
+    if (selection && selection.toString().trim()) {
+      return
+    }
     event.preventDefault()
     copySelection()
     return

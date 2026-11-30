@@ -1,5 +1,5 @@
 {
-  "version": "2.2.1",
-  "notes": "修复 @ 引用同素材换了 id 后报找不到素材（参考列表 id 自动同步）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.1.zip"
+  "version": "2.2.2",
+  "notes": "选中报错文本后 ⌘C 走浏览器原生复制，不再被画布复制节点拦截",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.2.zip"
 }
