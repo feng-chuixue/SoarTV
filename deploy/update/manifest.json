@@ -1,5 +1,5 @@
 {
-  "version": "2.1.8",
-  "notes": "项目资产：包含本项目素材与自己的公用库素材，@ 引用不再漏；上限提到 500",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.1.8.zip"
+  "version": "2.1.9",
+  "notes": "@ 只引用项目资产（图片/视频/音频），不再直接列画布节点",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.1.9.zip"
 }

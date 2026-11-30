@@ -1540,27 +1540,17 @@ watch(
   }
 )
 
-const promptMediaNodes = computed(() => {
-  const canvasItems = nodes.value
-    .filter((node) => node.id !== promptNode.value?.id && ['IMAGE', 'VIDEO', 'AUDIO'].includes(node.data?.type) && node.data?.url)
-    .map((node) => ({
-      id: node.id,
-      type: node.data.type as string,
-      url: node.data.url as string,
-      title: (node.data.title as string) || ''
-    }))
-  // 再并上本项目资产库：画布2 也能 @ 到项目里其它画布产出的素材
-  const seen = new Set(canvasItems.map((item) => item.url))
-  const assetItems = projectAssets.value
-    .filter((asset) => asset.url && ['IMAGE', 'VIDEO', 'AUDIO'].includes(asset.type) && !seen.has(asset.url))
+/** @ 只引用项目资产（画布图片/视频/音频），不再直接列画布节点。 */
+const promptMediaNodes = computed(() =>
+  projectAssets.value
+    .filter((asset) => asset.url && ['IMAGE', 'VIDEO', 'AUDIO'].includes(asset.type))
     .map((asset) => ({
       id: `asset-${asset.id}`,
       type: asset.type,
       url: asset.url,
       title: asset.name || ''
     }))
-  return [...canvasItems, ...assetItems]
-})
+)
 
 /**
  * 当前节点「关联的资产」：所有连到它的上游媒体节点。
