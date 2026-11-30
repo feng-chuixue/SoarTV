@@ -4296,11 +4296,14 @@ async function generate(nodeId: string) {
     return
   }
   const pool = modelsFor(node.data.type)
-  // 节点没单独指定模型时，用「默认模型」而不是列表第一个：
-  // 列表第一个可能是别家渠道的模型，点生成会莫名其妙换成它。
+  // 节点没单独指定模型时，必须用「设置里的默认模型」；没有默认模型就提示去设置，
+  // 不回退到列表第一个——列表第一个可能是别家渠道的模型，生成会莫名换模型。
   const model = pool.find((item) => item.modelKey === node.data.modelKey)
     ?? pool.find((item) => item.isDefault)
-    ?? pool[0]
+  if (!model) {
+    ElMessage.warning('先在「设置 → 默认模型」里给这个能力指定默认模型，或在该节点上选一个模型')
+    return
+  }
   if (!model) {
     ElMessage.warning('先在设置里添加可用模型渠道')
     return

@@ -1,5 +1,5 @@
 {
-  "version": "2.2.15",
-  "notes": "@ 引用优先显示本节点关联的资产（连线上游/已引用）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.15.zip"
+  "version": "2.2.16",
+  "notes": "生成时没选模型必须用设置里的默认模型；没有默认则提示去设置，不再回退第一个",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.16.zip"
 }
