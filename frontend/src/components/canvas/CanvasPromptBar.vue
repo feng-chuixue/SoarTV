@@ -558,11 +558,15 @@ const mentionGroups = computed(() => {
   const rest = mediaNodes.value.filter((item) => !linkedIds.has(item.id) && hit(item))
   // 画布节点按类型分组：音频/视频数量少又难找，排在图片前面，
   // 否则搜一个角色名，几十张图片会把那一两条音频压到列表最底部。
+  const isAsset = (item: MediaOption) => item.id.startsWith('asset-')
+  const canvasRest = rest.filter((item) => !isAsset(item))
+  const assetRest = rest.filter(isAsset)
   const groups = [
     { label: '已连接', items: connected },
-    { label: '画布音频', items: rest.filter((item) => item.type === 'AUDIO') },
-    { label: '画布视频', items: rest.filter((item) => item.type === 'VIDEO') },
-    { label: '画布图片', items: rest.filter((item) => item.type === 'IMAGE') }
+    { label: '画布音频', items: canvasRest.filter((item) => item.type === 'AUDIO') },
+    { label: '画布视频', items: canvasRest.filter((item) => item.type === 'VIDEO') },
+    { label: '画布图片', items: canvasRest.filter((item) => item.type === 'IMAGE') },
+    { label: '项目资产', items: assetRest }
   ]
   return groups.filter((group) => group.items.length > 0)
 })

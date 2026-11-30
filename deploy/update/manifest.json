@@ -1,5 +1,5 @@
 {
-  "version": "2.1.3",
-  "notes": "项目记住上次打开的画布，再次进入不再总是画布1",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.1.3.zip"
+  "version": "2.1.4",
+  "notes": "@ 引用支持本项目资产库（独立分组），画布2 也能引用项目素材",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.1.4.zip"
 }

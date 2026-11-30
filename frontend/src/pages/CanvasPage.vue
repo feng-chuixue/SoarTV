@@ -1347,6 +1347,8 @@ const collabTitle = computed(() => {
 })
 const assetsLoading = ref(false)
 const assets = ref<AssetView[]>([])
+/** 本项目资产库：@ 引用时除了画布节点，也能搜到项目里其它画布的素材。 */
+const projectAssets = ref<AssetView[]>([])
 /** 素材抽屉的两段：本画布里的媒体，和公用资产库。 */
 const assetTab = ref<'canvas' | 'library'>('canvas')
 const uploadingAsset = ref(false)
@@ -1538,8 +1540,8 @@ watch(
   }
 )
 
-const promptMediaNodes = computed(() =>
-  nodes.value
+const promptMediaNodes = computed(() => {
+  const canvasItems = nodes.value
     .filter((node) => node.id !== promptNode.value?.id && ['IMAGE', 'VIDEO', 'AUDIO'].includes(node.data?.type) && node.data?.url)
     .map((node) => ({
       id: node.id,
@@ -1547,7 +1549,18 @@ const promptMediaNodes = computed(() =>
       url: node.data.url as string,
       title: (node.data.title as string) || ''
     }))
-)
+  // 再并上本项目资产库：画布2 也能 @ 到项目里其它画布产出的素材
+  const seen = new Set(canvasItems.map((item) => item.url))
+  const assetItems = projectAssets.value
+    .filter((asset) => asset.url && ['IMAGE', 'VIDEO', 'AUDIO'].includes(asset.type) && !seen.has(asset.url))
+    .map((asset) => ({
+      id: `asset-${asset.id}`,
+      type: asset.type,
+      url: asset.url,
+      title: asset.name || ''
+    }))
+  return [...canvasItems, ...assetItems]
+})
 
 /**
  * 当前节点「关联的资产」：所有连到它的上游媒体节点。
@@ -1907,6 +1920,7 @@ async function load() {
       .then((rows) => (skills.value = rows))
       .catch(() => undefined)
     canvases.value = await projectApi.canvases(detail.canvas.projectId)
+    void loadProjectAssets()
     const projects = await projectApi.list({ page: 1, size: 100 })
     const currentProject = projects.records.find((p) => p.id === detail.canvas.projectId)
     projectName.value = currentProject?.name ?? ''
@@ -5502,6 +5516,19 @@ function openAssets() {
 function openLibrary() {
   assetTab.value = 'library'
   loadAssets()
+}
+
+/** 本项目资产（按 projectId 拉），给 @ 引用用，失败不打扰。 */
+async function loadProjectAssets() {
+  if (!projectId.value) {
+    return
+  }
+  try {
+    const result = await assetApi.list({ projectId: projectId.value, page: 1, size: 200 })
+    projectAssets.value = result.records
+  } catch {
+    projectAssets.value = []
+  }
 }
 
 function loadAssets() {
