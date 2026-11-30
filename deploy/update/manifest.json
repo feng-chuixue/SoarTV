@@ -1,5 +1,5 @@
 {
-  "version": "2.2.8",
-  "notes": "项目最后打开的画布改为后端持久化（重启/换端口不丢）；修复再进项目总回画布1",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.8.zip"
+  "version": "2.2.9",
+  "notes": "修复协同画布：复制副本生成成功后后端回填会清掉旧产物，只留新视频",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.9.zip"
 }

@@ -19,6 +19,8 @@ import com.soartv.plugin.PluginProtocolResolver;
 import com.soartv.plugin.PluginService;
 import com.soartv.project.NodeStateService;
 import com.soartv.project.ProjectService;
+import com.soartv.project.entity.CanvasNode;
+import com.soartv.project.mapper.CanvasNodeMapper;
 import com.soartv.skill.SkillService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -47,12 +49,14 @@ public class JobService {
     private final PluginProtocolResolver pluginResolver;
     private final PluginService pluginService;
     private final PluginParamGuard paramGuard;
+    /** 启动收尾要检查节点上有没有产物、以及把结果补写回节点。 */
+    private final CanvasNodeMapper nodeMapper;
 
     public JobService(GenerationJobMapper jobMapper, ModelChannelMapper channelMapper, ModelEntryMapper entryMapper,
                       NodeStateService nodeStateService, AssetService assetService, JobExecutor jobExecutor,
                       SkillService skillService, ObjectMapper objectMapper, ProjectService projectService,
                       PluginProtocolResolver pluginResolver, PluginService pluginService,
-                      PluginParamGuard paramGuard) {
+                      PluginParamGuard paramGuard, CanvasNodeMapper nodeMapper) {
         this.jobMapper = jobMapper;
         this.channelMapper = channelMapper;
         this.entryMapper = entryMapper;
@@ -65,54 +69,225 @@ public class JobService {
         this.pluginResolver = pluginResolver;
         this.pluginService = pluginService;
         this.paramGuard = paramGuard;
+        this.nodeMapper = nodeMapper;
     }
 
+    /** 「重启打断」的固定文案：只用于收尾，不覆盖真正的渠道错误。 */
+    private static final String RESTART_INTERRUPT = "应用重启导致生成中断，请重新生成";
+    /** 启动时回填节点的扫描上限：只补最近一周的成功任务，避免大库启动变慢。 */
+    private static final int NODE_BACKFILL_LIMIT = 50;
+
     /**
-     * 应用启动：把上次进程退出时没跑完的任务收尾。
+     * 应用启动：收尾上次进程退出时没跑完的任务。
      *
-     * <p>任务跑在内存执行器里，进程一死就没人接手了。不收尾的话：
-     * <ul>
-     *   <li>本机节点永远停在「生成中」，刷新也不会变；</li>
-     *   <li>跨机协同的对方同样一直转圈，还以为是网络问题。</li>
-     * </ul>
-     * 这里统一标成失败，并把节点推到 ERROR；NodeStateService 会顺带广播终态 +
-     * 推一版云端快照，协作者重进画布也能看到「中断」而不是无尽的转圈。
+     * <p>任务跑在内存执行器里，进程一死就没人接手。但「没跑完」不等于「没生成」：
+     * 结果可能在崩溃前已经落盘 / 入库 / 写进节点。所以收尾按产物分三档：
+     * <ol>
+     *   <li>已有产物（result_asset_id / result_text / 节点上有媒体）→ 恢复成成功，回填节点；</li>
+     *   <li>确实没有产物 → 标失败，节点推到 ERROR（否则永远转圈）；</li>
+     *   <li>历史上被旧版收尾误判成「重启中断」、但其实有产物的任务 → 一并恢复。</li>
+     * </ol>
+     * 另有一档「任务已成功但节点没回写」（崩溃在 SUCCEEDED 与 syncNode 之间），
+     * 启动时按最近一周补写节点，避免「任务中心显示成功、画布上却没有视频」。
      */
     @EventListener(ApplicationReadyEvent.class)
     public void recoverInterruptedJobs() {
-        List<GenerationJob> stale;
         try {
-            stale = jobMapper.selectList(new LambdaQueryWrapper<GenerationJob>()
-                    .in(GenerationJob::getStatus, "QUEUED", "RUNNING"));
+            recoverRunningJobs();
+            recoverMisjudgedRestartJobs();
+            backfillSucceededNodes();
         } catch (Exception ex) {
             log.warn("启动收尾中断任务失败：{}", ex.getMessage());
-            return;
         }
+    }
+
+    private void recoverRunningJobs() {
+        List<GenerationJob> stale = jobMapper.selectList(new LambdaQueryWrapper<GenerationJob>()
+                .in(GenerationJob::getStatus, "QUEUED", "RUNNING"));
         if (stale.isEmpty()) {
             return;
         }
-        String reason = "应用重启导致生成中断，请重新生成";
-        int fixed = 0;
+        int recovered = 0;
+        int failed = 0;
         for (GenerationJob job : stale) {
-            job.setStatus("FAILED");
-            job.setErrorMessage(reason);
-            job.setFinishedAt(LocalDateTime.now());
-            jobMapper.updateById(job);
-            if (job.getCanvasId() != null && job.getNodeKey() != null) {
-                try {
-                    Map<String, Object> extra = new java.util.LinkedHashMap<>();
-                    extra.put("error", reason);
-                    nodeStateService.update(job.getCanvasId(), job.getNodeKey(), "ERROR", extra, job.getUserId());
-                } catch (Exception ex) {
-                    log.warn("收尾中断任务时更新节点失败 jobId={}: {}", job.getId(), ex.getMessage());
-                }
+            if (hasResult(job) || nodeHasMedia(job)) {
+                // 视频/图片已经生成好，只是状态没来得及落库：救回来，不要逼用户重新生成
+                job.setStatus("SUCCEEDED");
+                job.setProgress(100);
+                job.setFinishedAt(LocalDateTime.now());
+                job.setErrorMessage(null);
+                jobMapper.updateById(job);
+                restoreNode(job);
+                recovered++;
+            } else {
+                job.setStatus("FAILED");
+                job.setErrorMessage(RESTART_INTERRUPT);
+                job.setFinishedAt(LocalDateTime.now());
+                jobMapper.updateById(job);
+                markNodeError(job, RESTART_INTERRUPT);
+                failed++;
             }
-            fixed++;
         }
-        log.info("启动收尾中断任务 {} 个（原本 QUEUED/RUNNING）", fixed);
+        log.info("启动收尾：恢复已完成任务 {} 个、标失败 {} 个（原本 QUEUED/RUNNING）", recovered, failed);
     }
 
-    public JobDtos.JobView create(Long userId, JobDtos.CreateJobRequest req) {        // 生成会写画布节点状态：挂在协作项目/画布上时必须是 EDITOR 及以上
+    /** 旧版收尾一律标失败：把「其实有产物」的那批救回来（含本次升级前已经产生的误判）。 */
+    private void recoverMisjudgedRestartJobs() {
+        List<GenerationJob> misjudged = jobMapper.selectList(new LambdaQueryWrapper<GenerationJob>()
+                .eq(GenerationJob::getStatus, "FAILED")
+                .like(GenerationJob::getErrorMessage, "应用重启导致生成中断")
+                .isNotNull(GenerationJob::getResultAssetId)
+                .orderByDesc(GenerationJob::getId)
+                .last("limit " + NODE_BACKFILL_LIMIT));
+        int fixed = 0;
+        for (GenerationJob job : misjudged) {
+            job.setStatus("SUCCEEDED");
+            job.setProgress(100);
+            job.setErrorMessage(null);
+            jobMapper.updateById(job);
+            restoreNode(job);
+            fixed++;
+        }
+        if (fixed > 0) {
+            log.info("启动收尾：修正 {} 个被误判为重启中断的任务（已有产物）", fixed);
+        }
+    }
+
+    /** 任务已成功但节点没回写（崩溃在 SUCCEEDED 与 syncNode 之间）：按最近一周补一次。 */
+    private void backfillSucceededNodes() {
+        List<GenerationJob> done = jobMapper.selectList(new LambdaQueryWrapper<GenerationJob>()
+                .eq(GenerationJob::getStatus, "SUCCEEDED")
+                .isNotNull(GenerationJob::getResultAssetId)
+                .isNotNull(GenerationJob::getCanvasId)
+                .isNotNull(GenerationJob::getNodeKey)
+                .ge(GenerationJob::getFinishedAt, LocalDateTime.now().minusDays(7))
+                .orderByDesc(GenerationJob::getId)
+                .last("limit " + NODE_BACKFILL_LIMIT));
+        int fixed = 0;
+        for (GenerationJob job : done) {
+            if (nodeNeedsRestore(job)) {
+                restoreNode(job);
+                fixed++;
+            }
+        }
+        if (fixed > 0) {
+            log.info("启动收尾：给 {} 个已完成任务补写画布节点", fixed);
+        }
+    }
+
+    /** 有产物：资产已入库或文本结果已落库。 */
+    private boolean hasResult(GenerationJob job) {
+        if (job.getResultAssetId() != null) {
+            return true;
+        }
+        return job.getResultText() != null && !job.getResultText().isBlank();
+    }
+
+    private CanvasNode findNode(GenerationJob job) {
+        if (job.getCanvasId() == null || job.getNodeKey() == null) {
+            return null;
+        }
+        try {
+            return nodeMapper.selectOne(new LambdaQueryWrapper<CanvasNode>()
+                    .eq(CanvasNode::getCanvasId, job.getCanvasId())
+                    .eq(CanvasNode::getNodeKey, job.getNodeKey())
+                    .last("limit 1"));
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    /** 节点上已经有可播放的媒体（url 非空）。 */
+    private boolean nodeHasMedia(GenerationJob job) {
+        CanvasNode node = findNode(job);
+        return node != null && !nodeUrl(node).isBlank();
+    }
+
+    /** 成功任务但节点还没产物：url 为空，或状态仍停在 RUNNING。 */
+    private boolean nodeNeedsRestore(GenerationJob job) {
+        CanvasNode node = findNode(job);
+        if (node == null) {
+            return false;
+        }
+        return nodeUrl(node).isBlank() || "RUNNING".equals(node.getStatus());
+    }
+
+    private String nodeUrl(CanvasNode node) {
+        if (node == null || node.getData() == null || node.getData().isBlank()) {
+            return "";
+        }
+        try {
+            return objectMapper.readTree(node.getData()).path("url").asText("");
+        } catch (Exception ex) {
+            return "";
+        }
+    }
+
+    /** 把任务产物回填到画布节点（DONE）。节点已有 url 时保留，只清错误、补状态。 */
+    private void restoreNode(GenerationJob job) {
+        if (job.getCanvasId() == null || job.getNodeKey() == null) {
+            return;
+        }
+        try {
+            CanvasNode node = findNode(job);
+            Map<String, Object> extra = new java.util.LinkedHashMap<>();
+            extra.put("jobId", job.getId());
+            extra.put("error", "");
+            extra.put("progress", 100);
+            if (job.getResultText() != null) {
+                extra.put("text", job.getResultText());
+            }
+            // 复制出来的副本：带着旧产物，但这次生成成功后要把旧产物（含版本历史）清掉，
+            // 节点上只留新生成的。否则旧视频会一直挂在 2/2 这类版本条里。
+            boolean duplicated = isDuplicated(node);
+            if (duplicated) {
+                extra.put("versions", List.of());
+                extra.put("versionIndex", 0);
+                extra.put("mediaSize", "");
+                extra.put("duplicated", false);
+            }
+            if ((nodeUrl(node).isBlank() || duplicated) && job.getResultAssetId() != null) {
+                assetService.listByIds(job.getUserId(), List.of(job.getResultAssetId()))
+                        .stream().findFirst().ifPresent(asset -> {
+                            extra.put("assetId", asset.id());
+                            extra.put("url", asset.url());
+                        });
+            }
+            nodeStateService.update(job.getCanvasId(), job.getNodeKey(), "DONE", extra, job.getUserId());
+        } catch (Exception ex) {
+            log.warn("回填节点失败 jobId={}: {}", job.getId(), ex.getMessage());
+        }
+    }
+
+    /** 节点 data 里是否带 duplicated 标记（复制出来的副本）。 */
+    private boolean isDuplicated(CanvasNode node) {
+        try {
+            String raw = node.getData();
+            if (raw == null || raw.isBlank()) {
+                return false;
+            }
+            com.fasterxml.jackson.databind.JsonNode data = objectMapper.readTree(raw);
+            return data.path("duplicated").asBoolean(false);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void markNodeError(GenerationJob job, String reason) {
+        if (job.getCanvasId() == null || job.getNodeKey() == null) {
+            return;
+        }
+        try {
+            Map<String, Object> extra = new java.util.LinkedHashMap<>();
+            extra.put("error", reason);
+            nodeStateService.update(job.getCanvasId(), job.getNodeKey(), "ERROR", extra, job.getUserId());
+        } catch (Exception ex) {
+            log.warn("收尾中断任务时更新节点失败 jobId={}: {}", job.getId(), ex.getMessage());
+        }
+    }
+
+    public JobDtos.JobView create(Long userId, JobDtos.CreateJobRequest req) {
+        // 生成会写画布节点状态：挂在协作项目/画布上时必须是 EDITOR 及以上
         if (req.canvasId() != null) {
             projectService.requireCanvas(userId, req.canvasId(), ProjectService.ROLE_EDITOR);
         } else if (req.projectId() != null) {
