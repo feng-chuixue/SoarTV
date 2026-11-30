@@ -625,6 +625,21 @@ const idIndex = computed(() => {
 })
 
 /** 素材标题按长度从长到短：@ 后面优先认最长的那个（「赵宏山办公室」先于「赵宏山」）。 */
+/** 素材 url → 素材：引用 token 用 url（改名/同名都不影响）。 */
+const urlIndex = computed(() => {
+  const map = new Map<string, MediaOption>()
+  const push = (item: { id: string; type: string; url: string; title?: string; name?: string }) => {
+    const title = String(item.title ?? item.name ?? '').trim()
+    if (item.url) {
+      map.set(item.url, { id: item.id, type: item.type, url: item.url, title })
+    }
+  }
+  refs.value.forEach((item) => push({ id: item.id, type: item.type, url: item.url, name: item.name }))
+  linked.value.forEach(push)
+  mediaNodes.value.forEach(push)
+  return map
+})
+
 const mentionTitles = computed(() => [...titleIndex.value.keys()].sort((a, b) => b.length - a.length))
 
 /**
@@ -715,8 +730,10 @@ function renderRich() {
     if (text.startsWith('@[ref:', at)) {
       const end = text.indexOf(']', at)
       const id = end > at ? text.slice(at + 6, end) : ''
-      // token 现在存资产标题（旧数据里是 id）：两种都认
-      const ref = id ? (idIndex.value.get(id) ?? titleIndex.value.get(id)) : undefined
+      // token 优先存素材 url（改名/同名都不影响）；旧数据里是 id 或标题，三种都认
+      const ref = id
+        ? (urlIndex.value.get(id) ?? idIndex.value.get(id) ?? titleIndex.value.get(id))
+        : undefined
       if (ref) {
         flushPlain()
         el.appendChild(makeChip(ref.title, ref.url, ref.type, `@[ref:${id}]`))
@@ -741,7 +758,7 @@ function renderRich() {
     flushPlain()
     const info = titleIndex.value.get(title)
     // 旧文本里的 @标题 也顺手升级成 token，下次保存后就走精确引用
-    const token = info?.title ? `@[ref:${info.title}]` : undefined
+    const token = info?.url ? `@[ref:${info.url}]` : undefined
     el.appendChild(makeChip(title, info?.url, info?.type, token))
     cursor = at + 1 + gap.length + title.length
   }
@@ -1114,7 +1131,7 @@ function pickMention(item: MediaOption) {
         }
       }
       range.deleteContents()
-      const chip = makeChip(title, item.url, item.type, item.title ? `@[ref:${title}]` : undefined)
+      const chip = makeChip(title, item.url, item.type, item.url ? `@[ref:${item.url}]` : undefined)
       range.insertNode(chip)
       const after = document.createRange()
       after.setStartAfter(chip)
