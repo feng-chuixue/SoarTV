@@ -1,5 +1,5 @@
 {
-  "version": "2.2.22",
-  "notes": "@ 引用：本节点关联之后新增「常用」分组，按被引用次数排序",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.22.zip"
+  "version": "2.2.23",
+  "notes": "提示词引用 token 改为资产标题（@[ref:标题]），生成按标题匹配",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.23.zip"
 }

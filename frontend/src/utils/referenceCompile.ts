@@ -78,7 +78,16 @@ function scanMentions(text: string, references: ReferenceItemFull[]): MentionEve
       const hasClose = close > at
       const id = hasClose ? text.slice(at + 6, close) : ''
       const end = hasClose ? close + 1 : at + 1
-      const ref = id ? references.find((item) => item.id === id) : undefined
+      // token 里现在存资产标题；旧数据存 id。两种都按「先 id、后标题」匹配，
+      // 同名素材按出现先后对应，避免重名时永远只认第一个。
+      const ref = id
+        ? (references.find((item) => item.id === id)
+          ?? byName.get(id)?.find((item) => !used.has(item))
+          ?? byName.get(id)?.[0])
+        : undefined
+      if (ref) {
+        used.add(ref)
+      }
       events.push(
         ref
           ? { start: at, end, ref }

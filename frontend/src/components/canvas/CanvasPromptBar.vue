@@ -715,7 +715,8 @@ function renderRich() {
     if (text.startsWith('@[ref:', at)) {
       const end = text.indexOf(']', at)
       const id = end > at ? text.slice(at + 6, end) : ''
-      const ref = id ? idIndex.value.get(id) : undefined
+      // token 现在存资产标题（旧数据里是 id）：两种都认
+      const ref = id ? (idIndex.value.get(id) ?? titleIndex.value.get(id)) : undefined
       if (ref) {
         flushPlain()
         el.appendChild(makeChip(ref.title, ref.url, ref.type, `@[ref:${id}]`))
@@ -740,7 +741,7 @@ function renderRich() {
     flushPlain()
     const info = titleIndex.value.get(title)
     // 旧文本里的 @标题 也顺手升级成 token，下次保存后就走精确引用
-    const token = info?.id ? `@[ref:${info.id}]` : undefined
+    const token = info?.title ? `@[ref:${info.title}]` : undefined
     el.appendChild(makeChip(title, info?.url, info?.type, token))
     cursor = at + 1 + gap.length + title.length
   }
@@ -1113,7 +1114,7 @@ function pickMention(item: MediaOption) {
         }
       }
       range.deleteContents()
-      const chip = makeChip(title, item.url, item.type, item.id ? `@[ref:${item.id}]` : undefined)
+      const chip = makeChip(title, item.url, item.type, item.title ? `@[ref:${title}]` : undefined)
       range.insertNode(chip)
       const after = document.createRange()
       after.setStartAfter(chip)
