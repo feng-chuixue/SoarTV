@@ -4646,13 +4646,33 @@ function clearAsset(nodeId: string) {
   commit()
 }
 
+/** MIME -> 常见扩展名；下载文件不该把 audio/mpeg 直接当后缀（.mpeg）。 */
+function downloadExt(url: string, mime?: string) {
+  const fromUrl = (url.split('?')[0].match(/\.([a-z0-9]{2,5})$/i) || [])[1]
+  const map: Record<string, string> = {
+    'audio/mpeg': 'mp3',
+    'audio/mp3': 'mp3',
+    'audio/wav': 'wav',
+    'audio/x-wav': 'wav',
+    'audio/aac': 'aac',
+    'video/mp4': 'mp4',
+    'video/quicktime': 'mov',
+    'image/jpeg': 'jpg',
+    'image/png': 'png',
+    'image/webp': 'webp',
+    'image/gif': 'gif'
+  }
+  return fromUrl || (mime ? map[mime.toLowerCase()] : '') || 'bin'
+}
+
 async function downloadNode(nodeId: string) {
   const node = findNode(nodeId)
   if (!node?.data.url) {
     return
   }
   const url = node.data.url as string
-  const name = `${node.data.title || node.data.type.toLowerCase()}-${dayjs().format('YYYYMMDDHHmmss')}`
+  const baseName = `${node.data.title || node.data.type.toLowerCase()}-${dayjs().format('YYYYMMDDHHmmss')}`
+  const name = `${baseName}.${downloadExt(url)}`
   // 协同项目里节点地址是云端，但本地素材目录可能已经有副本：
   // 先问后端要本地地址，有就下载本地的（快、离线可用），没有才回云端取。
   let source = url
@@ -4685,11 +4705,11 @@ async function downloadNode(nodeId: string) {
       throw new Error(`HTTP ${response.status}`)
     }
     const blob = await response.blob()
-    const ext = (blob.type.split('/')[1] || 'mp4').split(';')[0] || 'bin'
+    const ext = downloadExt(url, blob.type)
     const href = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = href
-    link.download = name.includes('.') ? name : `${name}.${ext}`
+    link.download = `${baseName}.${ext}`
     document.body.appendChild(link)
     link.click()
     link.remove()
