@@ -1,0 +1,727 @@
+{
+  "apiVersion": "beeftv.plugin/v2",
+  "id": "beeftv",
+  "name": "BeefTV 官方网关",
+  "version": "1.0.0",
+  "author": "SoarTV",
+  "description": "BeefTV 官方云端 API：文本走 Chat Completions；图片、视频、音频与画质处理走统一媒体接口 /v1/media/tasks，视频支持首帧/尾帧与多图参考。",
+  "documentation": "# BeefTV 官方网关\n\n按 [BeefTV 云端 API 文档](https://docs.beeftv.cn/docs) 实现：\n\n- 文本：`POST /v1/chat/completions`（OpenAI 兼容）\n- 图片：`POST /v1/media/tasks`，`media_type=image`，有参考图时 `operation=edit`，否则 `generate`\n- 视频：`POST /v1/media/tasks`，`media_type=video`；无参考图 `text_to_video`，带首帧/尾帧角色时 `image_to_video`，其余参考图 `reference_to_video`（Seedance / MiniMax H3 / 可灵 / 万相通用）\n- 音频：`POST /v1/media/tasks`，`media_type=audio`，`operation=synthesize`\n- 轮询：`GET /v1/media/tasks/{task_ref}`，状态归一 `queued/in_progress/completed/failed`\n\n参考素材传 HTTPS 地址（BeefTV 支持 73 小时的 COS 链接，或你自己的公网地址）；本地文件请先经云存储转存。\n",
+  "permissions": [
+    "generation.run",
+    "media.read"
+  ],
+  "configuration": {
+    "fields": [
+      {
+        "name": "apiKey",
+        "type": "secret",
+        "label": "API Key",
+        "required": true
+      }
+    ]
+  },
+  "contributes": {
+    "providers": [
+      {
+        "id": "beeftv-chat",
+        "label": "BeefTV · 文本（Chat Completions）",
+        "capabilities": [
+          "text"
+        ],
+        "baseUrl": "https://beeftv.app/v1",
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "model"
+          },
+          {
+            "name": "messages",
+            "type": "message[]",
+            "required": true,
+            "mapping": "chat messages"
+          },
+          {
+            "name": "temperature",
+            "type": "number",
+            "required": false,
+            "mapping": "temperature"
+          },
+          {
+            "name": "maxTokens",
+            "type": "integer",
+            "required": false,
+            "mapping": "max_tokens"
+          },
+          {
+            "name": "providerOptions",
+            "type": "object",
+            "required": false,
+            "mapping": "provider-specific fields"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/chat/completions",
+          "contentType": "application/json",
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "messages": {
+              "$ref": "request.messages"
+            },
+            "temperature": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.beeftv-chat.temperature"
+              }
+            },
+            "top_p": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.beeftv-chat.top_p"
+              }
+            },
+            "max_tokens": {
+              "$omitEmpty": {
+                "$coalesce": [
+                  {
+                    "$ref": "request.extra.maxTokens"
+                  },
+                  {
+                    "$ref": "request.providerOptions.beeftv-chat.max_tokens"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "response": {
+          "status": "succeeded",
+          "textPaths": [
+            "choices.0.message.content"
+          ],
+          "usage": {
+            "$ref": "response.usage"
+          },
+          "errorPaths": [
+            "error.code"
+          ],
+          "messagePaths": [
+            "error.message"
+          ]
+        }
+      },
+      {
+        "id": "beeftv-image",
+        "label": "BeefTV · 图片（统一媒体接口）",
+        "capabilities": [
+          "image"
+        ],
+        "baseUrl": "https://beeftv.app/v1",
+        "requiresPublicMediaUrls": true,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "model"
+          },
+          {
+            "name": "prompt",
+            "type": "string",
+            "required": true,
+            "mapping": "input.prompt"
+          },
+          {
+            "name": "images",
+            "type": "media[]",
+            "required": false,
+            "mapping": "input.references"
+          },
+          {
+            "name": "size",
+            "type": "string",
+            "required": false,
+            "mapping": "options.size"
+          },
+          {
+            "name": "aspectRatio",
+            "type": "string",
+            "required": false,
+            "mapping": "options.aspect_ratio"
+          },
+          {
+            "name": "count",
+            "type": "integer",
+            "required": false,
+            "mapping": "options.n"
+          },
+          {
+            "name": "providerOptions",
+            "type": "object",
+            "required": false,
+            "mapping": "provider-specific fields"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/media/tasks",
+          "contentType": "application/json",
+          "body": {
+            "media_type": "image",
+            "model": {
+              "$ref": "request.model"
+            },
+            "operation": {
+              "$if": {
+                "condition": {
+                  "$gt": [
+                    {
+                      "$len": {
+                        "$ref": "request.images"
+                      }
+                    },
+                    0
+                  ]
+                },
+                "then": "edit",
+                "else": "generate"
+              }
+            },
+            "input": {
+              "prompt": {
+                "$ref": "request.prompt"
+              },
+              "references": {
+                "$omitEmpty": {
+                  "$map": {
+                    "from": {
+                      "$sortByOrder": {
+                        "$ref": "request.images"
+                      }
+                    },
+                    "as": "m",
+                    "in": {
+                      "kind": "image",
+                      "role": {
+                        "$ref": "m.role"
+                      },
+                      "url": {
+                        "$ref": "m.value"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "options": {
+              "size": {
+                "$omitEmpty": {
+                  "$ref": "request.pixelSize"
+                }
+              },
+              "n": {
+                "$ref": "request.imageCount"
+              }
+            },
+            "async": true
+          }
+        },
+        "poll": {
+          "method": "GET",
+          "path": "/media/tasks/{{taskId}}"
+        },
+        "response": {
+          "taskId": {
+            "$coalesce": [
+              {
+                "$ref": "response.task_ref"
+              },
+              {
+                "$ref": "response.task_id"
+              },
+              {
+                "$ref": "response.id"
+              }
+            ]
+          },
+          "status": {
+            "$coalesce": [
+              {
+                "$ref": "response.status"
+              },
+              "pending"
+            ]
+          },
+          "images": {
+            "$map": {
+              "from": {
+                "$ref": "response.outputs"
+              },
+              "as": "o",
+              "in": {
+                "$ref": "o.url"
+              }
+            }
+          },
+          "messagePaths": [
+            "error.message",
+            "message"
+          ],
+          "errorPaths": [
+            "error.code"
+          ]
+        }
+      },
+      {
+        "id": "beeftv-video",
+        "label": "BeefTV · 视频（统一媒体接口，支持首尾帧/多图）",
+        "capabilities": [
+          "video"
+        ],
+        "baseUrl": "https://beeftv.app/v1",
+        "requiresPublicMediaUrls": true,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "model"
+          },
+          {
+            "name": "prompt",
+            "type": "string",
+            "required": true,
+            "mapping": "input.prompt"
+          },
+          {
+            "name": "images",
+            "type": "media[]",
+            "required": false,
+            "mapping": "input.references"
+          },
+          {
+            "name": "videos",
+            "type": "media[]",
+            "required": false,
+            "mapping": "input.references"
+          },
+          {
+            "name": "audios",
+            "type": "media[]",
+            "required": false,
+            "mapping": "input.references"
+          },
+          {
+            "name": "duration",
+            "type": "integer",
+            "required": false,
+            "mapping": "options.seconds"
+          },
+          {
+            "name": "aspectRatio",
+            "type": "string",
+            "required": false,
+            "mapping": "options.aspect_ratio"
+          },
+          {
+            "name": "resolution",
+            "type": "string",
+            "required": false,
+            "mapping": "options.resolution"
+          },
+          {
+            "name": "generateAudio",
+            "type": "boolean",
+            "required": false,
+            "mapping": "options.generate_audio"
+          },
+          {
+            "name": "providerOptions",
+            "type": "object",
+            "required": false,
+            "mapping": "provider-specific fields"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/media/tasks",
+          "contentType": "application/json",
+          "body": {
+            "media_type": "video",
+            "model": {
+              "$ref": "request.model"
+            },
+            "operation": {
+              "$if": {
+                "condition": {
+                  "$gt": [
+                    {
+                      "$len": {
+                        "$concatArrays": [
+                          {
+                            "$ref": "request.images"
+                          },
+                          {
+                            "$ref": "request.videos"
+                          },
+                          {
+                            "$ref": "request.audios"
+                          }
+                        ]
+                      }
+                    },
+                    0
+                  ]
+                },
+                "then": {
+                  "$if": {
+                    "condition": {
+                      "$gt": [
+                        {
+                          "$len": {
+                            "$filter": {
+                              "from": {
+                                "$ref": "request.images"
+                              },
+                              "as": "m",
+                              "where": {
+                                "$in": [
+                                  {
+                                    "$ref": "m.role"
+                                  },
+                                  [
+                                    "first_frame",
+                                    "last_frame",
+                                    "middle_frame"
+                                  ]
+                                ]
+                              }
+                            }
+                          }
+                        },
+                        0
+                      ]
+                    },
+                    "then": "image_to_video",
+                    "else": "reference_to_video"
+                  }
+                },
+                "else": "text_to_video"
+              }
+            },
+            "input": {
+              "prompt": {
+                "$ref": "request.prompt"
+              },
+              "references": {
+                "$omitEmpty": {
+                  "$concatArrays": [
+                    {
+                      "$map": {
+                        "from": {
+                          "$sortByOrder": {
+                            "$ref": "request.images"
+                          }
+                        },
+                        "as": "m",
+                        "in": {
+                          "kind": "image",
+                          "role": {
+                            "$coalesce": [
+                              {
+                                "$ref": "m.role"
+                              },
+                              "reference_image"
+                            ]
+                          },
+                          "url": {
+                            "$ref": "m.value"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "$map": {
+                        "from": {
+                          "$sortByOrder": {
+                            "$ref": "request.videos"
+                          }
+                        },
+                        "as": "m",
+                        "in": {
+                          "kind": "video",
+                          "role": {
+                            "$coalesce": [
+                              {
+                                "$ref": "m.role"
+                              },
+                              "reference_video"
+                            ]
+                          },
+                          "url": {
+                            "$ref": "m.value"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "$map": {
+                        "from": {
+                          "$sortByOrder": {
+                            "$ref": "request.audios"
+                          }
+                        },
+                        "as": "m",
+                        "in": {
+                          "kind": "audio",
+                          "role": {
+                            "$coalesce": [
+                              {
+                                "$ref": "m.role"
+                              },
+                              "reference_audio"
+                            ]
+                          },
+                          "url": {
+                            "$ref": "m.value"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "options": {
+              "seconds": {
+                "$toInt": {
+                  "$ref": "request.duration"
+                }
+              },
+              "resolution": {
+                "$omitEmpty": {
+                  "$ref": "request.resolution"
+                }
+              },
+              "aspect_ratio": {
+                "$omitEmpty": {
+                  "$ref": "request.aspectRatio"
+                }
+              },
+              "generate_audio": {
+                "$switch": {
+                  "cases": [
+                    {
+                      "when": {
+                        "$in": [
+                          {
+                            "$lower": {
+                              "$toString": {
+                                "$ref": "request.extra.generateAudio"
+                              }
+                            }
+                          },
+                          [
+                            "off",
+                            "false",
+                            "0"
+                          ]
+                        ]
+                      },
+                      "then": false
+                    }
+                  ],
+                  "default": true
+                }
+              },
+              "seed": {
+                "$omitEmpty": {
+                  "$ref": "request.providerOptions.beeftv-video.seed"
+                }
+              }
+            },
+            "async": true
+          }
+        },
+        "poll": {
+          "method": "GET",
+          "path": "/media/tasks/{{taskId}}"
+        },
+        "response": {
+          "taskId": {
+            "$coalesce": [
+              {
+                "$ref": "response.task_ref"
+              },
+              {
+                "$ref": "response.task_id"
+              },
+              {
+                "$ref": "response.id"
+              }
+            ]
+          },
+          "status": {
+            "$coalesce": [
+              {
+                "$ref": "response.status"
+              },
+              "pending"
+            ]
+          },
+          "videos": {
+            "$map": {
+              "from": {
+                "$ref": "response.outputs"
+              },
+              "as": "o",
+              "in": {
+                "$ref": "o.url"
+              }
+            }
+          },
+          "messagePaths": [
+            "error.message",
+            "message"
+          ],
+          "errorPaths": [
+            "error.code"
+          ]
+        }
+      },
+      {
+        "id": "beeftv-audio",
+        "label": "BeefTV · 音频（统一媒体接口）",
+        "capabilities": [
+          "audio"
+        ],
+        "baseUrl": "https://beeftv.app/v1",
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "model"
+          },
+          {
+            "name": "prompt",
+            "type": "string",
+            "required": true,
+            "mapping": "input.prompt"
+          },
+          {
+            "name": "voice",
+            "type": "string",
+            "required": false,
+            "mapping": "options.voice"
+          },
+          {
+            "name": "format",
+            "type": "string",
+            "required": false,
+            "mapping": "options.format"
+          },
+          {
+            "name": "providerOptions",
+            "type": "object",
+            "required": false,
+            "mapping": "provider-specific fields"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/media/tasks",
+          "contentType": "application/json",
+          "body": {
+            "media_type": "audio",
+            "model": {
+              "$ref": "request.model"
+            },
+            "operation": "synthesize",
+            "input": {
+              "prompt": {
+                "$ref": "request.prompt"
+              }
+            },
+            "options": {
+              "voice": {
+                "$omitEmpty": {
+                  "$ref": "request.voice"
+                }
+              },
+              "format": {
+                "$omitEmpty": {
+                  "$ref": "request.format"
+                }
+              }
+            },
+            "async": true
+          }
+        },
+        "poll": {
+          "method": "GET",
+          "path": "/media/tasks/{{taskId}}"
+        },
+        "response": {
+          "taskId": {
+            "$coalesce": [
+              {
+                "$ref": "response.task_ref"
+              },
+              {
+                "$ref": "response.task_id"
+              },
+              {
+                "$ref": "response.id"
+              }
+            ]
+          },
+          "status": {
+            "$coalesce": [
+              {
+                "$ref": "response.status"
+              },
+              "pending"
+            ]
+          },
+          "audios": {
+            "$map": {
+              "from": {
+                "$ref": "response.outputs"
+              },
+              "as": "o",
+              "in": {
+                "$ref": "o.url"
+              }
+            }
+          },
+          "messagePaths": [
+            "error.message",
+            "message"
+          ],
+          "errorPaths": [
+            "error.code"
+          ]
+        }
+      }
+    ]
+  }
+}
