@@ -1,5 +1,5 @@
 {
-  "version": "2.2.3",
-  "notes": "编辑框放大；文本里删除/自动引入 @ 图时参考与连线同步",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.3.zip"
+  "version": "2.2.4",
+  "notes": "复制生成类节点不再继承旧产物，只有新生成的资产；上传/成品节点照旧保留",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.4.zip"
 }
