@@ -1,5 +1,5 @@
 {
-  "version": "2.1.2",
-  "notes": "提示词条：去掉默认模型文字，只显示渠道徽标+模型名",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.1.2.zip"
+  "version": "2.1.3",
+  "notes": "项目记住上次打开的画布，再次进入不再总是画布1",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.1.3.zip"
 }

@@ -232,7 +232,15 @@ async function openProject(project: ProjectView) {
       router.push(`/canvas/${created.id}`)
       return
     }
-    router.push(`/canvas/${canvases[0].id}`)
+    // 优先回到这个项目上次打开的画布；没有记录或画布已删就用第一张
+    let lastCanvasId = 0
+    try {
+      lastCanvasId = Number(localStorage.getItem(`soartv.lastCanvas.${project.id}`) || 0)
+    } catch {
+      lastCanvasId = 0
+    }
+    const target = canvases.find((item) => item.id === lastCanvasId) ?? canvases[0]
+    router.push(`/canvas/${target.id}`)
   } catch (e) {
     ElMessage.error(apiErrorMessage(e))
   }
