@@ -1,5 +1,5 @@
 {
-  "version": "2.0.8",
-  "notes": "下载成功给出提示：已开始下载/已下载",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.0.8.zip"
+  "version": "2.0.9",
+  "notes": "含后端 jar：BeefTV 插件参考素材 role/operation 修复、DMC /hd/tasks、本地副本下载等",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.0.9.zip"
 }
