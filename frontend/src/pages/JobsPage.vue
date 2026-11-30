@@ -32,11 +32,12 @@
             <span class="prompt">{{ row.prompt || '（无）' }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="130">
+        <el-table-column label="状态" width="150">
           <template #default="{ row }">
             <span class="status" :class="row.status.toLowerCase()">
               <i />{{ statusLabel(row.status) }}
             </span>
+            <span v-if="row.remote" class="remote-tag">协作者</span>
           </template>
         </el-table-column>
         <el-table-column label="进度" width="110">
@@ -50,12 +51,15 @@
         <el-table-column label="操作" width="110" fixed="right">
           <template #default="{ row }">
             <button
-              v-if="row.status === 'QUEUED' || row.status === 'RUNNING'"
+              v-if="!row.remote && (row.status === 'QUEUED' || row.status === 'RUNNING')"
               class="btn-ghost small"
               @click="cancel(row)"
             >
               取消
             </button>
+            <span v-else-if="row.remote && (row.status === 'QUEUED' || row.status === 'RUNNING')" class="muted">
+              对方机器执行
+            </span>
             <button v-else-if="row.errorMessage" class="btn-ghost small" @click="showError(row)">原因</button>
             <span v-else class="muted">—</span>
           </template>
@@ -218,6 +222,16 @@ function formatTime(value: string) {
   align-items: center;
   gap: 6px;
   font-size: 12.5px;
+}
+
+.remote-tag {
+  margin-left: 7px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(124, 156, 255, 0.15);
+  color: #9fb4ff;
+  font-size: 10.5px;
+  vertical-align: 1px;
 }
 
 .status i {

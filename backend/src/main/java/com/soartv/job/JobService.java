@@ -22,6 +22,8 @@ import com.soartv.project.ProjectService;
 import com.soartv.skill.SkillService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -65,8 +67,52 @@ public class JobService {
         this.paramGuard = paramGuard;
     }
 
-    public JobDtos.JobView create(Long userId, JobDtos.CreateJobRequest req) {
-        // 生成会写画布节点状态：挂在协作项目/画布上时必须是 EDITOR 及以上
+    /**
+     * 应用启动：把上次进程退出时没跑完的任务收尾。
+     *
+     * <p>任务跑在内存执行器里，进程一死就没人接手了。不收尾的话：
+     * <ul>
+     *   <li>本机节点永远停在「生成中」，刷新也不会变；</li>
+     *   <li>跨机协同的对方同样一直转圈，还以为是网络问题。</li>
+     * </ul>
+     * 这里统一标成失败，并把节点推到 ERROR；NodeStateService 会顺带广播终态 +
+     * 推一版云端快照，协作者重进画布也能看到「中断」而不是无尽的转圈。
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    public void recoverInterruptedJobs() {
+        List<GenerationJob> stale;
+        try {
+            stale = jobMapper.selectList(new LambdaQueryWrapper<GenerationJob>()
+                    .in(GenerationJob::getStatus, "QUEUED", "RUNNING"));
+        } catch (Exception ex) {
+            log.warn("启动收尾中断任务失败：{}", ex.getMessage());
+            return;
+        }
+        if (stale.isEmpty()) {
+            return;
+        }
+        String reason = "应用重启导致生成中断，请重新生成";
+        int fixed = 0;
+        for (GenerationJob job : stale) {
+            job.setStatus("FAILED");
+            job.setErrorMessage(reason);
+            job.setFinishedAt(LocalDateTime.now());
+            jobMapper.updateById(job);
+            if (job.getCanvasId() != null && job.getNodeKey() != null) {
+                try {
+                    Map<String, Object> extra = new java.util.LinkedHashMap<>();
+                    extra.put("error", reason);
+                    nodeStateService.update(job.getCanvasId(), job.getNodeKey(), "ERROR", extra, job.getUserId());
+                } catch (Exception ex) {
+                    log.warn("收尾中断任务时更新节点失败 jobId={}: {}", job.getId(), ex.getMessage());
+                }
+            }
+            fixed++;
+        }
+        log.info("启动收尾中断任务 {} 个（原本 QUEUED/RUNNING）", fixed);
+    }
+
+    public JobDtos.JobView create(Long userId, JobDtos.CreateJobRequest req) {        // 生成会写画布节点状态：挂在协作项目/画布上时必须是 EDITOR 及以上
         if (req.canvasId() != null) {
             projectService.requireCanvas(userId, req.canvasId(), ProjectService.ROLE_EDITOR);
         } else if (req.projectId() != null) {
@@ -200,6 +246,11 @@ public class JobService {
         if (job == null || !job.getUserId().equals(userId)) {
             throw BizException.notFound("任务");
         }
+        if (job.getRemote() != null && job.getRemote() == 1) {
+            // 镜像行只是本地的一张「对方任务」快照：标成 CANCELED 会让本机和对方状态不一致，
+            // 真正的取消必须在任务所在的机器上执行
+            throw BizException.badRequest("这是协作者发起的任务，请让对方在那边取消");
+        }
         if (!List.of("QUEUED", "RUNNING").contains(job.getStatus())) {
             throw BizException.badRequest("任务已结束，无法取消");
         }
@@ -212,8 +263,9 @@ public class JobService {
     }
 
     JobDtos.JobView toView(GenerationJob job) {
-        String assetUrl = null;
-        if (job.getResultAssetId() != null) {
+        // 镜像任务没有本地资产行，产物地址由 node 事件带过来存在 remote_url
+        String assetUrl = job.getRemoteUrl();
+        if (assetUrl == null && job.getResultAssetId() != null) {
             assetUrl = assetService.listByIds(job.getUserId(), List.of(job.getResultAssetId()))
                     .stream().findFirst().map(a -> a.url()).orElse(null);
         }
@@ -221,7 +273,8 @@ public class JobService {
                 job.getProgress() == null ? 0 : job.getProgress(), job.getPrompt(), job.getModelKey(),
                 job.getChannelId(), job.getResultAssetId(), assetUrl, job.getResultText(),
                 job.getErrorMessage(), job.getNodeKey(), job.getProjectId(), job.getCanvasId(),
-                job.getCreatedAt(), job.getFinishedAt());
+                job.getCreatedAt(), job.getFinishedAt(),
+                job.getRemote() != null && job.getRemote() == 1);
     }
 
     /** 套用技能时把技能指令放在任务描述之前，让模型先读方法再执行。 */

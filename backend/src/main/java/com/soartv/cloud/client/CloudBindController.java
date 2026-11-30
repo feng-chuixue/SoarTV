@@ -10,6 +10,8 @@ import com.soartv.common.ErrorCode;
 import com.soartv.asset.AssetService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.soartv.asset.FileStorageService;
+import com.soartv.project.CanvasTombstoneService;
 import com.soartv.project.ProjectDtos;
 import com.soartv.project.ProjectService;
 import com.soartv.project.entity.Canvas;
@@ -33,9 +35,11 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 桌面端的项目 ↔ 云端绑定接口。
@@ -78,12 +82,17 @@ public class CloudBindController {
     private final ProjectService projectService;
     private final ProjectMemberMapper memberMapper;
     private final AssetService assetService;
+    /** 删除墓碑：对齐补节点时跳过用户删掉的东西。 */
+    private final CanvasTombstoneService tombstoneService;
+    /** 判断本地 /files 地址在本机是否真的有文件（没有就是对方机器路径，必须用云端地址）。 */
+    private final FileStorageService storageService;
 
     public CloudBindController(ProjectMapper projectMapper, CanvasMapper canvasMapper,
                                CloudSyncClient client, CloudSyncService syncService,
                                CloudBridgeService bridgeService, CloudSyncSettings settings,
                                ObjectMapper objectMapper, ProjectService projectService,
-                               ProjectMemberMapper memberMapper, AssetService assetService) {
+                               ProjectMemberMapper memberMapper, AssetService assetService,
+                               CanvasTombstoneService tombstoneService, FileStorageService storageService) {
         this.projectMapper = projectMapper;
         this.canvasMapper = canvasMapper;
         this.client = client;
@@ -94,6 +103,8 @@ public class CloudBindController {
         this.projectService = projectService;
         this.memberMapper = memberMapper;
         this.assetService = assetService;
+        this.tombstoneService = tombstoneService;
+        this.storageService = storageService;
     }
 
     public record BindRequest(Long projectId, Long cloudProjectId) {
@@ -822,11 +833,12 @@ public class CloudBindController {
         if (cloudCanvasId == null) {
             throw new BizException(ErrorCode.BAD_REQUEST, "这张画布没有绑定云端");
         }
-        // 只认「最新一版」。
-        // 「补缺失节点」仍然只在云端快照比本地库新时做：不能把历史多版一起取并集，
-        // 旧版本里仍留着已经删掉的节点，补回来会让删除白做。
-        // 但「同 key 节点的媒体地址回填」例外——各端本地版本号不可比，
-        // 云端已经上云的新产物常常挂在版本号更小的快照里，不比对就永远修不回来。
+        // 拉「最新一版 + 最近几版」：
+        // - 最新一版只代表最后写入的那台机器，可能是缺产物的机器推的；补节点只用它的 key 集合；
+        // - 历史几版只用来回填同 key 节点的媒体地址（另一台机器生成的视频常常挂在更早的版本里）。
+        // 补节点的依据不再是版本号——各端本地版本号各自自增、跨机不可比，拿它比较会出现
+        // 「本地版本更大所以不补」漏节点，以及「云端版本更大所以补回刚删的节点」两个错。
+        // 真正的判断是本地删除墓碑：用户删掉的 key 有墓碑，永远不会被云端旧快照补回来。
         JsonNode latest;
         try {
             latest = client.latestSnapshot(cloudCanvasId);
@@ -840,51 +852,71 @@ public class CloudBindController {
         int localVersion = local.canvas() == null || local.canvas().version() == null
                 ? 0 : local.canvas().version();
         int cloudVersion = latest.path("version").asInt(0);
-        // 云端快照比本地新才补缺失节点；同 key 节点的地址回填不受这个版本号限制。
-        boolean mergeMissing = cloudVersion > localVersion;
-        List<JsonNode> payloads = new ArrayList<>();
-        try {
-            JsonNode payload = latest.path("payload");
-            if (payload.isTextual()) {
-                payload = objectMapper.readTree(payload.asText());
+        List<JsonNode> payloads = loadSnapshotPayloads(cloudCanvasId, latest);
+        JsonNode latestPayload = payloads.isEmpty() ? null : payloads.get(0);
+        // key → 最近几版里最新出现的节点（用于媒体地址回填；按新到旧的顺序 putIfAbsent）
+        Map<String, ProjectDtos.NodeView> newestNodes = new LinkedHashMap<>();
+        for (JsonNode payload : payloads) {
+            for (JsonNode item : payload.path("nodes")) {
+                try {
+                    ProjectDtos.NodeView view = objectMapper.convertValue(item, ProjectDtos.NodeView.class);
+                    if (view.key() != null) {
+                        newestNodes.putIfAbsent(view.key(), view);
+                    }
+                } catch (Exception ignored) {
+                    // 单条解析失败不影响其他节点
+                }
             }
-            if (payload.isObject() && payload.path("nodes").isArray()) {
-                payloads.add(payload);
-            }
-        } catch (Exception ex) {
-            log.warn("云端最新快照解析失败 canvasId={}: {}", canvasId, ex.getMessage());
         }
+        Set<String> tombstonedNodes = tombstoneService.deletedKeys(canvasId, CanvasTombstoneService.KIND_NODE);
+        Set<String> tombstonedEdges = tombstoneService.deletedKeys(canvasId, CanvasTombstoneService.KIND_EDGE);
+
         Map<String, ProjectDtos.NodeView> mergedNodes = new LinkedHashMap<>();
         for (ProjectDtos.NodeView node : local.nodes()) {
             mergedNodes.put(node.key(), node);
         }
         int addedNodes = 0;
         int fixedNodes = 0;
-        for (JsonNode payload : payloads) {
-            for (JsonNode item : payload.path("nodes")) {
+        int skippedDeleted = 0;
+        int needsPublisher = 0;
+        // 1) 只补「本地没有、也没删过」的节点，且只认最新一版里的节点
+        if (latestPayload != null) {
+            for (JsonNode item : latestPayload.path("nodes")) {
                 ProjectDtos.NodeView view;
                 try {
                     view = objectMapper.convertValue(item, ProjectDtos.NodeView.class);
                 } catch (Exception ex) {
                     continue;
                 }
-                if (view.key() == null) {
+                if (view.key() == null || mergedNodes.containsKey(view.key())) {
                     continue;
                 }
-                ProjectDtos.NodeView existing = mergedNodes.get(view.key());
-                if (existing == null) {
-                    if (mergeMissing) {
-                        mergedNodes.put(view.key(), view);
-                        addedNodes++;
-                    }
+                if (tombstonedNodes.contains(view.key())) {
+                    // 本机删过：云端旧快照里还留着，不补回来
+                    skippedDeleted++;
                     continue;
                 }
-                // 两边都有：本地还指着旧地址、云端已经有更新的产物时，只把媒体字段换过去。
-                // 位置、标题、提示词等本地编辑保持不动，避免「对齐一次把画的摆位也冲掉」。
-                if (shouldTakeRemote(existing, view)) {
-                    mergedNodes.put(view.key(), withRemoteMedia(existing, view));
-                    fixedNodes++;
-                }
+                mergedNodes.put(view.key(), view);
+                addedNodes++;
+            }
+        }
+        // 2) 本地已有节点：从最近几版里找更新的公网媒体地址回填
+        for (ProjectDtos.NodeView localNode : local.nodes()) {
+            ProjectDtos.NodeView remote = newestNodes.get(localNode.key());
+            if (remote == null) {
+                continue;
+            }
+            if (shouldTakeRemote(localNode, remote)
+                    || (localMediaMissing(localNode) && isRemoteAssetUrl(remote))) {
+                // 本地是 /files 但本机根本没有这个文件（对方机器上的路径）时，
+                // 换成云端公网地址永远比打不开强——哪怕它是旧产物，还能在版本列表里切回
+                mergedNodes.put(localNode.key(), withRemoteMedia(localNode, remote));
+                fixedNodes++;
+                continue;
+            }
+            if (localMediaMissing(localNode)) {
+                // 本地打不开、云端也没有公网地址：只能等生成方点「素材上云」
+                needsPublisher++;
             }
         }
 
@@ -893,8 +925,8 @@ public class CloudBindController {
             mergedEdges.put(edge.key(), edge);
         }
         int addedEdges = 0;
-        for (JsonNode payload : payloads) {
-            for (JsonNode item : payload.path("edges")) {
+        if (latestPayload != null) {
+            for (JsonNode item : latestPayload.path("edges")) {
                 ProjectDtos.EdgeView view;
                 try {
                     view = objectMapper.convertValue(item, ProjectDtos.EdgeView.class);
@@ -902,6 +934,13 @@ public class CloudBindController {
                     continue;
                 }
                 if (view.key() == null || mergedEdges.containsKey(view.key())) {
+                    continue;
+                }
+                // 删过的连线不补；端点节点被删的连线也不补，避免连到不存在的节点上
+                if (tombstonedEdges.contains(view.key())
+                        || tombstonedNodes.contains(view.source())
+                        || tombstonedNodes.contains(view.target())) {
+                    skippedDeleted++;
                     continue;
                 }
                 mergedEdges.put(view.key(), view);
@@ -939,7 +978,97 @@ public class CloudBindController {
         out.put("cloudVersion", cloudVersion);
         out.put("scannedVersions", payloads.size());
         out.put("assetsQueued", assetsQueued);
+        // 被墓碑挡掉的节点/连线数：有值说明云端还留着本机删过的东西，对齐不会补回来
+        out.put("skippedDeleted", skippedDeleted);
+        // 本地仍是对方本机路径、云端也没有公网地址的节点数：需要对方点「素材上云」
+        out.put("needsPublisher", needsPublisher);
         return ApiResponse.ok(out);
+    }
+
+    /**
+     * 读取云端「最新一版 + 最近几版」的快照 payload（按新到旧，去重）。
+     *
+     * <p>两个用途：补节点只认最新一版的 key 集合（历史版本的已删节点不能补）；
+     * 媒体地址回填用最近几版里最新出现的那份（另一台机器生成的视频常常在更早的版本里，
+     * 最新一版可能是缺产物的机器推的）。
+     */
+    private List<JsonNode> loadSnapshotPayloads(long cloudCanvasId, JsonNode latest) {
+        List<JsonNode> payloads = new ArrayList<>();
+        Set<Integer> seen = new HashSet<>();
+        addPayload(payloads, latest, seen);
+        if (payloads.size() >= SNAPSHOT_MERGE_VERSIONS) {
+            return payloads;
+        }
+        try {
+            JsonNode list = client.listSnapshots(cloudCanvasId, SNAPSHOT_MERGE_VERSIONS);
+            if (list != null && list.isArray()) {
+                for (JsonNode item : list) {
+                    if (payloads.size() >= SNAPSHOT_MERGE_VERSIONS) {
+                        break;
+                    }
+                    int version = item.path("version").asInt(0);
+                    if (version <= 0 || seen.contains(version)) {
+                        continue;
+                    }
+                    try {
+                        addPayload(payloads, client.snapshotVersion(cloudCanvasId, version), seen);
+                    } catch (Exception ex) {
+                        log.debug("读取云端历史快照失败 canvas={} version={}: {}",
+                                cloudCanvasId, version, ex.getMessage());
+                    }
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("读取云端快照列表失败 canvas={}: {}", cloudCanvasId, ex.getMessage());
+        }
+        return payloads;
+    }
+
+    private void addPayload(List<JsonNode> payloads, JsonNode snapshot, Set<Integer> seen) {
+        if (snapshot == null) {
+            return;
+        }
+        int version = snapshot.path("version").asInt(0);
+        if (version > 0 && !seen.add(version)) {
+            return;
+        }
+        try {
+            JsonNode payload = snapshot.path("payload");
+            if (payload.isTextual()) {
+                payload = objectMapper.readTree(payload.asText());
+            }
+            if (payload.isObject() && payload.path("nodes").isArray()) {
+                payloads.add(payload);
+            }
+        } catch (Exception ex) {
+            log.warn("云端快照解析失败 version={}: {}", version, ex.getMessage());
+        }
+    }
+
+    /**
+     * 本地 /files 或 /uploads 地址在本机是否根本不存在。
+     *
+     * <p>协作者对齐后拿到的节点常常还写着生成方机器的本机路径——在本机当然打不开。
+     * 这种地址必须换成云端公网地址，哪怕云端那版是旧产物（版本列表里还能切回去）。
+     */
+    private boolean localMediaMissing(ProjectDtos.NodeView node) {
+        if (!isLocalAssetUrl(node)) {
+            return false;
+        }
+        String url = nodeUrl(node);
+        if (url == null) {
+            return false;
+        }
+        try {
+            String rel = url.startsWith("/files/")
+                    ? url.substring("/files/".length())
+                    : url.substring("/uploads/".length());
+            java.nio.file.Path root = storageService.root();
+            java.nio.file.Path file = root.resolve(rel).normalize();
+            return !file.startsWith(root) || !java.nio.file.Files.isRegularFile(file);
+        } catch (Exception ex) {
+            return false;
+        }
     }
 
     /**

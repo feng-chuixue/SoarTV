@@ -37,6 +37,7 @@
           <p class="meta">
             <span>{{ capabilityLabel(job.capability) }}</span>
             <span>{{ statusLabel(job.status) }}</span>
+            <span v-if="job.remote">协作者</span>
             <span>{{ formatTime(job.createdAt) }}</span>
           </p>
           <p v-if="job.errorMessage" class="error">{{ job.errorMessage }}</p>

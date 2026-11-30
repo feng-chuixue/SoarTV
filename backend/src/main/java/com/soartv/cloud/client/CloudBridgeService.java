@@ -3,6 +3,7 @@ package com.soartv.cloud.client;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.soartv.collab.CanvasCollabHub;
+import com.soartv.job.RemoteJobMirror;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Conditional;
@@ -39,6 +40,9 @@ import java.util.concurrent.atomic.AtomicReference;
  *   <li><b>op 流向</b>：本机成员编辑 → Hub 广播 → 监听器 → 转发云端 → 云端定 seq →
  *       广播到所有桥接器/云端浏览器 → 对端桥接器 {@code ingestRemoteOp} 注入本地房间（重拿本地 seq）。
  *       云端 Hub 广播时排除发送者，加上 ingest 不触发监听器，两边都不会形成回环。</li>
+ *   <li><b>生成状态</b>：{@code t=node}（开始 / 进度 / 完成 / 失败 / 取消）走同一条桥接，
+ *       但进的是云端的 node 通道，不占 op 序号——生成发生在发起端本机后端，
+ *       不转发的话对端节点永远等不到产物（本类旧版只转 op/presence，正是漏了这一路）。</li>
  *   <li><b>不做权威</b>：桥接器不理解 op 内容，也不落库——画布真相仍在各自本地库，
  *       由快照同步器兜底收敛。两台机器同时改同一字段，后到云端者胜（字段级 last-write-wins），
  *       和局域网同屏的语义一致。</li>
@@ -64,6 +68,7 @@ public class CloudBridgeService {
     private final CloudSyncSettings settings;
     private final CloudSyncClient client;
     private final CanvasCollabHub hub;
+    private final RemoteJobMirror remoteJobMirror;
     private final ObjectMapper objectMapper;
     private final ScheduledExecutorService executor;
     private final Path machineIdFile;
@@ -72,10 +77,12 @@ public class CloudBridgeService {
     private final Map<Long, Bridge> bridges = new ConcurrentHashMap<>();
 
     public CloudBridgeService(CloudSyncSettings settings, CloudSyncClient client,
-                              CanvasCollabHub hub, ObjectMapper objectMapper) {
+                              CanvasCollabHub hub, RemoteJobMirror remoteJobMirror,
+                              ObjectMapper objectMapper) {
         this.settings = settings;
         this.client = client;
         this.hub = hub;
+        this.remoteJobMirror = remoteJobMirror;
         this.objectMapper = objectMapper;
         this.executor = Executors.newScheduledThreadPool(1, r -> {
             Thread thread = new Thread(r, "cloud-bridge");
@@ -360,6 +367,12 @@ public class CloudBridgeService {
                     Map<String, Object> out = objectMapper.convertValue(node, Map.class);
                     out.put("t", "node");
                     hub.ingestBroadcast(localCanvasId, out);
+                    // 顺手镜像成本地一条只读任务：任务胶囊/任务中心里能看到对方在生成什么，
+                    // 不必只盯着节点转圈（任务表、资产都在对方机器上，本机拿不到）
+                    remoteJobMirror.mirror(localCanvasId, node.path("nodeKey").asText(""),
+                            node.path("status").asText(null),
+                            node.path("progress").isNumber() ? node.path("progress").asInt() : null,
+                            node.get("data"));
                 }
                 case "saved", "pong", "error", "evicted" -> {
                     // saved 是云端自己的版本号，和本地 seq/version 无关，不注入
@@ -430,6 +443,21 @@ public class CloudBridgeService {
                             ? objectMapper.convertValue(event.path("selection"), java.util.List.class)
                             : java.util.List.of());
                     socket.sendText(objectMapper.writeValueAsString(out), true);
+                } else if ("node".equals(type)) {
+                    // 生成状态/进度/结果：Hub 已按 2.5s 且值变化节流，这里原样送进云端房间，
+                    // 由云端扇出给其他机器的桥接器。不转发的话跨机协作者的节点
+                    // 会一直转圈，永远等不到产物。
+                    Map<String, Object> out = new LinkedHashMap<>();
+                    out.put("t", "node");
+                    for (String key : new String[]{"nodeKey", "status", "progress", "data", "by"}) {
+                        JsonNode value = event.get(key);
+                        if (value != null && !value.isNull()) {
+                            out.put(key, objectMapper.convertValue(value, Object.class));
+                        }
+                    }
+                    if (out.containsKey("nodeKey")) {
+                        socket.sendText(objectMapper.writeValueAsString(out), true);
+                    }
                 }
                 // join / leave 不转发：云端视角里这台机器的在线状态由桥接连接本身表示
             } catch (Exception ex) {

@@ -3,11 +3,13 @@ package com.soartv.project;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.soartv.cloud.client.CloudSyncService;
 import com.soartv.collab.CanvasCollabHub;
 import com.soartv.project.entity.CanvasNode;
 import com.soartv.project.mapper.CanvasNodeMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
 import java.util.LinkedHashMap;
@@ -35,13 +37,17 @@ public class NodeStateService {
     private final CanvasNodeMapper nodeMapper;
     private final ObjectMapper objectMapper;
     private final CanvasCollabHub collabHub;
+    /** 云端快照同步器：桌面端没开云端时不存在，用 Provider 容忍缺位。 */
+    private final ObjectProvider<CloudSyncService> cloudSyncProvider;
     /** canvasId:nodeKey → 上次广播进度的时刻与数值，只为节流用，不落库。 */
     private final Map<String, ProgressMark> progressMarks = new ConcurrentHashMap<>();
 
-    public NodeStateService(CanvasNodeMapper nodeMapper, ObjectMapper objectMapper, CanvasCollabHub collabHub) {
+    public NodeStateService(CanvasNodeMapper nodeMapper, ObjectMapper objectMapper, CanvasCollabHub collabHub,
+                            ObjectProvider<CloudSyncService> cloudSyncProvider) {
         this.nodeMapper = nodeMapper;
         this.objectMapper = objectMapper;
         this.collabHub = collabHub;
+        this.cloudSyncProvider = cloudSyncProvider;
     }
 
     public void update(Long canvasId, String nodeKey, String status, Map<String, Object> extra) {
@@ -67,6 +73,14 @@ public class NodeStateService {
         nodeMapper.updateById(node);
         progressMarks.remove(canvasId + ":" + nodeKey);
         collabHub.publishNodeState(canvasId, nodeKey, status, null, extra, actorUserId);
+        // 终态顺手把整图推到云端：跨机协作者重进画布时靠快照也能看到产物，
+        // 不依赖实时事件是否送达（桥接断线期间完成的任务尤其需要这一手兜底）。
+        if (status != null && !"RUNNING".equals(status)) {
+            CloudSyncService sync = cloudSyncProvider.getIfAvailable();
+            if (sync != null) {
+                sync.pushImmediately(canvasId);
+            }
+        }
     }
 
     /**

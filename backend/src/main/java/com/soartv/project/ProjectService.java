@@ -51,11 +51,13 @@ public class ProjectService {
     /** 保存画布时把节点里的本地素材地址纠正成资产表里的云端地址。 */
     private final com.soartv.asset.mapper.AssetMapper assetMapper;
     private final ApplicationEventPublisher eventPublisher;
+    /** 删除墓碑：删掉的节点/连线留痕，云端对齐时不再补回来。 */
+    private final CanvasTombstoneService tombstoneService;
 
     public ProjectService(ProjectMapper projectMapper, ProjectMemberMapper memberMapper, CanvasMapper canvasMapper,
                           com.soartv.asset.mapper.AssetMapper assetMapper,
                           CanvasNodeMapper nodeMapper, CanvasEdgeMapper edgeMapper, ObjectMapper objectMapper,
-                          ApplicationEventPublisher eventPublisher) {
+                          ApplicationEventPublisher eventPublisher, CanvasTombstoneService tombstoneService) {
         this.projectMapper = projectMapper;
         this.memberMapper = memberMapper;
         this.canvasMapper = canvasMapper;
@@ -64,6 +66,7 @@ public class ProjectService {
         this.assetMapper = assetMapper;
         this.objectMapper = objectMapper;
         this.eventPublisher = eventPublisher;
+        this.tombstoneService = tombstoneService;
     }
 
     public static int roleRank(String role) {
@@ -451,8 +454,18 @@ public class ProjectService {
             }
             touches.add(entity);
         }
+        List<String> removedNodeKeys = existing.values().stream()
+                .filter(n -> !incoming.contains(n.getNodeKey()))
+                .map(CanvasNode::getNodeKey)
+                .toList();
         existing.values().stream().filter(n -> !incoming.contains(n.getNodeKey()))
                 .forEach(n -> nodeMapper.hardDelete(n.getId()));
+        // 删除留痕：云端快照里可能还留着这些节点，不加墓碑就会被「云端对齐」补回来
+        if (!removedNodeKeys.isEmpty()) {
+            tombstoneService.recordDeleted(canvasId, CanvasTombstoneService.KIND_NODE, removedNodeKeys);
+        }
+        // 节点还在（撤销删除、重新粘贴）就把墓碑清掉，对齐时可以正常补
+        tombstoneService.clearDeleted(canvasId, CanvasTombstoneService.KIND_NODE, incoming);
 
         Map<String, CanvasEdge> existingEdges = edgeMapper.selectList(new LambdaQueryWrapper<CanvasEdge>()
                         .eq(CanvasEdge::getCanvasId, canvasId))
@@ -479,8 +492,16 @@ public class ProjectService {
                 edgeMapper.updateById(entity);
             }
         }
+        List<String> removedEdgeKeys = existingEdges.values().stream()
+                .filter(e -> !incomingEdges.contains(e.getEdgeKey()))
+                .map(CanvasEdge::getEdgeKey)
+                .toList();
         existingEdges.values().stream().filter(e -> !incomingEdges.contains(e.getEdgeKey()))
                 .forEach(e -> edgeMapper.hardDelete(e.getId()));
+        if (!removedEdgeKeys.isEmpty()) {
+            tombstoneService.recordDeleted(canvasId, CanvasTombstoneService.KIND_EDGE, removedEdgeKeys);
+        }
+        tombstoneService.clearDeleted(canvasId, CanvasTombstoneService.KIND_EDGE, incomingEdges);
 
         // 本地库已落盘：通知云端同步器去抖推送快照。事件放在事务内发布，监听器在提交后生效，
         // 保证推送读到的一定是已提交的新版本。

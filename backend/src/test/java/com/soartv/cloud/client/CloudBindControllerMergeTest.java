@@ -3,6 +3,8 @@ package com.soartv.cloud.client;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.soartv.project.ProjectDtos;
 import com.soartv.asset.AssetService;
+import com.soartv.asset.FileStorageService;
+import com.soartv.project.CanvasTombstoneService;
 import com.soartv.project.ProjectService;
 import com.soartv.project.mapper.CanvasMapper;
 import com.soartv.project.mapper.ProjectMapper;
@@ -48,7 +50,9 @@ class CloudBindControllerMergeTest {
                 new ObjectMapper(),
                 mock(ProjectService.class),
                 mock(ProjectMemberMapper.class),
-                mock(AssetService.class));
+                mock(AssetService.class),
+                mock(CanvasTombstoneService.class),
+                mock(FileStorageService.class));
         shouldTakeRemote = CloudBindController.class.getDeclaredMethod(
                 "shouldTakeRemote", ProjectDtos.NodeView.class, ProjectDtos.NodeView.class);
         shouldTakeRemote.setAccessible(true);

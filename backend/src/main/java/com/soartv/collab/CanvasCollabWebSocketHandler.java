@@ -19,8 +19,9 @@ import java.util.Map;
  * <pre>
  * c→s {"t":"op","op":{...}}                       一次画布编辑
  * c→s {"t":"presence","cursor":{"x":1,"y":2}|null,"selection":["id"]}
+ * c→s {"t":"node","nodeKey":"...","status":"DONE","progress":100,"data":{...}}  生成状态（桥接转发）
  * c→s {"t":"ping"}
- * s→c welcome / join / leave / op / presence / saved / error / evicted
+ * s→c welcome / join / leave / op / presence / node / saved / error / evicted
  * </pre>
  */
 @Component
@@ -80,6 +81,7 @@ public class CanvasCollabWebSocketHandler extends TextWebSocketHandler {
         switch (type) {
             case "op" -> hub.publishOp(canvasId, clientId, payload.get("op"));
             case "presence" -> hub.publishPresence(canvasId, clientId, payload.get("cursor"), payload.get("selection"));
+            case "node" -> hub.publishForwardedNodeState(canvasId, clientId, payload);
             case "ping" -> sendPong(session);
             default -> {
                 // 未知消息直接忽略，避免旧客户端把连接搞挂

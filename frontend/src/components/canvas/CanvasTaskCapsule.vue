@@ -49,6 +49,7 @@
             <p class="meta">
               <span class="st" :class="statusKey(job.status)">{{ statusLabel(job.status) }}</span>
               <span>{{ capabilityLabel(job.capability) }}</span>
+              <span v-if="job.remote" class="remote-tag">协作者</span>
               <span v-if="job.status === 'RUNNING'">{{ job.progress ?? 0 }}%</span>
               <span>{{ formatTime(job.createdAt) }}</span>
             </p>
@@ -370,6 +371,14 @@ onBeforeUnmount(() => {
 
 .st.run {
   color: var(--cv-accent, #4fd1d6);
+}
+
+.remote-tag {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(124, 156, 255, 0.16);
+  color: #9fb4ff;
+  font-size: 9px;
 }
 
 .st.ok {

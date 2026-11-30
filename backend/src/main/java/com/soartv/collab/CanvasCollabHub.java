@@ -35,6 +35,9 @@ public class CanvasCollabHub {
     /** 断线重连最多补发这么多条操作；更旧的就让客户端重新拉整图，避免无限内存。 */
     private static final int HISTORY_LIMIT = 400;
     private static final int MAX_SELECTION_ITEMS = 400;
+    /** 桥接转发的节点状态：nodeKey 与 data 的体积上限，防止一个客户端把房间当广播管道用。 */
+    private static final int MAX_NODE_KEY_CHARS = 128;
+    private static final int MAX_NODE_DATA_CHARS = 64 * 1024;
 
     private static final String[] COLORS = {
             "#7c9cff", "#f2994a", "#27ae60", "#eb5757", "#9b51e0", "#2d9cdb", "#f2c94c", "#56ccf2"
@@ -106,9 +109,9 @@ public class CanvasCollabHub {
     }
 
     /**
-     * 房间旁听者：只收「本机成员产生的事件」（op / presence / join / leave），
-     * 不收由 ingest* 注入的远端事件——桥接器用这个口子把本地 op 转发到云端，
-     * 注入回来的远端 op 绝不能再触发转发，否则 A→云→A→云 无限循环。
+     * 房间旁听者：只收「本机成员产生的事件」（op / presence / join / leave / node），
+     * 不收由 ingest* 注入的远端事件——桥接器用这个口子把本地事件转发到云端，
+     * 注入回来的远端事件绝不能再触发转发，否则 A→云→A→云 无限循环。
      */
     public interface RoomListener {
         void onLocalEvent(long canvasId, String json);
@@ -350,11 +353,68 @@ public class CanvasCollabHub {
         }
         String json = write(message);
         broadcastRaw(canvasId, json, null);
-        // 终态才转发给云桥接：RUNNING 进度每 2.5s 一跳，转发到云端纯属浪费，
-        // 但完成/失败/取消必须过去，否则跨网络协作者永远看不到产物。
-        if (status != null && !"RUNNING".equals(status)) {
-            notifyListeners(room, json);
+        // 所有状态都转给云桥接：跨机协作者也要看到「开始 / 进度 / 完成」，
+        // 否则节点在对方那里凭空出现产物，中途毫无反馈。进度本身由 NodeStateService
+        // 按 2.5s 且值变化才发，量很小；跨机时再由云端扇出给房间其他桥接。
+        notifyListeners(room, json);
+    }
+
+    /**
+     * 桥接器转来「别的机器生成的节点状态」：校验来源后扇出给本房间其他成员。
+     *
+     * <p>生成任务跑在各机器的本地后端，发起端 Hub 的 broadcast 只覆盖本机标签页；
+     * 跨机器必须由桥接器把 {@code t=node} 送进云端房间、云端再扇出给其他桥接器。
+     * 这里收的正是云端房间入口那一份（桥接客户端发的 {@code t=node}）：
+     *
+     * <ul>
+     *   <li>只读成员不转发：伪造别人的生成结果没有意义，但不能让他推进节点状态；</li>
+     *   <li>只透传白名单字段，且限制长度/体积——这个口子是给桥接用的，不能变成任意大包广播；</li>
+     *   <li>不触发 {@link RoomListener}：云端来的事件再触发监听器就会 A→云→B→云 回环。</li>
+     * </ul>
+     */
+    public void publishForwardedNodeState(Long canvasId, String clientId, JsonNode payload) {
+        Room room = canvasId == null ? null : rooms.get(canvasId);
+        if (room == null || payload == null || !payload.isObject()) {
+            return;
         }
+        Member member = room.members.get(clientId);
+        if (member == null || "VIEWER".equals(member.role())) {
+            return;
+        }
+        String nodeKey = payload.path("nodeKey").asText("");
+        if (nodeKey.isBlank() || nodeKey.length() > MAX_NODE_KEY_CHARS) {
+            return;
+        }
+        Map<String, Object> message = new LinkedHashMap<>();
+        message.put("t", "node");
+        message.put("nodeKey", nodeKey);
+        JsonNode statusNode = payload.get("status");
+        if (statusNode != null && statusNode.isTextual() && statusNode.asText().length() <= 32) {
+            message.put("status", statusNode.asText());
+        }
+        JsonNode progressNode = payload.get("progress");
+        if (progressNode != null && progressNode.isNumber()) {
+            message.put("progress", Math.max(0, Math.min(100, progressNode.asInt())));
+        }
+        JsonNode dataNode = payload.get("data");
+        if (dataNode != null && dataNode.isObject() && !dataNode.isEmpty()) {
+            String dataJson = write(dataNode);
+            if (dataJson.length() > MAX_NODE_DATA_CHARS) {
+                // 超限整条丢弃，而不是「只发状态不发 data」：那样对端会看到完成却没有产物，
+                // 比什么都不发更难排查。正常生成结果（url/assetId）远小于阈值。
+                return;
+            }
+            message.put("data", dataNode);
+        }
+        JsonNode byNode = payload.get("by");
+        if (byNode != null && byNode.canConvertToLong()) {
+            message.put("by", byNode.asLong());
+        }
+        if (message.size() <= 2) {
+            // 只有 nodeKey 没有任何状态：不广播，省得对端白跑一次
+            return;
+        }
+        broadcastRaw(canvasId, write(message), clientId);
     }
 
     /**

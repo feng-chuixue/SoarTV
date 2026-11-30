@@ -6,6 +6,8 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.soartv.common.ApiResponse;
 import com.soartv.project.ProjectDtos;
 import com.soartv.asset.AssetService;
+import com.soartv.asset.FileStorageService;
+import com.soartv.project.CanvasTombstoneService;
 import com.soartv.project.ProjectService;
 import com.soartv.project.entity.Canvas;
 import com.soartv.project.mapper.CanvasMapper;
@@ -58,7 +60,8 @@ class CloudBindControllerMergeFlowTest {
         controller = new CloudBindController(
                 mock(ProjectMapper.class), canvasMapper, client,
                 mock(CloudSyncService.class), mock(CloudBridgeService.class), mock(CloudSyncSettings.class),
-                mapper, projectService, mock(ProjectMemberMapper.class), assetService);
+                mapper, projectService, mock(ProjectMemberMapper.class), assetService,
+                mock(CanvasTombstoneService.class), mock(FileStorageService.class));
 
         AuthUser user = new AuthUser(1L, "admin", Set.of("USER"));
         SecurityContextHolder.getContext().setAuthentication(
@@ -165,8 +168,9 @@ class CloudBindControllerMergeFlowTest {
     }
 
     @Test
-    void mergeStillFixesAddressWhenLocalVersionIsNewer() throws Exception {
-        // 各端版本号不可比：本地 3000 > 云端 2099 时不再补节点，但同 key 的媒体地址仍要修
+    void mergeFixesAddressAndAddsMissingNodesWhenLocalVersionIsNewer() throws Exception {
+        // 各端版本号不可比：本地 3000 / 云端 2099 只用于展示，不参与「谁更新」的判断。
+        // 同 key 的媒体地址仍要修；本地缺的节点也会补（真删过的由墓碑挡住，见 CloudMergeTombstoneTest）
         Canvas c = canvas(3000);
         when(projectService.requireCanvas(1L, 3L, ProjectService.ROLE_EDITOR)).thenReturn(c);
         doReturn(localDetail(3000, List.of(localNode("32-2")))).when(projectService).getCanvas(1L, 3L);
@@ -180,12 +184,12 @@ class CloudBindControllerMergeFlowTest {
 
         Map<String, Object> out = response.data();
         assertEquals(1, out.get("fixedNodes"));
-        assertEquals(0, out.get("addedNodes"));
+        assertEquals(1, out.get("addedNodes"));
         ArgumentCaptor<ProjectDtos.SaveGraphRequest> captor =
                 ArgumentCaptor.forClass(ProjectDtos.SaveGraphRequest.class);
         verify(projectService).saveGraph(eq(1L), eq(3L), captor.capture());
         List<ProjectDtos.NodeView> saved = captor.getValue().nodes();
-        assertEquals(1, saved.size());
+        assertEquals(2, saved.size());
         @SuppressWarnings("unchecked")
         Map<String, Object> data = (Map<String, Object>) saved.get(0).data();
         assertNotNull(data.get("url"));

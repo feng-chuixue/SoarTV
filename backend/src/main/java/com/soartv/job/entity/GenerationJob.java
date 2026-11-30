@@ -29,6 +29,10 @@ public class GenerationJob {
     private String errorMessage;
     /** 1 = 已从画布任务列表清除（任务中心仍可见） */
     private Integer cleared;
+    /** 1 = 协作者在对方机器发起，本机只镜像展示（不执行、不可取消） */
+    private Integer remote;
+    /** 镜像任务的产物地址：本机没有这条资产记录，url 只能跟着 node 事件带过来 */
+    private String remoteUrl;
     private Integer retryCount;
     private LocalDateTime startedAt;
     private LocalDateTime finishedAt;

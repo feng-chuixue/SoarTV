@@ -257,6 +257,8 @@ export interface JobView {
   canvasId?: number | null
   createdAt: string
   finishedAt?: string | null
+  /** true = 协作者在对方机器发起，本机只镜像展示（不可取消） */
+  remote?: boolean
 }
 
 export interface AdminStats {

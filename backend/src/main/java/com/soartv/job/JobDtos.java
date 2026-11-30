@@ -29,6 +29,8 @@ public final class JobDtos {
                           String modelKey, Long channelId, Long resultAssetId, String resultAssetUrl,
                           String resultText, String errorMessage, String nodeKey,
                           Long projectId, Long canvasId,
-                          LocalDateTime createdAt, LocalDateTime finishedAt) {
+                          LocalDateTime createdAt, LocalDateTime finishedAt,
+                          /** true = 协作者在对方机器发起，本机只镜像展示（不可取消） */
+                          boolean remote) {
     }
 }
