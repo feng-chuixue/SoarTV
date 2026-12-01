@@ -1,5 +1,5 @@
 {
-  "version": "2.2.43",
-  "notes": "@ 引用并入当前画布内存节点（修复 2.2.42 未生效）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.43.zip"
+  "version": "2.2.44",
+  "notes": "通用提示词弹层说明改为「插入到光标位置，前后自动换行」",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.44.zip"
 }

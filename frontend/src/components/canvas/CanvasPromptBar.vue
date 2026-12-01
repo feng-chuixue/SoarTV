@@ -57,7 +57,7 @@
           <el-icon :size="10" class="caret"><ArrowDown /></el-icon>
         </button>
         <div v-if="menu === 'common'" class="pb-pop common-pop">
-          <p class="pop-title">点击插入到现有提示词上方，自动换行</p>
+          <p class="pop-title">插入到光标所在位置，前后自动换行</p>
           <button v-for="item in commonPrompts" :key="item.label" type="button" class="pop-item col" @click="prependCommon(item.text)">
             <strong>{{ item.label }}</strong>
             <small>{{ item.text }}</small>
