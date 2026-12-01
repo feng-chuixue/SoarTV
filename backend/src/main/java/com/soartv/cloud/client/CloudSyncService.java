@@ -160,7 +160,19 @@ public class CloudSyncService {
             long cloudCanvasId = canvas.getCloudCanvasId();
             int version = canvas.getVersion() == null ? 1 : canvas.getVersion();
             String payload = buildPayload(canvasId);
-            client.pushSnapshot(cloudCanvasId, version, payload, countNodes(payload));
+            int nodeCount = countNodes(payload);
+            boolean accepted = client.pushSnapshot(cloudCanvasId, version, payload, nodeCount);
+            if (!accepted) {
+                // 版本号撞号：各端版本号各自自增，云端可能已有同版本快照（内容不同）被去重跳过。
+                // 版本号只用于去重、内容以最新插入为准，+1 重推确保内容真的进云端，
+                // 不能让「本地显示已保存、云端其实没更新」这种静默失败发生。
+                int retryVersion = version + 1;
+                boolean retried = client.pushSnapshot(cloudCanvasId, retryVersion, payload, nodeCount);
+                if (!retried) {
+                    throw new IllegalStateException("云端快照版本冲突，重推仍被拒绝");
+                }
+                log.info("快照版本撞号已重推 canvas={} version={} -> {}", canvasId, version, retryVersion);
+            }
             failures.remove(canvasId);
             log.debug("保存时同步云端成功 canvas={} cloudCanvas={} version={}", canvasId, cloudCanvasId, version);
         } catch (Exception ex) {

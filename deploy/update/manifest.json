@@ -1,5 +1,5 @@
 {
-  "version": "2.2.50",
-  "notes": "恢复实时 op 推送并给 op 加画布身份：跨画布内容严格丢弃，云端快照仍是权威",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.50.zip"
+  "version": "2.2.51",
+  "notes": "保存推送版本撞号时自动重推，杜绝「本地已保存但云端没更新」的静默失败",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.51.zip"
 }
