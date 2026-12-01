@@ -48,20 +48,34 @@
         <el-table-column label="创建时间" width="150">
           <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="110" fixed="right">
+        <el-table-column label="操作" width="200" fixed="right">
           <template #default="{ row }">
-            <button
-              v-if="!row.remote && (row.status === 'QUEUED' || row.status === 'RUNNING')"
-              class="btn-ghost small"
-              @click="cancel(row)"
-            >
-              取消
-            </button>
-            <span v-else-if="row.remote && (row.status === 'QUEUED' || row.status === 'RUNNING')" class="muted">
-              对方机器执行
-            </span>
-            <button v-else-if="row.errorMessage" class="btn-ghost small" @click="showError(row)">原因</button>
-            <span v-else class="muted">—</span>
+            <div class="op-row">
+              <button
+                v-if="!row.remote && (row.status === 'QUEUED' || row.status === 'RUNNING')"
+                class="btn-ghost small"
+                @click="cancel(row)"
+              >
+                取消
+              </button>
+              <span v-else-if="row.remote && (row.status === 'QUEUED' || row.status === 'RUNNING')" class="muted">
+                对方机器执行
+              </span>
+              <template v-else>
+                <button v-if="row.status === 'FAILED'" class="btn-ghost small" @click="showError(row)">原因</button>
+                <button
+                  v-if="row.status === 'FAILED' && row.capability === 'VIDEO'"
+                  class="btn-ghost small"
+                  :disabled="requerying === row.id"
+                  @click="requery(row)"
+                >
+                  {{ requerying === row.id ? '查询中…' : '查询结果' }}
+                </button>
+                <button v-if="row.status === 'SUCCEEDED'" class="btn-ghost small" @click="openCanvas(row)">
+                  播放
+                </button>
+              </template>
+            </div>
           </template>
         </el-table-column>
       </el-table>
@@ -82,6 +96,7 @@
 
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 import dayjs from 'dayjs'
@@ -90,6 +105,8 @@ import { apiErrorMessage } from '@/api/http'
 import type { JobView } from '@/api/types'
 
 const jobs = ref<JobView[]>([])
+const requerying = ref<number | null>(null)
+const router = useRouter()
 const loading = ref(true)
 const status = ref('')
 const page = ref(1)
@@ -130,6 +147,29 @@ async function reload(silent = false) {
   }
 }
 
+async function requery(job: JobView) {
+  requerying.value = job.id
+  try {
+    const result = await jobApi.requery(job.id)
+    if (result.status === 'SUCCEEDED') {
+      ElMessage.success('已取回生成结果，产物已保存到画布节点')
+    } else {
+      ElMessage.info('上游仍在生成，请稍后再查询')
+    }
+    await reload()
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  } finally {
+    requerying.value = null
+  }
+}
+
+function openCanvas(job: JobView) {
+  if (job.canvasId) {
+    router.push(`/canvas/${job.canvasId}`)
+  }
+}
+
 async function cancel(job: JobView) {
   try {
     await jobApi.cancel(job.id)
@@ -154,6 +194,12 @@ function formatTime(value: string) {
 </script>
 
 <style scoped>
+.op-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .page {
   padding: 30px 34px 40px;
 }

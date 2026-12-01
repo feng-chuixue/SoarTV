@@ -33,6 +33,8 @@ public class GenerationJob {
     private Integer remote;
     /** 镜像任务的产物地址：本机没有这条资产记录，url 只能跟着 node 事件带过来 */
     private String remoteUrl;
+    /** 上游异步任务 id：应用重启/失败后可以按它重新查询结果 */
+    private String remoteTaskId;
     private Integer retryCount;
     private LocalDateTime startedAt;
     private LocalDateTime finishedAt;

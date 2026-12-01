@@ -51,6 +51,7 @@ public class VolcArkVideoProvider implements VideoProvider {
         if (taskId == null || taskId.isBlank()) {
             throw new BizException(ErrorCode.BAD_REQUEST, "火山方舟没有返回任务 ID");
         }
+        request.reportTaskId(taskId);
         request.report(20);
 
         JsonNode[] holder = new JsonNode[1];
@@ -66,6 +67,27 @@ public class VolcArkVideoProvider implements VideoProvider {
             };
         });
 
+        String videoUrl = holder[0] == null ? null : holder[0].path("content").path("video_url").asText(null);
+        if (videoUrl == null || videoUrl.isBlank()) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "火山方舟没有返回视频地址");
+        }
+        return MediaResult.remote(videoUrl, Map.of(), "video/mp4", "mp4");
+    }
+
+    @Override
+    public MediaResult fetchResult(ProviderRequest request, String taskId) {
+        JsonNode[] holder = new JsonNode[1];
+        Polling.await(request, () -> {
+            JsonNode status = http.get(request.channel(), request.apiKey(),
+                    "/contents/generations/tasks/" + taskId);
+            holder[0] = status;
+            return switch (status.path("status").asText("")) {
+                case "succeeded" -> Polling.Outcome.done();
+                case "failed", "canceled", "cancelled" ->
+                        Polling.Outcome.failed(status.path("error").path("message").asText("视频生成失败"));
+                default -> Polling.Outcome.pending();
+            };
+        });
         String videoUrl = holder[0] == null ? null : holder[0].path("content").path("video_url").asText(null);
         if (videoUrl == null || videoUrl.isBlank()) {
             throw new BizException(ErrorCode.BAD_REQUEST, "火山方舟没有返回视频地址");

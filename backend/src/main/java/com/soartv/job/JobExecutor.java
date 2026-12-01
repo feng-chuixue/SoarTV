@@ -382,7 +382,65 @@ public class JobExecutor {
                 percent -> updateProgress(job, percent),
                 () -> isCanceled(job.getId()),
                 jobProps.getVideoTimeoutSeconds(),
-                jobProps.getPollIntervalMillis());
+                jobProps.getPollIntervalMillis(),
+                taskId -> {
+                    // 上游异步任务号落库：应用重启/失败后可以「重新查询」把结果取回来
+                    job.setRemoteTaskId(taskId);
+                    jobMapper.updateById(job);
+                    log.info("已记录上游任务号 jobId={} taskId={}", job.getId(), taskId);
+                });
+    }
+
+    /**
+     * 重新查询上游任务结果：失败/中断的任务用已保存的上游任务号再查一次，
+     * 上游已完成就把产物落盘、回填节点并置为成功；上游还在跑返回 RUNNING。
+     */
+    public Map<String, Object> requery(long jobId, long userId) {
+        GenerationJob job = jobMapper.selectById(jobId);
+        if (job == null || !java.util.Objects.equals(job.getUserId(), userId)) {
+            throw BizException.notFound("任务");
+        }
+        if (!"FAILED".equals(job.getStatus()) && !"RUNNING".equals(job.getStatus())) {
+            throw BizException.badRequest("只有失败或中断的任务可以重新查询");
+        }
+        String taskId = job.getRemoteTaskId();
+        if (taskId == null || taskId.isBlank()) {
+            throw BizException.badRequest("这条任务没有保存上游任务号（旧任务或插件任务），请重新生成");
+        }
+        if (!"VIDEO".equals(job.getCapability())) {
+            throw BizException.badRequest("目前只支持视频任务重新查询");
+        }
+        ModelChannel channel = channelMapper.selectById(job.getChannelId());
+        if (channel == null) {
+            throw BizException.badRequest("模型渠道不存在");
+        }
+        String apiKey = cryptoService.decrypt(channel.getApiKeyCipher());
+        Map<String, Object> params = readParams(job.getParams());
+        VideoProvider provider = resolveVideoProvider(channel.getProtocol());
+        ProviderRequest request = buildRequest(job, channel, apiKey, params);
+        MediaResult result;
+        try {
+            result = provider.fetchResult(request, taskId);
+        } catch (JobCanceledException e) {
+            throw BizException.badRequest("任务已取消，无法重新查询");
+        }
+        if (result == null) {
+            return Map.of("status", "RUNNING");
+        }
+        job.setStatus("RUNNING");
+        job.setProgress(90);
+        jobMapper.updateById(job);
+        storeMedia(job, result, "VIDEO", "生成的视频 #" + job.getId(), "video/mp4");
+        job.setStatus("SUCCEEDED");
+        job.setProgress(100);
+        job.setFinishedAt(LocalDateTime.now());
+        job.setErrorMessage(null);
+        jobMapper.updateById(job);
+        syncNode(job);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("status", "SUCCEEDED");
+        out.put("assetId", job.getResultAssetId());
+        return out;
     }
 
     private VideoProvider resolveVideoProvider(String protocol) {
@@ -421,16 +479,24 @@ public class JobExecutor {
         } else {
             throw BizException.badRequest("渠道没有返回可用的生成结果");
         }
+        // 先入库、先写 resultAssetId，再传云存储：
+        // 文件已经落盘了，先把「这份产物属于这个任务」记下来。万一接下来上传或回写节点时
+        // 进程被杀（热更重启、崩溃），启动收尾能凭 resultAssetId 把任务恢复成成功，
+        // 而不是判成「重启中断」把已经生成好的视频丢掉。
+        Asset asset = assetService.createGenerated(job.getUserId(), job.getProjectId(), type, name,
+                stored.url(), stored.mime() == null ? fallbackMime : stored.mime(), stored.size());
+        job.setResultAssetId(asset.getId());
+        job.setProgress(95);
+        jobMapper.updateById(job);
+
         // 协同画布 + 桥接在线时把产物转传云存储：协作者那边没有本机文件，
         // 节点地址必须是公网可达的，否则他们看到的是碎图。上传期间给节点推「上传中」。
         markUploading(job, true);
         String url = assetService.publishGenerated(job.getUserId(), stored);
         markUploading(job, false);
-        Asset asset = assetService.createGenerated(job.getUserId(), job.getProjectId(), type, name,
-                url, stored.mime() == null ? fallbackMime : stored.mime(), stored.size());
-        job.setResultAssetId(asset.getId());
-        job.setProgress(95);
-        jobMapper.updateById(job);
+        if (url != null && !url.equals(stored.url())) {
+            assetService.updateAssetUrl(asset.getId(), url);
+        }
     }
 
     /**

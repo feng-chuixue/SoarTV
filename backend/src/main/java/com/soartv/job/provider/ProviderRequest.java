@@ -18,7 +18,8 @@ public record ProviderRequest(
         IntConsumer progress,
         BooleanSupplier aborted,
         long timeoutSeconds,
-        long pollIntervalMillis) {
+        long pollIntervalMillis,
+        java.util.function.Consumer<String> taskIdSink) {
 
     public String stringParam(String key, String fallback) {
         Object value = params == null ? null : params.get(key);
@@ -37,6 +38,13 @@ public record ProviderRequest(
             return value == null ? fallback : Integer.parseInt(String.valueOf(value).trim());
         } catch (NumberFormatException e) {
             return fallback;
+        }
+    }
+
+    /** 上游异步任务提交成功后回调：JobExecutor 会把 task id 落库，供失败后「重新查询」。 */
+    public void reportTaskId(String taskId) {
+        if (taskIdSink != null && taskId != null && !taskId.isBlank()) {
+            taskIdSink.accept(taskId);
         }
     }
 

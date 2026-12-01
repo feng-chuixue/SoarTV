@@ -42,6 +42,7 @@ public class KlingVideoProvider implements VideoProvider {
         if (taskId == null || taskId.isBlank()) {
             throw new BizException(ErrorCode.BAD_REQUEST, "可灵没有返回任务 ID");
         }
+        request.reportTaskId(taskId);
         request.report(20);
 
         JsonNode[] holder = new JsonNode[1];
@@ -70,5 +71,26 @@ public class KlingVideoProvider implements VideoProvider {
             String message = node.path("message").asText("未知错误");
             throw new BizException(ErrorCode.BAD_REQUEST, action + "失败：" + message + "（code=" + code + "）");
         }
+    }
+
+    @Override
+    public MediaResult fetchResult(ProviderRequest request, String taskId) {
+        JsonNode[] holder = new JsonNode[1];
+        Polling.await(request, () -> {
+            JsonNode status = http.get(request.channel(), request.apiKey(), "/videos/text2video/" + taskId);
+            holder[0] = status;
+            String state = status.path("data").path("task_status").asText("");
+            return switch (state) {
+                case "succeed" -> Polling.Outcome.done();
+                case "failed" -> Polling.Outcome.failed(status.path("data").path("task_status_msg").asText("视频生成失败"));
+                default -> Polling.Outcome.pending();
+            };
+        });
+        String videoUrl = holder[0] == null ? null
+                : holder[0].path("data").path("task_result").path("videos").path(0).path("url").asText(null);
+        if (videoUrl == null || videoUrl.isBlank()) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "可灵没有返回视频地址");
+        }
+        return MediaResult.remote(videoUrl, Map.of(), "video/mp4", "mp4");
     }
 }

@@ -17,9 +17,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class JobController {
 
     private final JobService jobService;
+    private final JobExecutor jobExecutor;
 
-    public JobController(JobService jobService) {
+    public JobController(JobService jobService, JobExecutor jobExecutor) {
         this.jobService = jobService;
+        this.jobExecutor = jobExecutor;
     }
 
     @PostMapping
@@ -55,5 +57,11 @@ public class JobController {
     public ApiResponse<Void> cancel(@PathVariable Long id) {
         jobService.cancel(SecurityUtils.currentUserId(), id);
         return ApiResponse.ok();
+    }
+
+    /** 失败/中断的任务：按已保存的上游任务号重新查询结果，成功则落盘并回填节点。 */
+    @PostMapping("/{id}/requery")
+    public ApiResponse<java.util.Map<String, Object>> requery(@PathVariable Long id) {
+        return ApiResponse.ok(jobExecutor.requery(id, SecurityUtils.currentUserId()));
     }
 }

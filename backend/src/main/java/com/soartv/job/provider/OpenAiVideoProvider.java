@@ -65,6 +65,7 @@ public class OpenAiVideoProvider implements VideoProvider {
         if (taskId == null || taskId.isBlank()) {
             throw new BizException(ErrorCode.BAD_REQUEST, "视频渠道没有返回任务 ID");
         }
+        request.reportTaskId(taskId);
         request.report(20);
 
         Polling.await(request, () -> {
@@ -79,6 +80,27 @@ public class OpenAiVideoProvider implements VideoProvider {
             };
         });
 
+        Map<String, String> headers = new LinkedHashMap<>();
+        if (request.apiKey() != null && !request.apiKey().isBlank()) {
+            headers.put(HttpHeaders.AUTHORIZATION, "Bearer " + request.apiKey());
+        }
+        return MediaResult.remote(http.url(request.channel(), "/videos/" + taskId + "/content"),
+                headers, "video/mp4", "mp4");
+    }
+
+    @Override
+    public MediaResult fetchResult(ProviderRequest request, String taskId) {
+        Polling.await(request, () -> {
+            JsonNode status = http.get(request.channel(), request.apiKey(), "/videos/" + taskId);
+            String state = status.path("status").asText("");
+            request.report(20 + Math.min(60, status.path("progress").asInt(0) * 6 / 10));
+            return switch (state) {
+                case "completed", "succeeded" -> Polling.Outcome.done();
+                case "failed", "cancelled", "canceled" ->
+                        Polling.Outcome.failed(status.path("error").path("message").asText("视频生成失败"));
+                default -> Polling.Outcome.pending();
+            };
+        });
         Map<String, String> headers = new LinkedHashMap<>();
         if (request.apiKey() != null && !request.apiKey().isBlank()) {
             headers.put(HttpHeaders.AUTHORIZATION, "Bearer " + request.apiKey());
