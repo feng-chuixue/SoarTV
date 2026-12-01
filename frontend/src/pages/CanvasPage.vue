@@ -611,6 +611,15 @@
             <div v-else class="asset-ph"><el-icon :size="18"><Headset /></el-icon></div>
             <span class="asset-tag">{{ mediaLabel(item.type) }}</span>
             <span v-if="item.assetId || inLibrary(item.url)" class="asset-in">已入库</span>
+            <button
+              v-else
+              type="button"
+              class="asset-add"
+              title="加入公用资产库（跨项目可用）"
+              @click.stop="uploadMediaToAssets({ id: item.id, url: item.url, title: item.title || '' })"
+            >
+              加入
+            </button>
           </div>
           <p>{{ item.title || '未命名素材' }}</p>
         </article>
@@ -8123,6 +8132,24 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   font-size: 10px;
   font-weight: 600;
   line-height: 16px;
+}
+.asset-add {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 1px 8px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 999px;
+  background: rgba(20, 22, 28, 0.82);
+  color: var(--cv-text);
+  font-size: 10.5px;
+  line-height: 18px;
+  cursor: pointer;
+  z-index: 2;
+}
+.asset-add:hover {
+  border-color: var(--el-color-primary);
+  color: var(--el-color-primary);
 }
 
 .asset-ph {

@@ -1,5 +1,5 @@
 {
-  "version": "2.2.58",
-  "notes": "资产页说明更清楚：公用资产库不自动收录画布节点，需在节点上点「存素材」加入",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.58.zip"
+  "version": "2.2.59",
+  "notes": "画布素材库每张素材卡加「加入」按钮：一键存进公用资产库（已入库的显示标记）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.59.zip"
 }
