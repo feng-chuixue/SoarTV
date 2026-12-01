@@ -966,6 +966,8 @@ const canvasRole = ref('OWNER')
 const canEdit = computed(() => canvasRole.value !== 'VIEWER')
 /** 画布乐观锁版本，由服务端返回，保存时原样回传 */
 const canvasVersion = ref(0)
+/** 当前画布绑定的云端画布 id：实时 op 里带上，云端/对端据此拒绝跨画布串房间 */
+const canvasCloudId = ref<number | null>(null)
 /** 拉库版本已被别人推进：暂停自动保存，等用户决定重新载入还是覆盖 */
 const saveConflict = ref(false)
 /** 导出压缩包（含素材）时禁用按钮，避免重复点击 */
@@ -1956,6 +1958,7 @@ async function load() {
     // 角色决定能不能写；版本号决定这次保存会不会把别人的改动盖掉
     canvasRole.value = detail.role || 'OWNER'
     canvasVersion.value = detail.canvas.version ?? 0
+    canvasCloudId.value = detail.canvas.cloudCanvasId ?? null
     saveConflict.value = false
     nodes.value = detail.nodes.map(toFlowNode)
     edges.value = detail.edges.map(toFlowEdge)
@@ -2306,6 +2309,8 @@ function flushCollabOps() {
   syncBaseline = nextNodes
   edgeBaseline = nextEdges
   for (const op of ops) {
+    // 带上云端画布身份：云端房间/对端桥接据此拒绝别的画布串进来的内容
+    ;(op as CollabOp & { canvasId?: number }).canvasId = canvasCloudId.value ?? undefined
     collab.send(op)
   }
 }

@@ -613,7 +613,8 @@ public class ProjectService {
 
     private ProjectDtos.CanvasView toCanvasView(Canvas canvas) {
         return new ProjectDtos.CanvasView(canvas.getId(), canvas.getProjectId(), canvas.getName(),
-                canvas.getViewport(), canvas.getSort(), canvas.getVersion() == null ? 1 : canvas.getVersion());
+                canvas.getViewport(), canvas.getSort(), canvas.getVersion() == null ? 1 : canvas.getVersion(),
+                canvas.getCloudCanvasId());
     }
 
     private Object readJson(String json) {

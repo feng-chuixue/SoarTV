@@ -52,6 +52,8 @@ export interface CanvasView {
   sort: number
   /** 乐观锁版本号，保存时回传 baseVersion，被他人改过会 409 */
   version: number
+  /** 绑定的云端画布 id（协同画布才有）：实时 op 带上它，云端据此拒绝跨画布串房间 */
+  cloudCanvasId?: number | null
 }
 
 export type NodeType =

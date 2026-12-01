@@ -129,9 +129,9 @@ public class CloudBridgeService {
      * 本机桥接会如实注入 B 画布，造成跨画布污染（18:00 那次「廖」多出 L33 的 115 个节点）。
      * 关闭后同步只走「保存推云 + 打开拉云」的快照链路，云端快照是唯一权威。
      */
-    private volatile boolean bridgeEnabled = false;
+    private volatile boolean bridgeEnabled = true;
 
-    @org.springframework.beans.factory.annotation.Value("${app.cloud-bridge.enabled:false}")
+    @org.springframework.beans.factory.annotation.Value("${app.cloud-bridge.enabled:true}")
     public void setBridgeEnabled(boolean enabled) {
         this.bridgeEnabled = enabled;
     }
@@ -360,6 +360,16 @@ public class CloudBridgeService {
                     if (op == null || !op.isObject()) {
                         return;
                     }
+                    // 画布身份校验：op 里带的是"源画布云端 id"。对不上说明别的画布的内容串进了这个房间
+                    // （旧客户端把 A 画布的 op 发到 B 房间），直接丢弃，绝不写进本地画布。
+                    long opCanvas = op.path("canvasId").asLong(0);
+                    if (opCanvas <= 0 || opCanvas != cloudCanvasId) {
+                        // 严格模式：不带画布身份（旧客户端）或身份对不上的 op 一律不注入本地画布，
+                        // 宁可少收一次实时改动（保存/打开拉快照会补上），也不能让别的画布内容串进来。
+                        log.warn("丢弃跨画布 op：桥接画布 cloudCanvasId={} 收到画布 {} 的 op",
+                                cloudCanvasId, opCanvas <= 0 ? "未知" : opCanvas);
+                        return;
+                    }
                     hub.ingestRemoteOp(localCanvasId, op, "cloud:" + from, userBrief(node));
                 }
                 case "join" -> hub.ingestBroadcast(localCanvasId, prefixedUserEvent(node, "join"));
@@ -448,9 +458,22 @@ public class CloudBridgeService {
                 JsonNode event = objectMapper.readTree(json);
                 String type = event.path("t").asText("");
                 if ("op".equals(type)) {
+                    JsonNode opNode = event.get("op");
+                    long opCanvas = opNode == null ? 0 : opNode.path("canvasId").asLong(0);
+                    if (opCanvas > 0 && opCanvas != cloudCanvasId) {
+                        log.warn("丢弃跨画布 op（发送）：桥接画布 cloudCanvasId={} 的 op 标记为画布 {}",
+                                cloudCanvasId, opCanvas);
+                        return;
+                    }
                     Map<String, Object> out = new HashMap<>();
                     out.put("t", "op");
-                    out.put("op", event.get("op"));
+                    // 给 op 打上云端画布身份（以桥接绑定为准），云端/对端桥接据此拒绝串房间的内容
+                    com.fasterxml.jackson.databind.node.ObjectNode stamped =
+                            opNode == null ? null : opNode.deepCopy();
+                    if (stamped != null) {
+                        stamped.put("canvasId", cloudCanvasId);
+                    }
+                    out.put("op", stamped);
                     socket.sendText(objectMapper.writeValueAsString(out), true);
                 } else if ("presence".equals(type)) {
                     Map<String, Object> out = new HashMap<>();

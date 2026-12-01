@@ -1,5 +1,5 @@
 {
-  "version": "2.2.49",
-  "notes": "关闭云端实时 op 桥接（防跨画布串节点），同步只走保存推云+打开拉云",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.49.zip"
+  "version": "2.2.50",
+  "notes": "恢复实时 op 推送并给 op 加画布身份：跨画布内容严格丢弃，云端快照仍是权威",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.50.zip"
 }

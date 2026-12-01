@@ -35,7 +35,8 @@ public final class ProjectDtos {
                               Long lastCanvasId) {
     }
 
-    public record CanvasView(Long id, Long projectId, String name, String viewport, Integer sort, Integer version) {
+    public record CanvasView(Long id, Long projectId, String name, String viewport, Integer sort, Integer version,
+                             Long cloudCanvasId) {
     }
 
     public record RenameCanvasRequest(
