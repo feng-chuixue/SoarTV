@@ -1,5 +1,5 @@
 {
-  "version": "2.2.45",
-  "notes": "协同画布同步：本地未绑定的画布自动补建到云端并绑定，画布改名同步云端",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.45.zip"
+  "version": "2.2.46",
+  "notes": "Windows：Ctrl+滚轮缩放、普通滚轮平移；Alt+拖动节点复制一份",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.46.zip"
 }

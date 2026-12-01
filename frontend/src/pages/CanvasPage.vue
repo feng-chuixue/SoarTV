@@ -992,7 +992,8 @@ const toolMode = ref<CanvasToolMode>('box-select')
 const zoomWithWheel = computed(() => appearance.value.wheelZoom)
 const isMacPlatform = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent)
 const zoomActivationKey = computed(() =>
-  zoomWithWheel.value ? null : (isMacPlatform ? 'Meta' : 'Alt')
+  // Windows 习惯：按住 Ctrl 滚轮才是缩放，普通滚轮是滚动画布
+  zoomWithWheel.value ? null : (isMacPlatform ? 'Meta' : 'Control')
 )
 
 /**
@@ -1005,7 +1006,8 @@ const zoomActivationKey = computed(() =>
  * 不看焦点、不依赖键盘事件，任何时候按住 Alt 滚轮都能缩放。
  */
 function onStageWheelCapture(event: WheelEvent) {
-  if (zoomWithWheel.value || isMacPlatform || !event.altKey) {
+  // Windows：Ctrl + 滚轮 = 缩放（普通滚轮交给 Vue Flow 滚动画布）
+  if (zoomWithWheel.value || isMacPlatform || !event.ctrlKey) {
     return
   }
   const target = event.target as HTMLElement | null
@@ -1776,6 +1778,7 @@ onMounted(async () => {
   window.addEventListener('keydown', onKeydown)
   window.addEventListener('keyup', onKeyup)
   window.addEventListener('pointerdown', closeFloating, true)
+  window.addEventListener('pointerdown', rememberPointerAlt, true)
   window.addEventListener('pointerdown', onCanvasMenuPointerDown)
   window.addEventListener('pointerdown', onPointerDownUnmutePromptBar)
   window.addEventListener('pointerup', onPointerUpUnmutePromptBar)
@@ -1791,6 +1794,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
   window.removeEventListener('keyup', onKeyup)
   window.removeEventListener('pointerdown', closeFloating, true)
+  window.removeEventListener('pointerdown', rememberPointerAlt, true)
   window.removeEventListener('pointerdown', onCanvasMenuPointerDown)
   window.removeEventListener('pointerdown', onPointerDownUnmutePromptBar)
   window.removeEventListener('pointerup', onPointerUpUnmutePromptBar)
@@ -3367,8 +3371,26 @@ const SNAP_DISTANCE = 8
 /** 拖动开始时把其余节点的对齐线快照下来：拖动期间它们不会变，不必每帧重算。 */
 let snapLineCache: Array<{ id: string; xs: number[]; ys: number[] }> | null = null
 
-function onNodeDragStart() {
+/** 最近一次 pointerdown 是否按着 Alt：Alt + 拖动节点 = 复制一份。 */
+let pointerAlt = false
+function rememberPointerAlt(event: PointerEvent) {
+  pointerAlt = event.altKey
+}
+/** 本次拖动是否为 Alt 复制：记录原节点与起点，松手时回位并在落点放副本。 */
+let altDrag: { id: string; start: { x: number; y: number }; alt: boolean } | null = null
+
+function onNodeDragStart(payload?: { node?: Node; nodes?: Node[] }) {
   nodeDragging.value = true
+  const dragged = payload?.node
+  if (dragged && (payload?.nodes?.length ?? 1) === 1) {
+    altDrag = {
+      id: dragged.id,
+      start: { x: dragged.position.x, y: dragged.position.y },
+      alt: pointerAlt
+    }
+  } else {
+    altDrag = null
+  }
   promptBarDragDirty = true
   snapLineCache = nodes.value.map((node) => ({ id: node.id, ...nodeAlignLines(node) }))
   // 拖动一次会有几十帧：这两处 watch 每帧都会整图 stringify / deep 遍历，
@@ -3469,6 +3491,30 @@ function computeSnap(node: Node): { dx: number; dy: number; gx: number | null; g
 function onNodeDragStop(payload: { node: Node; nodes: Node[] }) {
   nodeDragging.value = false
   snapLineCache = null
+  // Alt + 拖动：原节点回原位，在落点复制一份（保留连线）
+  const altCopy = altDrag && altDrag.alt && altDrag.id === payload.node.id && payload.nodes.length <= 1
+  const altOrigin = altCopy && altDrag ? altDrag.start : null
+  const altOffset = altOrigin
+    ? { x: payload.node.position.x - altOrigin.x, y: payload.node.position.y - altOrigin.y }
+    : null
+  altDrag = null
+  if (altOrigin && altOffset) {
+    payload.node.position.x = altOrigin.x
+    payload.node.position.y = altOrigin.y
+    const modelNode = nodes.value.find((item) => item.id === payload.node.id)
+    if (modelNode) {
+      modelNode.position.x = altOrigin.x
+      modelNode.position.y = altOrigin.y
+    }
+    const copied = cloneNodesWithEdges([payload.node.id], altOffset)
+    if (copied.length) {
+      applySelection(copied)
+      commit()
+      notify('已复制节点', 'success')
+      guides.value = { x: null, y: null }
+      return
+    }
+  }
   // 松手时最终吸附：事件流末尾可能丢帧，落点必须保证对齐。
   // 渲染跟 payload 节点走，保存跟模型节点走，两边都要改。
   if (canEdit.value && payload.nodes.length === 1) {
