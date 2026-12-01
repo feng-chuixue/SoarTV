@@ -122,8 +122,25 @@ public class CloudBridgeService {
         }
     }
 
+    /**
+     * 实时协同开关（app.cloud-bridge.enabled，默认关闭）。
+     *
+     * <p>关闭原因：op 流里不带画布身份，旧客户端把 A 画布的节点 op 发到 B 画布的云端房间时，
+     * 本机桥接会如实注入 B 画布，造成跨画布污染（18:00 那次「廖」多出 L33 的 115 个节点）。
+     * 关闭后同步只走「保存推云 + 打开拉云」的快照链路，云端快照是唯一权威。
+     */
+    private volatile boolean bridgeEnabled = false;
+
+    @org.springframework.beans.factory.annotation.Value("${app.cloud-bridge.enabled:false}")
+    public void setBridgeEnabled(boolean enabled) {
+        this.bridgeEnabled = enabled;
+    }
+
     /** 绑定关系生效后调用：为一张画布拉起桥接（已在桥接中则忽略）。 */
     public void startBridge(long localCanvasId, long cloudCanvasId) {
+        if (!bridgeEnabled) {
+            return;
+        }
         bridges.computeIfAbsent(localCanvasId, id -> new Bridge(id, cloudCanvasId)).start();
     }
 
