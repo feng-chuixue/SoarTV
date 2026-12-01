@@ -1,5 +1,5 @@
 {
-  "version": "2.2.41",
-  "notes": "@ 引用当前画布的素材用节点本身 id，引用后能补上连线（音色等）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.41.zip"
+  "version": "2.2.42",
+  "notes": "@ 引用并入当前画布内存节点：刚新建未保存的图片/视频/音频也能 @ 到",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.42.zip"
 }
