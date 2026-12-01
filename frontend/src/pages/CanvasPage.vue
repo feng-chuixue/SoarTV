@@ -2373,6 +2373,33 @@ function applyRemoteOp(op: CollabOp) {
       edges.value = edges.value.filter((edge) => edge.id !== op.id)
       break
     }
+    case 'need-publish': {
+      // 协作者播放不了这个节点的素材：自动把本机素材传上云（成功后回写 URL 并广播）
+      void publishNodeAsset(op.id)
+      break
+    }
+  }
+}
+
+/** 协作者请求上云：同一节点 1 分钟内只处理一次，避免失败时刷屏。 */
+const publishRequestedAt = new Map<string, number>()
+async function publishNodeAsset(nodeId: string) {
+  const last = publishRequestedAt.get(nodeId) ?? 0
+  if (Date.now() - last < 60_000) {
+    return
+  }
+  publishRequestedAt.set(nodeId, Date.now())
+  const node = nodes.value.find((item) => item.id === nodeId)
+  const assetId = Number((node?.data as Record<string, unknown> | undefined)?.assetId ?? 0)
+  if (!assetId) {
+    return
+  }
+  try {
+    await assetApi.publishCloud(assetId)
+    notify('协作者请求的素材已上云', 'success')
+    await load()
+  } catch {
+    // 上云失败：静默等自动补传（每 5 分钟重试，最多 5 次）
   }
 }
 
@@ -6834,6 +6861,10 @@ function onKeyup(event: KeyboardEvent) {
 
 provide<CanvasActions>(CANVAS_ACTIONS, {
   generate,
+  requestPublish: (nodeId: string) => {
+    // 播放/加载失败时把「请求上云」发给素材所在的机器（经实时 op 通道）
+    collab?.send({ k: 'need-publish', id: nodeId })
+  },
   cancel: cancelRun,
   duplicate: duplicateNode,
   remove: removeNode,

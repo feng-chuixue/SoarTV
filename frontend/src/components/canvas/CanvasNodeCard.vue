@@ -871,6 +871,8 @@ function capturePoster(url: string) {
     captured = true
     posterFailed.add(url)
     cleanup()
+    // 视频帧取不到：多半是素材没上云（对端只有 /files 路径），请求素材方自动上云
+    actions.requestPublish?.(props.id)
   }
   video.src = url
 }
@@ -972,6 +974,8 @@ function onImageError() {
   }
   thumbFailed.value = true
   imageSrc.value = String(props.data.url || '')
+  // 图片加载失败：如果是本机路径或对端拿不到，请求素材方上云
+  actions.requestPublish?.(props.id)
 }
 
 watch(

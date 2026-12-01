@@ -1,5 +1,5 @@
 {
-  "version": "2.2.51",
-  "notes": "保存推送版本撞号时自动重推，杜绝「本地已保存但云端没更新」的静默失败",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.51.zip"
+  "version": "2.2.52",
+  "notes": "素材上云自动化：协作者播放失败实时请求上云（在线自动触发）+ 素材方每 5 分钟自动补传、失败重试 5 次",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.52.zip"
 }

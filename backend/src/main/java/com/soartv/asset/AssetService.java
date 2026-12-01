@@ -212,6 +212,73 @@ public class AssetService {
         });
     }
 
+    /** 自动补传的失败计数：同一素材最多重试 5 次，避免坏文件无限重传。 */
+    private final java.util.Map<Long, Integer> autoPublishAttempts = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.Set<Long> autoPublishInFlight = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * 定时把画布节点里还未上云的本地素材补传云存储。
+     *
+     * <p>覆盖「生成/上传时桥接不在线、上传失败」的漏网素材：每 5 分钟扫一次，
+     * 成功后回写节点 URL 并广播/推快照；失败按素材计数，最多重试 5 次。
+     */
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 300_000L)
+    public void sweepUnpublishedAssets() {
+        CompletableFuture.runAsync(() -> {
+            try {
+                List<CanvasNode> nodes = nodeMapper.selectList(new LambdaQueryWrapper<CanvasNode>()
+                        .eq(CanvasNode::getDeleted, 0)
+                        .like(CanvasNode::getData, "/files/"));
+                java.util.Map<Long, String> byAsset = new java.util.LinkedHashMap<>();
+                for (CanvasNode node : nodes) {
+                    try {
+                        JsonNode root = objectMapper.readTree(node.getData());
+                        JsonNode assetNode = root.path("assetId");
+                        JsonNode urlNode = root.path("url");
+                        if (assetNode.canConvertToLong() && urlNode.isTextual()
+                                && isLocalFileUrl(urlNode.asText())) {
+                            byAsset.putIfAbsent(assetNode.asLong(), urlNode.asText());
+                        }
+                    } catch (Exception ignored) {
+                        // 单条节点数据坏了不影响其他节点
+                    }
+                }
+                for (java.util.Map.Entry<Long, String> entry : byAsset.entrySet()) {
+                    long assetId = entry.getKey();
+                    if (autoPublishAttempts.getOrDefault(assetId, 0) >= 5) {
+                        continue;
+                    }
+                    if (!autoPublishInFlight.add(assetId)) {
+                        continue;
+                    }
+                    try {
+                        Asset asset = assetMapper.selectById(assetId);
+                        if (asset == null || !isLocalFileUrl(asset.getUrl())) {
+                            continue;
+                        }
+                        String oldUrl = asset.getUrl();
+                        String remote = publishAssetUrl(asset.getUserId(), oldUrl);
+                        if (remote == null) {
+                            continue;
+                        }
+                        asset.setUrl(remote);
+                        assetMapper.updateById(asset);
+                        int touched = rewriteNodesByUrl(oldUrl, remote);
+                        autoPublishAttempts.remove(assetId);
+                        log.info("自动补传素材成功 assetId={}，回写节点 {} 个", assetId, touched);
+                    } catch (Exception ex) {
+                        int attempts = autoPublishAttempts.merge(assetId, 1, Integer::sum);
+                        log.warn("自动补传素材失败 assetId={} 第{}次: {}", assetId, attempts, ex.getMessage());
+                    } finally {
+                        autoPublishInFlight.remove(assetId);
+                    }
+                }
+            } catch (Exception ex) {
+                log.warn("自动补传扫描失败: {}", ex.getMessage());
+            }
+        });
+    }
+
     /** 单个节点：data.url 是本地地址、assetId 指向的资产已是云端地址时替换。 */
     private boolean reconcileNode(CanvasNode node) {
         String raw = node.getData();
@@ -889,7 +956,8 @@ public class AssetService {
         if (!asset.getUserId().equals(userId)) {
             throw new BizException(ErrorCode.FORBIDDEN, "无权操作该素材");
         }
-        String remote = publishAssetUrl(userId, asset.getUrl());
+        String oldUrl = asset.getUrl();
+        String remote = publishAssetUrl(userId, oldUrl);
         if (remote != null) {
             asset.setUrl(remote);
         }
@@ -900,6 +968,11 @@ public class AssetService {
             }
         }
         assetMapper.updateById(asset);
+        // 上云后把引用它的画布节点一起换成云端地址（并广播/推快照），
+        // 否则协作者手里仍是 /files 本机路径，播放还是失败。
+        if (remote != null && isLocalFileUrl(oldUrl)) {
+            rewriteNodesByUrl(oldUrl, remote);
+        }
         return toView(asset);
     }
 

@@ -44,6 +44,8 @@ export type CollabOp =
   | { k: 'node.patch'; id: string; pos?: { x: number; y: number }; size?: { w: number; h: number }; data?: Record<string, unknown> }
   | { k: 'edge.add'; id: string; edge: unknown }
   | { k: 'edge.remove'; id: string }
+  /** 协作者播放失败时请求素材方上云（素材方收到后自动上传并回写 URL） */
+  | { k: 'need-publish'; id: string }
 
 const PING_INTERVAL = 20000
 const SILENCE_LIMIT = 55000

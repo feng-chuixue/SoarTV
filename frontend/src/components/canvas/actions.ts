@@ -202,6 +202,8 @@ export interface CanvasNodeData {
 
 export interface CanvasActions {
   generate: (nodeId: string) => void
+  /** 协作者播放失败：请求素材所在机器把素材上云（自动触发） */
+  requestPublish: (nodeId: string) => void
   cancel: (nodeId: string) => void
   duplicate: (nodeId: string) => void
   remove: (nodeId: string) => void
