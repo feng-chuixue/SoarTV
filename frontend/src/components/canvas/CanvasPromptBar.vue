@@ -1513,8 +1513,14 @@ const qualityOptions = computed<SelectOption[]>(() => {
     switch (props.data.type) {
       case 'IMAGE':
         return ['1K', '2K', '4K'].map((v) => ({ value: v, label: v }))
-      case 'VIDEO':
+      case 'VIDEO': {
+        // Beeftv 的 MiniMax H3 清晰度是 480P / 768P（不是 720P），按模型单独给档位
+        const key = effectiveModelKey.value.toLowerCase()
+        if (key.includes('h3')) {
+          return ['480P', '768P', '1080P', '2K', '4K'].map((v) => ({ value: v, label: v }))
+        }
         return ['480P', '720P', '1080P', '2K', '4K'].map((v) => ({ value: v, label: v }))
+      }
       case 'AUDIO':
         return ['标准', '高清'].map((v) => ({ value: v, label: v }))
       default:
