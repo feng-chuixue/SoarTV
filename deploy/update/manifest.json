@@ -1,5 +1,5 @@
 {
-  "version": "2.2.39",
-  "notes": "按 beeftv 价格页更新各模型清晰度档位（H3 480P/768P 等）；插件清单同步档位说明",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.39.zip"
+  "version": "2.2.40",
+  "notes": "价格估算按 beeftv 价格页：视频按秒单价×时长×数量，图片按张价×数量",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.40.zip"
 }

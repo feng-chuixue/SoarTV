@@ -147,6 +147,68 @@ public class EstimateService {
         return null;
     }
 
+    /** BeefTV 价格页（beeftv.cn/console/pricing）的视频单价：元/秒，按分辨率取档。 */
+    private Double beeTvVideoRate(String model, String rawResolution) {
+        String resolution = rawResolution == null ? "" : rawResolution.toLowerCase(Locale.ROOT);
+        boolean r480 = resolution.contains("480");
+        boolean r720 = resolution.contains("720") && !resolution.contains("768");
+        boolean r768 = resolution.contains("768");
+        boolean r1080 = resolution.contains("1080");
+        boolean r2k = resolution.contains("2k");
+        boolean r4k = resolution.contains("4k");
+        if (model.contains("seedance-2.0-fast")) {
+            return r480 ? 0.11 : r720 ? 0.24 : null;
+        }
+        if (model.contains("seedance-2.0-mini")) {
+            return r480 ? 0.07 : r720 ? 0.15 : null;
+        }
+        if (model.contains("seedance-2.0")) {
+            return r480 ? 0.46 : r720 ? 0.99 : r1080 ? 2.48 : r4k ? 5.05 : null;
+        }
+        if (model.contains("seedance-2.5")) {
+            return r480 ? 0.70 : r720 ? 1.51 : r1080 ? 3.74 : null;
+        }
+        if (model.contains("minimax-h3-beeftv")) {
+            return r480 ? 0.05 : r768 ? 0.08 : null;
+        }
+        if (model.contains("minimax-h3")) {
+            return r480 ? 0.51 : r768 ? 0.61 : r2k ? 1.32 : r4k ? 1.63 : null;
+        }
+        if (model.contains("kling-video-v3")) {
+            return r720 ? 0.90 : null;
+        }
+        if (model.contains("wan3.0")) {
+            return r480 ? 0.41 : r720 ? 0.81 : r1080 ? 1.62 : null;
+        }
+        return null;
+    }
+
+    /** BeefTV 价格页的图像单价：元/张，按分辨率取档。 */
+    private Double beeTvImagePrice(String model, String rawResolution) {
+        String resolution = rawResolution == null ? "" : rawResolution.toLowerCase(Locale.ROOT);
+        boolean r2k = resolution.contains("2k");
+        boolean r4k = resolution.contains("4k");
+        if (model.contains("gpt-image")) {
+            return r4k ? 0.45 : r2k ? 0.35 : 0.15;
+        }
+        if (model.contains("dola-seedream-5-0-flash")) {
+            return 0.01;
+        }
+        if (model.contains("seedream-5-0-260128")) {
+            return 0.02;
+        }
+        if (model.contains("dola-seedream-5-5")) {
+            return r2k ? 0.02 : 0.01;
+        }
+        if (model.contains("dola-seedream-5-0-pro")) {
+            return r2k ? 0.06 : 0.03;
+        }
+        if (model.contains("midjourney")) {
+            return r2k ? 2.05 : 1.62;
+        }
+        return null;
+    }
+
     private ModelDtos.EstimateResult local(String capability, String model, Map<String, Object> params, String detail) {
         int count = Math.max(1, intOf(params.get("count"), 1));
         String modelKey = model.toLowerCase(Locale.ROOT);
@@ -155,17 +217,24 @@ public class EstimateService {
         switch (capability) {
             case "VIDEO" -> {
                 double seconds = Math.max(1, doubleOf(params.get("duration"), 5));
-                double rate = 1.2;
-                if (modelKey.contains("seedance")) rate = 1.5;
-                else if (modelKey.contains("minimax") || modelKey.contains("h3")) rate = 1.3;
-                else if (modelKey.contains("muse")) rate = 1.0;
-                else if (modelKey.contains("kling")) rate = 0.9;
-                double scale = resolution.contains("4k") ? 2.5 : resolution.contains("1080") ? 1.6
-                        : resolution.contains("720") ? 1.0 : 0.8;
-                amount = seconds * count * rate * scale;
+                Double table = beeTvVideoRate(modelKey, resolution);
+                if (table != null) {
+                    amount = seconds * count * table;
+                } else {
+                    double rate = 1.2;
+                    if (modelKey.contains("seedance")) rate = 1.5;
+                    else if (modelKey.contains("minimax") || modelKey.contains("h3")) rate = 1.3;
+                    else if (modelKey.contains("muse")) rate = 1.0;
+                    else if (modelKey.contains("kling")) rate = 0.9;
+                    double scale = resolution.contains("4k") ? 2.5 : resolution.contains("1080") ? 1.6
+                            : resolution.contains("720") ? 1.0 : 0.8;
+                    amount = seconds * count * rate * scale;
+                }
             }
             case "IMAGE" -> {
-                double per = resolution.contains("4k") ? 4 : resolution.contains("2k") ? 2 : 1;
+                Double table = beeTvImagePrice(modelKey, resolution);
+                double per = table != null ? table
+                        : resolution.contains("4k") ? 4 : resolution.contains("2k") ? 2 : 1;
                 amount = per * count;
             }
             case "AUDIO" -> amount = 0.5 * count;
