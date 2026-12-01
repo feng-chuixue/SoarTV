@@ -1574,18 +1574,39 @@ const mentionUsageCounts = computed<Record<string, number>>(() => {
   return map
 })
 
-const promptMediaNodes = computed(() =>
-  projectMedia.value
-    .filter((item) => item.url && ['IMAGE', 'VIDEO', 'AUDIO'].includes(item.type))
-    .map((item) => ({
+const promptMediaNodes = computed(() => {
+  const items: Array<{ id: string; type: string; url: string; title: string }> = []
+  const seen = new Set<string>()
+  const typeOk = (type: string) => ['IMAGE', 'VIDEO', 'AUDIO'].includes(type)
+  // 先把当前画布内存里的节点算进来：刚新建、还没落盘的节点也要能 @ 到
+  for (const node of nodes.value) {
+    if (node.id === promptNode.value?.id) {
+      continue
+    }
+    const data = node.data as CanvasNodeData
+    const url = String(data?.url || '')
+    if (!url || !typeOk(String(data?.type)) || seen.has(url)) {
+      continue
+    }
+    seen.add(url)
+    items.push({ id: node.id, type: String(data.type), url, title: String(data.title || '') })
+  }
+  for (const item of projectMedia.value) {
+    if (!item.url || !typeOk(item.type) || seen.has(item.url)) {
+      continue
+    }
+    seen.add(item.url)
+    items.push({
       // 就是当前画布里的节点时用节点本身的 id（@ 引用后能补连线）；
       // 其它画布的素材才带画布前缀，避免和本画布同名节点撞 id。
       id: item.canvasId === canvasId.value ? item.id : `canvas-${item.canvasId}-${item.id}`,
       type: item.type,
       url: item.url,
       title: item.title || item.canvasName || ''
-    }))
-)
+    })
+  }
+  return items
+})
 
 /**
  * 当前节点「关联的资产」：所有连到它的上游媒体节点。
