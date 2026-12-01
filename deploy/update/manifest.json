@@ -1,5 +1,5 @@
 {
-  "version": "2.2.62",
-  "notes": "公用资产库与画布完全隔离：库素材单独存 library 目录（本地/云存储都分前缀），资产页只显示库素材，生成/画布上传产物不再进库",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.62.zip"
+  "version": "2.2.63",
+  "notes": "资产页说明精简：公用资产库任何项目都能直接使用",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.63.zip"
 }
