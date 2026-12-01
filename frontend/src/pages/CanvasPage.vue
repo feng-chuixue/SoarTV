@@ -1578,7 +1578,9 @@ const promptMediaNodes = computed(() =>
   projectMedia.value
     .filter((item) => item.url && ['IMAGE', 'VIDEO', 'AUDIO'].includes(item.type))
     .map((item) => ({
-      id: `canvas-${item.canvasId}-${item.id}`,
+      // 就是当前画布里的节点时用节点本身的 id（@ 引用后能补连线）；
+      // 其它画布的素材才带画布前缀，避免和本画布同名节点撞 id。
+      id: item.canvasId === canvasId.value ? item.id : `canvas-${item.canvasId}-${item.id}`,
       type: item.type,
       url: item.url,
       title: item.title || item.canvasName || ''

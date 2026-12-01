@@ -1,5 +1,5 @@
 {
-  "version": "2.2.40",
-  "notes": "价格估算按 beeftv 价格页：视频按秒单价×时长×数量，图片按张价×数量",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.40.zip"
+  "version": "2.2.41",
+  "notes": "@ 引用当前画布的素材用节点本身 id，引用后能补上连线（音色等）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.41.zip"
 }
