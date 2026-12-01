@@ -229,8 +229,18 @@ public class AssetService {
                 List<CanvasNode> nodes = nodeMapper.selectList(new LambdaQueryWrapper<CanvasNode>()
                         .eq(CanvasNode::getDeleted, 0)
                         .like(CanvasNode::getData, "/files/"));
+                // 只处理协同项目（绑定了云端画布）的画布：本地项目不参与云端同步，
+                // 素材只留在本地，不自动上云。
+                java.util.Map<Long, Boolean> collabCanvas = new java.util.HashMap<>();
                 java.util.Map<Long, String> byAsset = new java.util.LinkedHashMap<>();
                 for (CanvasNode node : nodes) {
+                    boolean collab = collabCanvas.computeIfAbsent(node.getCanvasId(), canvasId -> {
+                        Canvas canvas = canvasMapper.selectById(canvasId);
+                        return canvas != null && canvas.getCloudCanvasId() != null;
+                    });
+                    if (!collab) {
+                        continue;
+                    }
                     try {
                         JsonNode root = objectMapper.readTree(node.getData());
                         JsonNode assetNode = root.path("assetId");

@@ -1,5 +1,5 @@
 {
-  "version": "2.2.52",
-  "notes": "素材上云自动化：协作者播放失败实时请求上云（在线自动触发）+ 素材方每 5 分钟自动补传、失败重试 5 次",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.52.zip"
+  "version": "2.2.53",
+  "notes": "云同步与实时 op 只作用于协同项目：本地项目不推云、不拉云、无桥接、不自动上云",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.53.zip"
 }
