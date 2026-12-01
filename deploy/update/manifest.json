@@ -1,5 +1,5 @@
 {
-  "version": "2.2.57",
-  "notes": "任务中心：失败/中断的视频任务支持「查询结果」（按上游任务号取回并写回节点），成功任务可直接跳转播放；生成任务持久化上游任务号，重启不再一律判失败",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.57.zip"
+  "version": "2.2.58",
+  "notes": "资产页说明更清楚：公用资产库不自动收录画布节点，需在节点上点「存素材」加入",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.58.zip"
 }
