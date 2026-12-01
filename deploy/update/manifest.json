@@ -1,5 +1,5 @@
 {
-  "version": "2.2.60",
-  "notes": "资产页说明修正：上传/生成产物会自动登记进资产库，画布节点引用同一条素材",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.60.zip"
+  "version": "2.2.61",
+  "notes": "资产页新增「清空资产库」：只删素材登记记录，画布节点与素材文件保留",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.61.zip"
 }

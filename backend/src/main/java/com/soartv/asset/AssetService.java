@@ -943,6 +943,17 @@ public class AssetService {
                 .stream().map(this::toView).toList();
     }
 
+    /**
+     * 清空公用资产库：只删资产登记记录，**不删画布节点、不删文件**。
+     * 画布节点里的 url 仍然可用，只是「已入库」关联和资产页列表会清空。
+     */
+    public int clearAll(Long userId) {
+        Long count = assetMapper.selectCount(new LambdaQueryWrapper<Asset>().eq(Asset::getUserId, userId));
+        assetMapper.delete(new LambdaQueryWrapper<Asset>().eq(Asset::getUserId, userId));
+        log.info("清空公用资产库 userId={} 删除 {} 条记录（画布节点与文件保留）", userId, count);
+        return count == null ? 0 : count.intValue();
+    }
+
     public void delete(Long userId, Long id) {
         Asset asset = assetMapper.selectById(id);
         if (asset == null) {

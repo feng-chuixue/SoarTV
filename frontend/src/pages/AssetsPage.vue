@@ -12,6 +12,10 @@
           <el-radio-button value="AUDIO">音频</el-radio-button>
           <el-radio-button value="VIDEO">视频</el-radio-button>
         </el-radio-group>
+        <button class="btn-ghost danger" :disabled="clearing || assets.length === 0" @click="clearAll">
+          <el-icon><Delete /></el-icon>
+          {{ clearing ? '清空中…' : '清空资产库' }}
+        </button>
         <label class="btn-primary upload">
           <el-icon><Upload /></el-icon>
           {{ uploading ? '上传中…' : '上传资产' }}
@@ -70,6 +74,7 @@ import type { AssetView } from '@/api/types'
 const assets = ref<AssetView[]>([])
 const loading = ref(true)
 const uploading = ref(false)
+const clearing = ref(false)
 const type = ref('')
 const page = ref(1)
 const size = ref(24)
@@ -98,6 +103,28 @@ async function reload() {
     ElMessage.error(apiErrorMessage(e))
   } finally {
     loading.value = false
+  }
+}
+
+async function clearAll() {
+  try {
+    await ElMessageBox.confirm(
+      '清空公用资产库里的全部素材记录？画布里的节点和素材文件不会删除，只是资产库列表和「已入库」关联会清空。',
+      '清空资产库',
+      { confirmButtonText: '清空', cancelButtonText: '取消', type: 'warning' }
+    )
+  } catch {
+    return
+  }
+  clearing.value = true
+  try {
+    const r = await assetApi.clearAll()
+    ElMessage.success(`已清空资产库（${r.removed} 条记录），画布素材未受影响`)
+    await reload()
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e))
+  } finally {
+    clearing.value = false
   }
 }
 

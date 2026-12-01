@@ -130,6 +130,8 @@ export const assetApi = {
   /** 手动把单个素材转传七牛云并回写公开 URL。 */
   publishCloud: (id: number) =>
     unwrap<AssetView>(http.post(`/assets/${id}/cloud`)),
+  /** 清空公用资产库：只删登记记录，画布节点与素材文件保留 */
+  clearAll: () => unwrap<{ removed: number }>(http.post('/assets/clear')),
   /** 批量上云：自己名下（可按项目过滤）仍是本地地址的素材全部转传七牛。 */
   publishAllCloud: (projectId?: number) =>
     unwrap<{

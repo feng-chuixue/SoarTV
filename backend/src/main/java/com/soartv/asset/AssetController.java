@@ -93,6 +93,13 @@ public class AssetController {
         return ApiResponse.ok();
     }
 
+    /** 清空公用资产库：只删登记记录，画布节点与素材文件保留。 */
+    @PostMapping("/clear")
+    public ApiResponse<java.util.Map<String, Object>> clear() {
+        int removed = assetService.clearAll(SecurityUtils.currentUserId());
+        return ApiResponse.ok(java.util.Map.of("removed", removed));
+    }
+
     /** 手动上云单个素材（本地文件转传七牛并回写公开 URL）。 */
     @PostMapping("/{id}/cloud")
     public ApiResponse<AssetDtos.AssetView> publishCloud(@PathVariable Long id) {
