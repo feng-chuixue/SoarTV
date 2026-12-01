@@ -159,6 +159,12 @@ public class CloudSyncClient {
         return call("GET", "/api/projects/" + cloudProjectId + "/canvases", null);
     }
 
+    /** 云端画布改名：尽量同步，云端不支持时由调用方忽略。 */
+    public JsonNode renameCanvas(long cloudCanvasId, String name) throws Exception {
+        return call("PATCH", "/api/canvases/" + cloudCanvasId,
+                objectMapper.writeValueAsString(java.util.Map.of("name", name)));
+    }
+
     /** 删除云端画布（本地删画布时同步，避免下次列表同步又把它补回来）。 */
     public void deleteCanvas(long cloudCanvasId) throws Exception {
         call("DELETE", "/api/canvases/" + cloudCanvasId, null);

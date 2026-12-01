@@ -1,5 +1,5 @@
 {
-  "version": "2.2.44",
-  "notes": "通用提示词弹层说明改为「插入到光标位置，前后自动换行」",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.44.zip"
+  "version": "2.2.45",
+  "notes": "协同画布同步：本地未绑定的画布自动补建到云端并绑定，画布改名同步云端",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.45.zip"
 }

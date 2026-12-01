@@ -147,10 +147,55 @@ public class CloudCanvasSyncService {
             boundCloudIds.add(cloudCanvasId);
             bridgeService.startBridge(local.getId(), cloudCanvasId);
         }
-        if (added > 0) {
-            log.info("协同项目从云端补齐画布 projectId={} 新建 {} 张", project.getId(), added);
+        // 本地有、云端还没有的画布（绑定前就建好的那张）：云端补建并绑定，
+        // 否则它永远不上云，协作者也永远看不到。
+        int pushed = 0;
+        for (Canvas canvas : locals) {
+            if (canvas.getCloudCanvasId() != null) {
+                continue;
+            }
+            try {
+                long cloudCanvasId = client.createCanvas(cloudProjectId, canvas.getName());
+                canvasMapper.update(null, Wrappers.<Canvas>lambdaUpdate()
+                        .eq(Canvas::getId, canvas.getId())
+                        .set(Canvas::getCloudCanvasId, cloudCanvasId));
+                canvas.setCloudCanvasId(cloudCanvasId);
+                bridgeService.startBridge(canvas.getId(), cloudCanvasId);
+                pushed++;
+            } catch (Exception ex) {
+                log.warn("本地画布上云失败 canvasId={}：{}", canvas.getId(), ex.getMessage());
+            }
+        }
+
+        // 已绑定画布：本地改名后把新名字同步到云端（云端不支持改名时忽略）
+        for (Canvas canvas : locals) {
+            if (canvas.getCloudCanvasId() == null) {
+                continue;
+            }
+            String cloudName = cloudNameOf(cloudCanvases, canvas.getCloudCanvasId());
+            if (cloudName != null && !cloudName.equals(canvas.getName())) {
+                try {
+                    client.renameCanvas(canvas.getCloudCanvasId(), canvas.getName());
+                } catch (Exception ex) {
+                    log.debug("云端画布改名失败 canvasId={}：{}", canvas.getId(), ex.getMessage());
+                }
+            }
+        }
+
+        if (added > 0 || pushed > 0) {
+            log.info("协同项目画布列表同步 projectId={} 从云端补 {} 张、本地补上云 {} 张",
+                    project.getId(), added, pushed);
         }
         return added;
+    }
+
+    private String cloudNameOf(JsonNode cloudCanvases, long cloudCanvasId) {
+        for (JsonNode item : cloudCanvases) {
+            if (item.path("id").asLong() == cloudCanvasId) {
+                return item.path("name").asText("");
+            }
+        }
+        return null;
     }
 
     private Canvas findUnboundByName(List<Canvas> locals, String name) {
