@@ -1,5 +1,5 @@
 {
-  "version": "2.2.54",
-  "notes": "视频空节点改为「尝试：参考生视频」入口（对齐图片节点空态设计）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.54.zip"
+  "version": "2.2.55",
+  "notes": "视频封面改用七牛截图接口（约30KB图片），不再下载整段视频解码截帧，加载更快",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.55.zip"
 }

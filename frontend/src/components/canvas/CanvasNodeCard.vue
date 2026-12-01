@@ -180,7 +180,7 @@
       <!-- 视频：节点里不放播放器，点中间的播放键直接放大播放 -->
       <div v-else-if="type === 'VIDEO'" class="media">
         <div v-if="data.url" class="video-cover">
-          <img v-if="posterUrl" :src="posterUrl" alt="" class="video-poster" draggable="false" />
+          <img v-if="posterUrl" :src="posterUrl" alt="" class="video-poster" draggable="false" @error="onCloudPosterError(String(data.url || ''))" />
           <video
             v-else
             :src="`${data.url}#t=0.1`"
@@ -215,7 +215,7 @@
       <!-- 超分：没有提示词，只有配置（分辨率 + 开始超分） -->
       <div v-else-if="type === 'UPSCALE'" class="media upscale-body">
         <div v-if="data.url" class="video-cover">
-          <img v-if="posterUrl" :src="posterUrl" alt="" class="video-poster" draggable="false" />
+          <img v-if="posterUrl" :src="posterUrl" alt="" class="video-poster" draggable="false" @error="onCloudPosterError(String(data.url || ''))" />
           <video v-else :src="`${data.url}#t=0.1`" class="video-poster" muted playsinline preload="metadata" />
           <button
             type="button"
@@ -810,10 +810,40 @@ const posterFailed = new Set<string>()
 /** 一个节点最多缓存 8 帧，翻过几十版也不会一直吃内存。 */
 const POSTER_CACHE_LIMIT = 8
 
+/** 云端视频封面直接用七牛转码接口截首帧（约 30KB 图片），避免下载整段视频再解码截帧。 */
+const cloudPosterFailed = ref<Set<string>>(new Set())
+
+function cloudPosterFor(url: string): string {
+  if (!/^https?:\/\//i.test(url)) {
+    return ''
+  }
+  if (cloudPosterFailed.value.has(url)) {
+    return ''
+  }
+  return url + (url.includes('?') ? '&' : '?') + 'vframe/jpeg/offset/0'
+}
+
 const posterUrl = computed(() => {
   const url = String(props.data.url || '')
-  return url ? (posterFrames.value[url] ?? '') : ''
+  if (!url) {
+    return ''
+  }
+  const cached = posterFrames.value[url]
+  if (cached) {
+    return cached
+  }
+  return cloudPosterFor(url)
 })
+
+/** 七牛截图失败（比如本地/外部链接）：清掉该地址，回退到 <video> 截帧。 */
+function onCloudPosterError(url: string) {
+  if (!url) {
+    return
+  }
+  const next = new Set(cloudPosterFailed.value)
+  next.add(url)
+  cloudPosterFailed.value = next
+}
 
 function rememberPoster(url: string, dataUrl: string) {
   const frames: Record<string, string> = { ...posterFrames.value, [url]: dataUrl }
@@ -890,6 +920,10 @@ watch(
       return
     }
     if (posterFrames.value[key] || posterPending.has(key) || posterFailed.has(key)) {
+      return
+    }
+    // 云端视频有七牛截图封面：不再下载视频解码截帧
+    if (cloudPosterFor(key)) {
       return
     }
     posterPending.add(key)
