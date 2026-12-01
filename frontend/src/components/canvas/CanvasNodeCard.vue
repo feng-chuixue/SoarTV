@@ -2264,7 +2264,9 @@ watch(toolsEl, (el) => {
   left: 50%;
   width: 0;
   height: 0;
-  z-index: 5;
+  /* 必须高于连接端口（.cv-port z-index 8），否则端口会盖住胶囊里的按钮，
+     点「音频分离」之类的动作会被当成拖线（视频节点上下空间大，端口跟随鼠标正好压到工具条） */
+  z-index: 30;
 }
 
 .node-tools {
@@ -2283,7 +2285,7 @@ watch(toolsEl, (el) => {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
   backdrop-filter: blur(12px);
   white-space: nowrap;
-  z-index: 5;
+  z-index: 30;
 }
 
 /* 上方放不下时压在卡片上沿内侧：改成从锚点往下排，缩放原点也跟着换到上边 */

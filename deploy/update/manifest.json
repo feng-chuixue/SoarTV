@@ -1,5 +1,5 @@
 {
-  "version": "2.2.55",
-  "notes": "视频封面改用七牛截图接口（约30KB图片），不再下载整段视频解码截帧，加载更快",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.55.zip"
+  "version": "2.2.56",
+  "notes": "修复视频节点胶囊工具栏被连接端口遮挡（点击音频分离等变成拖线）：工具条层级提到端口之上",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.56.zip"
 }
