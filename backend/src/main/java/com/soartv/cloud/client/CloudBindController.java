@@ -749,8 +749,9 @@ public class CloudBindController {
         if (req == null || req.version() == null || req.version() < 1) {
             throw new BizException(ErrorCode.BAD_REQUEST, "请选择要恢复的版本");
         }
-        // 先把当前状态推一版：万一手滑选错版本，还能从这个版本再找回来
-        backupCurrentSnapshot(userId, canvas, cloudCanvasId);
+        // 恢复前不再把「当前状态」推一版：恢复时当前多半正是被污染的状态，
+        // 推上去会让云端 latest 变成污染版，恢复后的干净版反而被盖住，
+        // 对端一「云端对齐」又把污染拉回来（历史事故根因）。历史版本本身就在云端，不需要备份。
         JsonNode payload = readSnapshotPayload(cloudCanvasId, req.version());
         try {
             List<ProjectDtos.NodeView> nodes = objectMapper.convertValue(
@@ -763,7 +764,9 @@ public class CloudBindController {
             // baseVersion 传 null：恢复是明确覆盖，不做冲突检测
             int newVersion = projectService.saveGraph(userId, canvasId,
                     new ProjectDtos.SaveGraphRequest(nodes, edges, viewport, null));
-            log.info("画布 {} 已从云端 version={} 恢复，新版本 {}", canvasId, req.version(), newVersion);
+            // 立刻把恢复结果推成云端最新：保证对端再对齐时拿到的是干净版，而不是恢复前的污染版
+            syncService.pushImmediately(canvasId);
+            log.info("画布 {} 已从云端 version={} 恢复，新版本 {}，已推送干净版", canvasId, req.version(), newVersion);
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("version", newVersion);
             out.put("restoredVersion", req.version());
@@ -773,23 +776,6 @@ public class CloudBindController {
             throw ex;
         } catch (Exception ex) {
             throw new BizException(ErrorCode.BAD_REQUEST, "恢复失败: " + ex.getMessage());
-        }
-    }
-
-    /** 恢复前把当前画布推一版快照，避免选错版本后当前内容丢失。 */
-    private void backupCurrentSnapshot(long userId, Canvas canvas, long cloudCanvasId) {
-        try {
-            ProjectDtos.CanvasDetail detail = projectService.getCanvas(userId, canvas.getId());
-            ObjectNode payload = objectMapper.createObjectNode();
-            payload.set("nodes", objectMapper.valueToTree(detail.nodes()));
-            payload.set("edges", objectMapper.valueToTree(detail.edges()));
-            if (canvas.getViewport() != null && !canvas.getViewport().isBlank()) {
-                payload.set("viewport", objectMapper.readTree(canvas.getViewport()));
-            }
-            int version = canvas.getVersion() == null ? 1 : canvas.getVersion();
-            client.pushSnapshot(cloudCanvasId, version, payload.toString(), detail.nodes().size());
-        } catch (Exception ex) {
-            log.warn("恢复前备份当前版本失败 canvasId={}: {}", canvas.getId(), ex.getMessage());
         }
     }
 
@@ -868,11 +854,45 @@ public class CloudBindController {
                 }
             }
         }
-        Set<String> tombstonedNodes = tombstoneService.deletedKeys(canvasId, CanvasTombstoneService.KIND_NODE);
-        Set<String> tombstonedEdges = tombstoneService.deletedKeys(canvasId, CanvasTombstoneService.KIND_EDGE);
+        Set<String> tombstonedNodes = new HashSet<>(
+                tombstoneService.deletedKeys(canvasId, CanvasTombstoneService.KIND_NODE));
+        Set<String> tombstonedEdges = new HashSet<>(
+                tombstoneService.deletedKeys(canvasId, CanvasTombstoneService.KIND_EDGE));
+
+        // 云端墓碑（另一端删过的 key）：先删后补，删除才能跨端传播；
+        // 否则「一端删掉、另一端对齐又补回来」会形成永不停歇的污染循环。
+        Set<String> remoteDeletedNodes = new HashSet<>();
+        Set<String> remoteDeletedEdges = new HashSet<>();
+        if (latestPayload != null) {
+            JsonNode remoteTombstones = latestPayload.path("tombstones");
+            for (JsonNode item : remoteTombstones.path("nodes")) {
+                if (item.isTextual() && !item.asText().isBlank()) {
+                    remoteDeletedNodes.add(item.asText());
+                }
+            }
+            for (JsonNode item : remoteTombstones.path("edges")) {
+                if (item.isTextual() && !item.asText().isBlank()) {
+                    remoteDeletedEdges.add(item.asText());
+                }
+            }
+        }
+        // 对端删过、本地还留着的：本地也删（并记本地墓碑，之后不会被旧快照补回来）
+        if (!remoteDeletedNodes.isEmpty()) {
+            tombstoneService.recordDeleted(canvasId, CanvasTombstoneService.KIND_NODE, remoteDeletedNodes);
+        }
+        if (!remoteDeletedEdges.isEmpty()) {
+            tombstoneService.recordDeleted(canvasId, CanvasTombstoneService.KIND_EDGE, remoteDeletedEdges);
+        }
+        tombstonedNodes.addAll(remoteDeletedNodes);
+        tombstonedEdges.addAll(remoteDeletedEdges);
 
         Map<String, ProjectDtos.NodeView> mergedNodes = new LinkedHashMap<>();
+        int removedNodes = 0;
         for (ProjectDtos.NodeView node : local.nodes()) {
+            if (remoteDeletedNodes.contains(node.key())) {
+                removedNodes++;
+                continue;
+            }
             mergedNodes.put(node.key(), node);
         }
         int addedNodes = 0;
@@ -921,7 +941,14 @@ public class CloudBindController {
         }
 
         Map<String, ProjectDtos.EdgeView> mergedEdges = new LinkedHashMap<>();
+        int removedEdges = 0;
         for (ProjectDtos.EdgeView edge : local.edges()) {
+            if (remoteDeletedEdges.contains(edge.key())
+                    || remoteDeletedNodes.contains(edge.source())
+                    || remoteDeletedNodes.contains(edge.target())) {
+                removedEdges++;
+                continue;
+            }
             mergedEdges.put(edge.key(), edge);
         }
         int addedEdges = 0;
@@ -949,7 +976,7 @@ public class CloudBindController {
         }
 
         String viewport = local.canvas().viewport();
-        if (addedNodes > 0 || addedEdges > 0 || fixedNodes > 0) {
+        if (addedNodes > 0 || addedEdges > 0 || fixedNodes > 0 || removedNodes > 0 || removedEdges > 0) {
             int version = projectService.saveGraph(userId, canvasId,
                     new ProjectDtos.SaveGraphRequest(new ArrayList<>(mergedNodes.values()),
                             new ArrayList<>(mergedEdges.values()), viewport, null));
@@ -962,6 +989,13 @@ public class CloudBindController {
                 if (viewport != null && !viewport.isBlank()) {
                     out.set("viewport", objectMapper.readTree(viewport));
                 }
+                // 墓碑一并推上去：对端对齐时先删后补
+                ObjectNode tombstones = objectMapper.createObjectNode();
+                tombstones.set("nodes", objectMapper.valueToTree(
+                        tombstoneService.deletedKeys(canvasId, CanvasTombstoneService.KIND_NODE)));
+                tombstones.set("edges", objectMapper.valueToTree(
+                        tombstoneService.deletedKeys(canvasId, CanvasTombstoneService.KIND_EDGE)));
+                out.set("tombstones", tombstones);
                 client.pushSnapshot(cloudCanvasId, version, out.toString(), mergedNodes.size());
             } catch (Exception ex) {
                 log.warn("合并后推送云端快照失败 canvasId={}: {}", canvasId, ex.getMessage());
@@ -973,6 +1007,8 @@ public class CloudBindController {
         out.put("addedNodes", addedNodes);
         out.put("fixedNodes", fixedNodes);
         out.put("addedEdges", addedEdges);
+        out.put("removedNodes", removedNodes);
+        out.put("removedEdges", removedEdges);
         out.put("localNodes", local.nodes().size());
         out.put("localVersion", localVersion);
         out.put("cloudVersion", cloudVersion);

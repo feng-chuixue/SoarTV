@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.soartv.config.AppProperties;
+import com.soartv.project.CanvasTombstoneService;
 import com.soartv.project.ProjectDtos;
 import com.soartv.project.ProjectService;
 import com.soartv.project.entity.Canvas;
@@ -52,6 +53,7 @@ public class CloudSyncService {
     private final CanvasMapper canvasMapper;
     private final ProjectMapper projectMapper;
     private final ProjectService projectService;
+    private final CanvasTombstoneService tombstoneService;
     private final ObjectMapper objectMapper;
     private final ScheduledExecutorService executor;
 
@@ -62,12 +64,13 @@ public class CloudSyncService {
 
     public CloudSyncService(AppProperties properties, CloudSyncClient client, CanvasMapper canvasMapper,
                             ProjectMapper projectMapper, ProjectService projectService,
-                            ObjectMapper objectMapper) {
+                            CanvasTombstoneService tombstoneService, ObjectMapper objectMapper) {
         this.properties = properties;
         this.client = client;
         this.canvasMapper = canvasMapper;
         this.projectMapper = projectMapper;
         this.projectService = projectService;
+        this.tombstoneService = tombstoneService;
         this.objectMapper = objectMapper;
         this.executor = new ScheduledThreadPoolExecutor(1, r -> {
             Thread thread = new Thread(r, "cloud-sync");
@@ -154,6 +157,14 @@ public class CloudSyncService {
         if (canvas.getViewport() != null && !canvas.getViewport().isBlank()) {
             payload.set("viewport", objectMapper.readTree(canvas.getViewport()));
         }
+        // 墓碑随快照一起上云：对端对齐时先删后补，删除才能真正传播，
+        // 而不是「一端删掉、另一端对齐又补回来」来回污染（只补不删是历史缺陷）。
+        ObjectNode tombstones = objectMapper.createObjectNode();
+        tombstones.set("nodes", objectMapper.valueToTree(
+                tombstoneService.deletedKeys(canvasId, CanvasTombstoneService.KIND_NODE)));
+        tombstones.set("edges", objectMapper.valueToTree(
+                tombstoneService.deletedKeys(canvasId, CanvasTombstoneService.KIND_EDGE)));
+        payload.set("tombstones", tombstones);
         return objectMapper.writeValueAsString(payload);
     }
 
