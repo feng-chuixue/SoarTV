@@ -46,5 +46,6 @@
 - 发版走 `tools/pack-webui-update.sh` + `tools/upload-update-qiniu.sh`（七牛）+ Gitee manifest；
 - 只改前端：`pack-webui-update.sh <版本> "<说明>"`；改到后端：加 `--with-backend`（包内带 `soartv-backend.jar`）；
 - 客户端（含本机）统一用应用内「检查更新 → 应用更新 → 重启」生效：前端热更立即生效，后端 jar 由外壳在重启时替换；
+- **本机 App 的更新操作由用户手动执行**：AI 只负责发布（打包 / 上传七牛 / 推 Gitee），**不得调用本机的 `/api/desktop/update/check`、`/api/desktop/update/apply`，不得 pkill、不得 open 重启**；
 - **不要手动替换已安装 App 里的后端 jar、不要替用户杀进程重启**，除非用户明确要求；
 - 回滚：`ui-update/current.txt` 切回旧版本目录 / 拷回 `soartv-backend.jar.bak`，然后正常重启（不要强杀，H2 需要正常落盘）。
