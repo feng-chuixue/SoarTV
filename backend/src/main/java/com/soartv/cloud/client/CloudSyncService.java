@@ -139,6 +139,36 @@ public class CloudSyncService {
         }
     }
 
+    /**
+     * 同步推送（保存路径调用）：云端已配置且画布已绑定时必须成功。
+     *
+     * <p>失败直接抛异常，让调用方（saveGraph）的事务回滚——「同步失败不保存」，
+     * 本地永远只是云端的一份副本，不会出现本地有、云端没有的内容。
+     */
+    public void pushNowSync(long canvasId) {
+        if (!client.configured()) {
+            return;
+        }
+        Canvas canvas = canvasMapper.selectById(canvasId);
+        if (canvas == null || canvas.getDeleted() != null && canvas.getDeleted() == 1) {
+            return;
+        }
+        if (canvas.getCloudCanvasId() == null) {
+            return;
+        }
+        try {
+            long cloudCanvasId = canvas.getCloudCanvasId();
+            int version = canvas.getVersion() == null ? 1 : canvas.getVersion();
+            String payload = buildPayload(canvasId);
+            client.pushSnapshot(cloudCanvasId, version, payload, countNodes(payload));
+            failures.remove(canvasId);
+            log.debug("保存时同步云端成功 canvas={} cloudCanvas={} version={}", canvasId, cloudCanvasId, version);
+        } catch (Exception ex) {
+            log.warn("保存时同步云端失败 canvas={}: {}", canvasId, ex.getMessage());
+            throw new IllegalStateException("同步到云端失败，本次保存已取消：" + ex.getMessage(), ex);
+        }
+    }
+
     /** 5 分钟兜底：把所有失败过的画布再排一次队，防事件丢失导致永久漏推。 */
     @Scheduled(fixedDelay = 300000L)
     public void sweepFailures() {

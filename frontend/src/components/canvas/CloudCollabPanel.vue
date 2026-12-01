@@ -72,12 +72,6 @@
       <div class="sync-head">
         <span>画布同步</span>
         <div class="sync-actions">
-          <button type="button" class="sync-btn" :disabled="syncActive" @click="resync">
-            {{ syncActive ? '同步中…' : '重新同步' }}
-          </button>
-          <button type="button" class="sync-btn" :disabled="syncActive" @click="emit('merge-cloud')">
-            云端对齐
-          </button>
           <button type="button" class="sync-btn" :disabled="publishing" @click="emit('publish-assets')">
             {{ publishing ? '上云中…' : '素材上云' }}
           </button>
@@ -87,7 +81,7 @@
         <div class="sync-bar"><i :style="{ width: `${Math.max(4, syncPercent ?? 0)}%` }" /></div>
         <p class="sync-phase">{{ syncPhase || '处理中' }} · {{ syncPercent ?? 0 }}%</p>
       </div>
-      <p v-else class="sync-tip">「素材上云」把本地文件传到云存储并替换节点里的本机地址；「重新同步」对齐本机服务端；「云端对齐」把云端快照与本地按节点取并集：缺失的节点补进来，已上云的新产物会把旧媒体地址换成云端地址（位置、标题、提示词保持本地），本地没有的云端素材会在后台补下载。</p>
+      <p v-else class="sync-tip">保存自动同步云端（同步失败不保存，本地始终以云端为准）；打开画布会自动按云端最新版对齐。「素材上云」把本地文件传到云存储并替换节点里的本机地址。</p>
     </div>
 
     <p class="hint">

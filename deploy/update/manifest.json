@@ -1,5 +1,5 @@
 {
-  "version": "2.2.47",
-  "notes": "协同画布：修复「恢复」被污染版覆盖、删除墓碑跨端同步",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.47.zip"
+  "version": "2.2.48",
+  "notes": "云端权威同步：保存必同步云端（失败不保存）、打开画布自动按云端最新版对齐、隐藏手动对齐按钮",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.48.zip"
 }

@@ -7,6 +7,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.soartv.common.BizException;
 import com.soartv.common.ErrorCode;
+import com.soartv.cloud.client.CloudSyncService;
+import com.soartv.common.BizException;
+import com.soartv.common.ErrorCode;
 import com.soartv.common.PageResult;
 import com.soartv.project.entity.Canvas;
 import com.soartv.project.entity.CanvasEdge;
@@ -18,6 +21,7 @@ import com.soartv.project.mapper.CanvasMapper;
 import com.soartv.project.mapper.CanvasNodeMapper;
 import com.soartv.project.mapper.ProjectMapper;
 import com.soartv.project.mapper.ProjectMemberMapper;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -53,11 +57,14 @@ public class ProjectService {
     private final ApplicationEventPublisher eventPublisher;
     /** 删除墓碑：删掉的节点/连线留痕，云端对齐时不再补回来。 */
     private final CanvasTombstoneService tombstoneService;
+    /** 云端同步器：保存路径要同步推送，缺省（未配置云端）时跳过。 */
+    private final ObjectProvider<CloudSyncService> cloudSyncProvider;
 
     public ProjectService(ProjectMapper projectMapper, ProjectMemberMapper memberMapper, CanvasMapper canvasMapper,
                           com.soartv.asset.mapper.AssetMapper assetMapper,
                           CanvasNodeMapper nodeMapper, CanvasEdgeMapper edgeMapper, ObjectMapper objectMapper,
-                          ApplicationEventPublisher eventPublisher, CanvasTombstoneService tombstoneService) {
+                          ApplicationEventPublisher eventPublisher, CanvasTombstoneService tombstoneService,
+                          ObjectProvider<CloudSyncService> cloudSyncProvider) {
         this.projectMapper = projectMapper;
         this.memberMapper = memberMapper;
         this.canvasMapper = canvasMapper;
@@ -67,6 +74,7 @@ public class ProjectService {
         this.objectMapper = objectMapper;
         this.eventPublisher = eventPublisher;
         this.tombstoneService = tombstoneService;
+        this.cloudSyncProvider = cloudSyncProvider;
     }
 
     public static int roleRank(String role) {
@@ -453,6 +461,11 @@ public class ProjectService {
         return out;
     }
 
+    /**
+     * 保存整图。云端权威：事务内同步推送到云端，推送失败抛异常回滚——「同步失败不保存」，
+     * 本地永远只是云端的一份副本。
+     */
+    @Transactional
     public int saveGraph(Long userId, Long canvasId, ProjectDtos.SaveGraphRequest req) {
         Canvas canvas = requireCanvas(userId, canvasId, ROLE_EDITOR);
         String viewport = req.viewport() == null || req.viewport().isBlank() ? null : req.viewport();
@@ -565,8 +578,12 @@ public class ProjectService {
         }
         tombstoneService.clearDeleted(canvasId, CanvasTombstoneService.KIND_EDGE, incomingEdges);
 
-        // 本地库已落盘：通知云端同步器去抖推送快照。事件放在事务内发布，监听器在提交后生效，
-        // 保证推送读到的一定是已提交的新版本。
+        // 云端权威：先把本次保存同步推送到云端，成功才允许事务提交；失败抛异常回滚本地。
+        CloudSyncService sync = cloudSyncProvider.getIfAvailable();
+        if (sync != null) {
+            sync.pushNowSync(canvasId);
+        }
+        // 同步推送已覆盖本次保存；这里的事件仍保留，用于本地未绑定云端时的一致性通知。
         eventPublisher.publishEvent(new com.soartv.cloud.client.CanvasSavedEvent(canvasId, userId, nextVersion));
         return nextVersion;
     }

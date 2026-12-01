@@ -811,6 +811,12 @@ public class CloudBindController {
      * 「一边有、一边没有」的节点。这个接口取并集：本地已有的保留（含未推上去的编辑），
      * 云端独有的补进来，合并结果写回本地并推回云端，两端收敛。
      */
+    /**
+     * 云端权威对齐：以云端最新快照为准，整图覆盖本地。
+     *
+     * <p>本地只是云端的一份副本：打开画布时自动执行，把本机与云端拉齐；
+     * 云端没有的快照/空快照会被拒绝，避免再被异常版本清空。
+     */
     @PostMapping("/canvases/{canvasId}/merge-snapshot")
     public ApiResponse<Map<String, Object>> mergeCloudSnapshot(@PathVariable Long canvasId) {
         long userId = SecurityUtils.currentUserId();
@@ -819,12 +825,6 @@ public class CloudBindController {
         if (cloudCanvasId == null) {
             throw new BizException(ErrorCode.BAD_REQUEST, "这张画布没有绑定云端");
         }
-        // 拉「最新一版 + 最近几版」：
-        // - 最新一版只代表最后写入的那台机器，可能是缺产物的机器推的；补节点只用它的 key 集合；
-        // - 历史几版只用来回填同 key 节点的媒体地址（另一台机器生成的视频常常挂在更早的版本里）。
-        // 补节点的依据不再是版本号——各端本地版本号各自自增、跨机不可比，拿它比较会出现
-        // 「本地版本更大所以不补」漏节点，以及「云端版本更大所以补回刚删的节点」两个错。
-        // 真正的判断是本地删除墓碑：用户删掉的 key 有墓碑，永远不会被云端旧快照补回来。
         JsonNode latest;
         try {
             latest = client.latestSnapshot(cloudCanvasId);
@@ -834,191 +834,63 @@ public class CloudBindController {
         if (latest == null) {
             throw new BizException(ErrorCode.BAD_REQUEST, "云端还没有这张画布的快照");
         }
+        JsonNode payload = latest.path("payload");
+        try {
+            if (payload.isTextual() && !payload.asText().isBlank()) {
+                payload = objectMapper.readTree(payload.asText());
+            }
+        } catch (Exception ex) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "云端快照解析失败: " + ex.getMessage());
+        }
+        if (!payload.path("nodes").isArray()) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "云端快照里没有节点内容");
+        }
+        List<ProjectDtos.NodeView> nodes;
+        List<ProjectDtos.EdgeView> edges;
+        try {
+            nodes = objectMapper.convertValue(payload.path("nodes"),
+                    new TypeReference<List<ProjectDtos.NodeView>>() { });
+            edges = objectMapper.convertValue(payload.path("edges"),
+                    new TypeReference<List<ProjectDtos.EdgeView>>() { });
+        } catch (Exception ex) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "云端快照节点解析失败: " + ex.getMessage());
+        }
         ProjectDtos.CanvasDetail local = projectService.getCanvas(userId, canvasId);
-        int localVersion = local.canvas() == null || local.canvas().version() == null
-                ? 0 : local.canvas().version();
-        int cloudVersion = latest.path("version").asInt(0);
-        List<JsonNode> payloads = loadSnapshotPayloads(cloudCanvasId, latest);
-        JsonNode latestPayload = payloads.isEmpty() ? null : payloads.get(0);
-        // key → 最近几版里最新出现的节点（用于媒体地址回填；按新到旧的顺序 putIfAbsent）
-        Map<String, ProjectDtos.NodeView> newestNodes = new LinkedHashMap<>();
-        for (JsonNode payload : payloads) {
-            for (JsonNode item : payload.path("nodes")) {
-                try {
-                    ProjectDtos.NodeView view = objectMapper.convertValue(item, ProjectDtos.NodeView.class);
-                    if (view.key() != null) {
-                        newestNodes.putIfAbsent(view.key(), view);
-                    }
-                } catch (Exception ignored) {
-                    // 单条解析失败不影响其他节点
-                }
-            }
+        // 防误清空：云端最新版是空图、本地还有节点时拒绝覆盖（历史事故：0 节点快照清空了画布）
+        if (nodes.isEmpty() && !local.nodes().isEmpty()) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "云端最新快照为空，拒绝用它覆盖本地画布（可能是异常版本）");
         }
-        Set<String> tombstonedNodes = new HashSet<>(
-                tombstoneService.deletedKeys(canvasId, CanvasTombstoneService.KIND_NODE));
-        Set<String> tombstonedEdges = new HashSet<>(
-                tombstoneService.deletedKeys(canvasId, CanvasTombstoneService.KIND_EDGE));
-
-        // 云端墓碑（另一端删过的 key）：先删后补，删除才能跨端传播；
-        // 否则「一端删掉、另一端对齐又补回来」会形成永不停歇的污染循环。
-        Set<String> remoteDeletedNodes = new HashSet<>();
-        Set<String> remoteDeletedEdges = new HashSet<>();
-        if (latestPayload != null) {
-            JsonNode remoteTombstones = latestPayload.path("tombstones");
-            for (JsonNode item : remoteTombstones.path("nodes")) {
-                if (item.isTextual() && !item.asText().isBlank()) {
-                    remoteDeletedNodes.add(item.asText());
-                }
-            }
-            for (JsonNode item : remoteTombstones.path("edges")) {
-                if (item.isTextual() && !item.asText().isBlank()) {
-                    remoteDeletedEdges.add(item.asText());
-                }
-            }
+        JsonNode viewportNode = payload.path("viewport");
+        String viewport;
+        try {
+            viewport = viewportNode.isMissingNode() || viewportNode.isNull() ? null
+                    : (viewportNode.isValueNode() ? viewportNode.asText()
+                    : objectMapper.writeValueAsString(viewportNode));
+        } catch (Exception ex) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "云端快照视口解析失败: " + ex.getMessage());
         }
-        // 对端删过、本地还留着的：本地也删（并记本地墓碑，之后不会被旧快照补回来）
-        if (!remoteDeletedNodes.isEmpty()) {
-            tombstoneService.recordDeleted(canvasId, CanvasTombstoneService.KIND_NODE, remoteDeletedNodes);
-        }
-        if (!remoteDeletedEdges.isEmpty()) {
-            tombstoneService.recordDeleted(canvasId, CanvasTombstoneService.KIND_EDGE, remoteDeletedEdges);
-        }
-        tombstonedNodes.addAll(remoteDeletedNodes);
-        tombstonedEdges.addAll(remoteDeletedEdges);
-
-        Map<String, ProjectDtos.NodeView> mergedNodes = new LinkedHashMap<>();
-        int removedNodes = 0;
-        for (ProjectDtos.NodeView node : local.nodes()) {
-            if (remoteDeletedNodes.contains(node.key())) {
-                removedNodes++;
-                continue;
-            }
-            mergedNodes.put(node.key(), node);
-        }
-        int addedNodes = 0;
-        int fixedNodes = 0;
-        int skippedDeleted = 0;
-        int needsPublisher = 0;
-        // 1) 只补「本地没有、也没删过」的节点，且只认最新一版里的节点
-        if (latestPayload != null) {
-            for (JsonNode item : latestPayload.path("nodes")) {
-                ProjectDtos.NodeView view;
-                try {
-                    view = objectMapper.convertValue(item, ProjectDtos.NodeView.class);
-                } catch (Exception ex) {
-                    continue;
-                }
-                if (view.key() == null || mergedNodes.containsKey(view.key())) {
-                    continue;
-                }
-                if (tombstonedNodes.contains(view.key())) {
-                    // 本机删过：云端旧快照里还留着，不补回来
-                    skippedDeleted++;
-                    continue;
-                }
-                mergedNodes.put(view.key(), view);
-                addedNodes++;
-            }
-        }
-        // 2) 本地已有节点：从最近几版里找更新的公网媒体地址回填
-        for (ProjectDtos.NodeView localNode : local.nodes()) {
-            ProjectDtos.NodeView remote = newestNodes.get(localNode.key());
-            if (remote == null) {
-                continue;
-            }
-            if (shouldTakeRemote(localNode, remote)
-                    || (localMediaMissing(localNode) && isRemoteAssetUrl(remote))) {
-                // 本地是 /files 但本机根本没有这个文件（对方机器上的路径）时，
-                // 换成云端公网地址永远比打不开强——哪怕它是旧产物，还能在版本列表里切回
-                mergedNodes.put(localNode.key(), withRemoteMedia(localNode, remote));
-                fixedNodes++;
-                continue;
-            }
-            if (localMediaMissing(localNode)) {
-                // 本地打不开、云端也没有公网地址：只能等生成方点「素材上云」
-                needsPublisher++;
-            }
-        }
-
-        Map<String, ProjectDtos.EdgeView> mergedEdges = new LinkedHashMap<>();
-        int removedEdges = 0;
-        for (ProjectDtos.EdgeView edge : local.edges()) {
-            if (remoteDeletedEdges.contains(edge.key())
-                    || remoteDeletedNodes.contains(edge.source())
-                    || remoteDeletedNodes.contains(edge.target())) {
-                removedEdges++;
-                continue;
-            }
-            mergedEdges.put(edge.key(), edge);
-        }
-        int addedEdges = 0;
-        if (latestPayload != null) {
-            for (JsonNode item : latestPayload.path("edges")) {
-                ProjectDtos.EdgeView view;
-                try {
-                    view = objectMapper.convertValue(item, ProjectDtos.EdgeView.class);
-                } catch (Exception ex) {
-                    continue;
-                }
-                if (view.key() == null || mergedEdges.containsKey(view.key())) {
-                    continue;
-                }
-                // 删过的连线不补；端点节点被删的连线也不补，避免连到不存在的节点上
-                if (tombstonedEdges.contains(view.key())
-                        || tombstonedNodes.contains(view.source())
-                        || tombstonedNodes.contains(view.target())) {
-                    skippedDeleted++;
-                    continue;
-                }
-                mergedEdges.put(view.key(), view);
-                addedEdges++;
-            }
-        }
-
-        String viewport = local.canvas().viewport();
-        if (addedNodes > 0 || addedEdges > 0 || fixedNodes > 0 || removedNodes > 0 || removedEdges > 0) {
+        try {
             int version = projectService.saveGraph(userId, canvasId,
-                    new ProjectDtos.SaveGraphRequest(new ArrayList<>(mergedNodes.values()),
-                            new ArrayList<>(mergedEdges.values()), viewport, null));
-            canvas = canvasMapper.selectById(canvasId);
-            // 合并结果推回云端，让对端下次对齐时也能拿到
-            try {
-                ObjectNode out = objectMapper.createObjectNode();
-                out.set("nodes", objectMapper.valueToTree(new ArrayList<>(mergedNodes.values())));
-                out.set("edges", objectMapper.valueToTree(new ArrayList<>(mergedEdges.values())));
-                if (viewport != null && !viewport.isBlank()) {
-                    out.set("viewport", objectMapper.readTree(viewport));
-                }
-                // 墓碑一并推上去：对端对齐时先删后补
-                ObjectNode tombstones = objectMapper.createObjectNode();
-                tombstones.set("nodes", objectMapper.valueToTree(
-                        tombstoneService.deletedKeys(canvasId, CanvasTombstoneService.KIND_NODE)));
-                tombstones.set("edges", objectMapper.valueToTree(
-                        tombstoneService.deletedKeys(canvasId, CanvasTombstoneService.KIND_EDGE)));
-                out.set("tombstones", tombstones);
-                client.pushSnapshot(cloudCanvasId, version, out.toString(), mergedNodes.size());
-            } catch (Exception ex) {
-                log.warn("合并后推送云端快照失败 canvasId={}: {}", canvasId, ex.getMessage());
-            }
+                    new ProjectDtos.SaveGraphRequest(nodes, edges, viewport, null));
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("mode", "authoritative");
+            out.put("cloudVersion", latest.path("version").asInt(0));
+            out.put("localVersion", version);
+            out.put("nodeCount", nodes.size());
+            out.put("addedNodes", nodes.size());
+            out.put("addedEdges", edges.size());
+            out.put("fixedNodes", 0);
+            out.put("skippedDeleted", 0);
+            out.put("needsPublisher", 0);
+            out.put("assetsQueued", scheduleCloudAssetWarmup(userId, nodes));
+            log.info("画布 {} 已按云端权威快照覆盖：{} 节点 / {} 连线（云端 version={}）",
+                    canvasId, nodes.size(), edges.size(), latest.path("version").asInt(0));
+            return ApiResponse.ok(out);
+        } catch (BizException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "覆盖本地失败: " + ex.getMessage());
         }
-
-        int assetsQueued = scheduleCloudAssetWarmup(userId, mergedNodes.values());
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("addedNodes", addedNodes);
-        out.put("fixedNodes", fixedNodes);
-        out.put("addedEdges", addedEdges);
-        out.put("removedNodes", removedNodes);
-        out.put("removedEdges", removedEdges);
-        out.put("localNodes", local.nodes().size());
-        out.put("localVersion", localVersion);
-        out.put("cloudVersion", cloudVersion);
-        out.put("scannedVersions", payloads.size());
-        out.put("assetsQueued", assetsQueued);
-        // 被墓碑挡掉的节点/连线数：有值说明云端还留着本机删过的东西，对齐不会补回来
-        out.put("skippedDeleted", skippedDeleted);
-        // 本地仍是对方本机路径、云端也没有公网地址的节点数：需要对方点「素材上云」
-        out.put("needsPublisher", needsPublisher);
-        return ApiResponse.ok(out);
     }
 
     /**

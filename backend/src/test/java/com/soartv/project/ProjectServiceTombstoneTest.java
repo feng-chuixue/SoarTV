@@ -6,6 +6,7 @@ import com.soartv.project.entity.Canvas;
 import com.soartv.project.entity.CanvasNode;
 import com.soartv.project.entity.Project;
 import com.soartv.project.mapper.CanvasEdgeMapper;
+import org.springframework.beans.factory.ObjectProvider;
 import com.soartv.project.mapper.CanvasMapper;
 import com.soartv.project.mapper.CanvasNodeMapper;
 import com.soartv.project.mapper.ProjectMapper;
@@ -39,7 +40,7 @@ class ProjectServiceTombstoneTest {
 
     private final ProjectService service = new ProjectService(projectMapper, mock(ProjectMemberMapper.class),
             canvasMapper, mock(AssetMapper.class), nodeMapper, edgeMapper, new ObjectMapper(),
-            mock(ApplicationEventPublisher.class), tombstoneService);
+            mock(ApplicationEventPublisher.class), tombstoneService, mock(ObjectProvider.class));
 
     @Test
     void recordsTombstoneWhenNodeIsRemoved() {
