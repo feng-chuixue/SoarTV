@@ -138,7 +138,11 @@ public class AssetService {
     }
 
     public AssetDtos.AssetView upload(Long userId, Long projectId, MultipartFile file) {
-        FileStorageService.StoredFile stored = storageService.store(file);
+        // 公用资产库与画布素材完全隔离：
+        // - 资产页上传（不带项目）→ 存 library/ 独立目录，来源 LIBRARY，只有它出现在资产库；
+        // - 画布上传（带项目）→ 存画布素材目录，来源 CANVAS，不进资产库列表。
+        boolean library = projectId == null;
+        FileStorageService.StoredFile stored = library ? storageService.storeLibrary(file) : storageService.store(file);
         Asset asset = new Asset();
         asset.setUserId(userId);
         asset.setProjectId(projectId);
@@ -149,7 +153,7 @@ public class AssetService {
         asset.setUrl(stored.url());
         asset.setMime(stored.mime());
         asset.setSizeBytes(stored.size());
-        asset.setSource("UPLOAD");
+        asset.setSource(library ? "LIBRARY" : "CANVAS");
         assetMapper.insert(asset);
         scheduleCloudPublish(userId, asset.getId());
         return toView(asset);
@@ -419,15 +423,25 @@ public class AssetService {
             throw BizException.badRequest("只支持本机素材或 http(s) 链接");
         }
 
-        // 外部链接素材也发布到云存储：入库的目的是给别人用，留在本地 URL 就失去了意义
+        // 文件隔离：收进资产库时把文件复制到 library/ 目录，画布素材保持原目录不动。
+        Path sourcePath = localPath != null ? localPath : (downloaded != null ? downloaded.path() : null);
+        FileStorageService.StoredFile libraryFile = null;
+        if (sourcePath != null) {
+            libraryFile = storageService.copyToLibrary(sourcePath, fileName);
+            if (downloaded != null) {
+                try {
+                    Files.deleteIfExists(downloaded.path());
+                } catch (IOException ignored) {
+                    // 临时文件清理失败不影响入库
+                }
+            }
+        }
+        // 库素材也发布到云存储（library/ 前缀），与画布素材的对象前缀彻底分开
         String finalUrl;
-        if (localPath != null) {
-            String mime0 = mime;
-            String name0 = fileName;
-            String remote = cloudPublisher.publish(userId, localPath, mime0, name0);
-            finalUrl = remote != null ? remote : trimmed;
-        } else if (downloaded != null) {
-            finalUrl = publishOrLocal(userId, downloaded);
+        if (libraryFile != null) {
+            String remote = cloudPublisher.publish(userId, libraryFile.path(), libraryFile.mime(),
+                    libraryFile.originalName(), "library/");
+            finalUrl = remote != null ? remote : libraryFile.url();
         } else {
             finalUrl = trimmed;
         }
@@ -439,7 +453,7 @@ public class AssetService {
         asset.setUrl(finalUrl);
         asset.setMime(mime);
         asset.setSizeBytes(size);
-        asset.setSource("CANVAS");
+        asset.setSource("LIBRARY");
         assetMapper.insert(asset);
         log.info("素材入库 assetId={} url={}", asset.getId(), finalUrl);
         return toView(asset);
@@ -905,8 +919,12 @@ public class AssetService {
     }
 
     public PageResult<AssetDtos.AssetView> list(Long userId, String type, Long projectId, long page, long size) {
+        // 公用资产库只显示「资产页上传 / 存素材」进来的库素材（source=LIBRARY），
+        // 生成产物、画布上传的素材完全不进这里，与画布数据和文件隔离。
         LambdaQueryWrapper<Asset> query = new LambdaQueryWrapper<Asset>()
-                .eq(Asset::getUserId, userId).orderByDesc(Asset::getCreatedAt);
+                .eq(Asset::getUserId, userId)
+                .eq(Asset::getSource, "LIBRARY")
+                .orderByDesc(Asset::getCreatedAt);
         if (type != null && !type.isBlank()) {
             query.eq(Asset::getType, type.toUpperCase());
         }

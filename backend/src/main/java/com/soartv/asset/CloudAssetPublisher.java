@@ -115,12 +115,17 @@ public class CloudAssetPublisher {
      * 否则返回 null 继续用本地 /files URL。配置不完整或上传失败抛业务异常。
      */
     public String publish(Long userId, Path file, String mime, String originalName) {
+        return publish(userId, file, mime, originalName, null);
+    }
+
+    /** 指定对象前缀上传（资产库用 "library/"，与画布素材彻底分开）。 */
+    public String publish(Long userId, Path file, String mime, String originalName, String prefixOverride) {
         Config cfg = config(userId);
         if (!cfg.enabled() || !"qiniu".equals(cfg.provider()) || !collabActive()) {
             return null;
         }
         try {
-            return doPublish(cfg, Files.readAllBytes(file), mime, originalName);
+            return doPublish(cfg, Files.readAllBytes(file), mime, originalName, prefixOverride);
         } catch (IOException e) {
             throw new BizException(ErrorCode.INTERNAL_ERROR, "读取素材文件失败: " + e.getMessage());
         }
@@ -159,6 +164,10 @@ public class CloudAssetPublisher {
 
     /** 公共上传流程：参数校验 → 限流 → 签名 → 表单上传 → 返回公开 URL。 */
     private String doPublish(Config cfg, byte[] data, String mime, String originalName) {
+        return doPublish(cfg, data, mime, originalName, null);
+    }
+
+    private String doPublish(Config cfg, byte[] data, String mime, String originalName, String prefixOverride) {
         if (cfg.bucket().isBlank() || cfg.accessKey().isBlank() || cfg.secretKey().isBlank()) {
             throw new BizException(ErrorCode.BAD_REQUEST, "云存储配置不完整：请到「设置 → 存储」补齐 Bucket / Access Key / Secret Key");
         }
@@ -171,7 +180,7 @@ public class CloudAssetPublisher {
             return null;
         }
         String ext = extensionOf(originalName, mime);
-        String key = objectKey(cfg.prefix(), ext);
+        String key = objectKey(prefixOverride != null ? prefixOverride : cfg.prefix(), ext);
         String domain = cfg.publicBaseUrl().replaceAll("/+$", "");
         String url = domain + "/" + key;
         try {

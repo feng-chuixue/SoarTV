@@ -71,6 +71,36 @@ public class FileStorageService {
     }
 
     public StoredFile store(MultipartFile file) {
+        return storeInternal(file, "");
+    }
+
+    /** 资产库专用：文件单独存 library/ 子目录，与画布素材目录物理隔离。 */
+    public StoredFile storeLibrary(MultipartFile file) {
+        return storeInternal(file, "library/");
+    }
+
+    /** 把已有本地文件复制进资产库目录（与画布素材物理隔离，用于「存素材」）。 */
+    public StoredFile copyToLibrary(Path source, String nameHint) {
+        String mime = normalizeMime(null, nameHint);
+        String ext = extensionOf(nameHint, mime);
+        String relative = "library/" + relativePath(ext);
+        Path root = root();
+        Path target = root.resolve(relative).normalize();
+        if (!target.startsWith(root)) {
+            throw BizException.badRequest("非法文件路径");
+        }
+        try {
+            Files.createDirectories(target.getParent());
+            Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
+            long size = Files.size(target);
+            return announce(new StoredFile("/files/" + relative, target, size, mime,
+                    nameHint == null || nameHint.isBlank() ? target.getFileName().toString() : nameHint));
+        } catch (IOException e) {
+            throw new BizException(ErrorCode.INTERNAL_ERROR, "复制文件到资产库失败");
+        }
+    }
+
+    private StoredFile storeInternal(MultipartFile file, String prefix) {
         if (file == null || file.isEmpty()) {
             throw BizException.badRequest("请选择要上传的文件");
         }
@@ -83,7 +113,7 @@ public class FileStorageService {
             throw BizException.badRequest("不支持的文件类型: " + raw);
         }
         String ext = extensionOf(file.getOriginalFilename(), mime);
-        String relative = relativePath(ext);
+        String relative = prefix + relativePath(ext);
         Path root = root();
         Path target = root.resolve(relative).normalize();
         if (!target.startsWith(root)) {

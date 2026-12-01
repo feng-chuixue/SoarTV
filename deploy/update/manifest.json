@@ -1,5 +1,5 @@
 {
-  "version": "2.2.61",
-  "notes": "资产页新增「清空资产库」：只删素材登记记录，画布节点与素材文件保留",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.61.zip"
+  "version": "2.2.62",
+  "notes": "公用资产库与画布完全隔离：库素材单独存 library 目录（本地/云存储都分前缀），资产页只显示库素材，生成/画布上传产物不再进库",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.62.zip"
 }
