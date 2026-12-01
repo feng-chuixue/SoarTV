@@ -1,5 +1,5 @@
 {
-  "version": "2.2.38",
-  "notes": "H3 系视频模型清晰度补 768P 档",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.38.zip"
+  "version": "2.2.39",
+  "notes": "按 beeftv 价格页更新各模型清晰度档位（H3 480P/768P 等）；插件清单同步档位说明",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.39.zip"
 }

@@ -1506,8 +1506,39 @@ function setSizeValue(size: string) {
   actions.commit()
 }
 
+/** BeefTV 各模型真实档位（来自 beeftv.cn/console/pricing）。 */
+const BEEFTV_VIDEO_QUALITIES: Record<string, string[]> = {
+  'seedance-2.0-fast': ['480P', '720P'],
+  'seedance-2.0-mini': ['480P', '720P'],
+  'seedance-2.0': ['480P', '720P', '1080P', '4K'],
+  'seedance-2.5': ['480P', '720P', '1080P'],
+  'minimax-h3': ['480P', '768P', '2K', '4K'],
+  'minimax-h3-beeftv': ['480P', '768P'],
+  'kling-video-v3': ['720P'],
+  'wan3.0-video': ['480P', '720P', '1080P']
+}
+const BEEFTV_IMAGE_QUALITIES: Record<string, string[]> = {
+  'dola-seedream-5-0-flash-260915': ['1K', '1.5K', '2K'],
+  'seedream-5-0-260128': ['2K', '3K', '4K'],
+  'dola-seedream-5-5-261028': ['1K', '2K'],
+  'dola-seedream-5-0-pro-260628': ['1K', '2K'],
+  'gpt-image-2.5': ['1K', '2K', '4K'],
+  'gpt-image-2.5-flare': ['1K', '2K', '4K'],
+  'gpt-image-2.5-sunburst': ['1K', '2K', '4K'],
+  'gpt-image-2.6': ['1K', '2K', '4K'],
+  'gpt-image-2.6-flare': ['1K', '2K', '4K'],
+  'gpt-image-2.6-sunburst': ['1K', '2K', '4K'],
+  'midjourney-v8.2': ['1K', '2K']
+}
+
 /** 清晰度：官方档位在前，内置的通用档（2K/4K 等）也保留，合并展示不丢选项。 */
 const qualityOptions = computed<SelectOption[]>(() => {
+  // BeefTV 模型：按价格页的真实档位（H3 是 480P/768P 这类），不被目录/内置档覆盖
+  const key = effectiveModelKey.value.toLowerCase()
+  const table = props.data.type === 'VIDEO' ? BEEFTV_VIDEO_QUALITIES : BEEFTV_IMAGE_QUALITIES
+  if (table[key]) {
+    return table[key].map((v) => ({ value: v, label: v }))
+  }
   const provider = fromProvider(modelOptions.value?.qualities ?? [])
   const builtin = (() => {
     switch (props.data.type) {
