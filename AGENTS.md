@@ -39,8 +39,12 @@
 - 打开画布：拉云端最新快照整图覆盖本地；空快照拒绝覆盖；
 - 实时 op：携带 `canvasId`（云端画布 id），发送端/接收端双向校验，跨画布 op 一律丢弃。
 
-## 4. 发布方式
+## 4. 发布方式（热更）
 
-- 前端/后端发版走 `tools/pack-webui-update.sh` + `tools/upload-update-qiniu.sh`（七牛）+ Gitee manifest；
-- 客户端（含本机）用应用内「检查更新 → 应用更新 → 重启」生效；
-- **不要手动替换已安装 App 里的后端 jar、不要替用户杀进程重启**，除非用户明确要求。
+完整流程见 [`docs/hot-update.md`](docs/hot-update.md)，要点：
+
+- 发版走 `tools/pack-webui-update.sh` + `tools/upload-update-qiniu.sh`（七牛）+ Gitee manifest；
+- 只改前端：`pack-webui-update.sh <版本> "<说明>"`；改到后端：加 `--with-backend`（包内带 `soartv-backend.jar`）；
+- 客户端（含本机）统一用应用内「检查更新 → 应用更新 → 重启」生效：前端热更立即生效，后端 jar 由外壳在重启时替换；
+- **不要手动替换已安装 App 里的后端 jar、不要替用户杀进程重启**，除非用户明确要求；
+- 回滚：`ui-update/current.txt` 切回旧版本目录 / 拷回 `soartv-backend.jar.bak`，然后正常重启（不要强杀，H2 需要正常落盘）。
