@@ -1,5 +1,5 @@
 {
-  "version": "2.2.53",
-  "notes": "云同步与实时 op 只作用于协同项目：本地项目不推云、不拉云、无桥接、不自动上云",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.53.zip"
+  "version": "2.2.54",
+  "notes": "视频空节点改为「尝试：参考生视频」入口（对齐图片节点空态设计）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.54.zip"
 }

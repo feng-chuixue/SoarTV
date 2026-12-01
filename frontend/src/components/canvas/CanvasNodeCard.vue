@@ -199,10 +199,15 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.4 5.6v12.8L19 12z" /></svg>
           </button>
         </div>
-        <div v-else class="media-empty">
-          <el-icon :size="24"><VideoCamera /></el-icon>
-          <p>待生成视频</p>
-          <span>填写提示词后生成</span>
+        <div v-else class="media-try">
+          <el-icon class="try-ph" :size="42"><VideoCamera /></el-icon>
+          <div class="try-list">
+            <p>尝试：</p>
+            <button type="button" class="try-item nodrag" @click.stop="actions.upload(id)">
+              <el-icon :size="13"><Picture /></el-icon>
+              <span>参考生视频</span>
+            </button>
+          </div>
         </div>
       </div>
 
