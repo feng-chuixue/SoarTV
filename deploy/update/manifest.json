@@ -1,5 +1,5 @@
 {
-  "version": "2.2.59",
-  "notes": "画布素材库每张素材卡加「加入」按钮：一键存进公用资产库（已入库的显示标记）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.59.zip"
+  "version": "2.2.60",
+  "notes": "资产页说明修正：上传/生成产物会自动登记进资产库，画布节点引用同一条素材",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.60.zip"
 }

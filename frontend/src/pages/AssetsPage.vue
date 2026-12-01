@@ -3,7 +3,7 @@
     <header class="page-head">
       <div>
         <h1>资产</h1>
-        <p class="muted">公用资产库：这里只放上传的素材和从画布「存素材」加入的产物，任何项目都能直接使用；画布里的节点不会自动进来，要用时在节点上点「存素材」。</p>
+        <p class="muted">公用资产库：上传的素材、生成/截取出来的产物都会自动登记在这里，任何项目都能直接使用；画布节点引用的是同一条素材（不是副本），节点上点「存素材」也会把当前产物登记进来。</p>
       </div>
       <div class="head-actions">
         <el-radio-group v-model="type" size="default" @change="onTypeChange">
