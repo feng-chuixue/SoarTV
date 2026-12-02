@@ -1741,8 +1741,17 @@ function setQuality(event: Event) {
   actions.commit()
 }
 
+/** 固定时长的模型（官方目录只给一档，不跟着官方目录加载状态走，避免回退成 15s）。 */
+const FIXED_VIDEO_DURATIONS: Record<string, string[]> = {
+  'seedance-2-5-special': ['30']
+}
+
 /** 时长：优先官方 duration 枚举（4~30s），回退内置常用档。 */
 const durationOptions = computed<SelectOption[]>(() => {
+  const fixed = FIXED_VIDEO_DURATIONS[effectiveModelKey.value.toLowerCase()]
+  if (fixed) {
+    return fixed.map((v) => ({ value: v, label: `${v}s` }))
+  }
   const provider = fromProvider(modelOptions.value?.durations ?? [])
   if (provider.length) {
     return provider.map((item) => ({ value: item.value, label: `${item.value}s` }))

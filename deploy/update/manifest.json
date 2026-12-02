@@ -1,5 +1,5 @@
 {
-  "version": "2.2.70",
-  "notes": "Seedance 2.5 特价按次只支持 720P（清晰度档位修正）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.70.zip"
+  "version": "2.2.71",
+  "notes": "Seedance 2.5 特价按次时长固定 30 秒（不再回退 15 秒）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.71.zip"
 }
