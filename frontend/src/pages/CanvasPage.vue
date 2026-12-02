@@ -2023,6 +2023,11 @@ async function load() {
     // 刷新或切换画布都不会重放，之前就是退回 (0,0,1)）；只有空白/新画布才自动适应
     if (savedViewport) {
       await applySavedViewport()
+      // 保存的视口可能落在节点范围之外（比如另一台机器存了原点视口）：看不到任何节点就自动适应，
+      // 否则用户会以为画布是空白的。
+      if (nodes.value.length > 0 && !viewportCoversNodes()) {
+        fitView({ padding: 0.16, duration: 280 })
+      }
     } else if (nodes.value.length > 0) {
       setTimeout(() => fitView({ padding: 0.16, duration: 280 }), 120)
     }
@@ -2122,6 +2127,23 @@ async function applySavedViewport() {
   setTimeout(() => {
     restoringViewport = false
   }, 200)
+}
+
+/** 当前视口是否至少能看到一个节点：用来识别「存了一个远处的视口导致看起来空白」。 */
+function viewportCoversNodes(): boolean {
+  const v = getViewport()
+  const zoom = v.zoom || 1
+  const left = -v.x / zoom
+  const top = -v.y / zoom
+  const right = left + window.innerWidth / zoom
+  const bottom = top + window.innerHeight / zoom
+  return nodes.value.some((node) => {
+    const x = Number(node.position?.x ?? 0)
+    const y = Number(node.position?.y ?? 0)
+    const width = parseFloat(String((node as any).style?.width ?? '')) || 200
+    const height = parseFloat(String((node as any).style?.height ?? '')) || 200
+    return x + width > left && x < right && y + height > top && y < bottom
+  })
 }
 
 /** 平移/缩放停下 1.2 秒后存一次视口：只拖不生成，也要记住最后位置。 */

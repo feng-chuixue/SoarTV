@@ -1,5 +1,5 @@
 {
-  "version": "2.2.83",
-  "notes": "同步竞态加固：保存推快照前等 op 静默窗口；同步状态增加「分叉」判断（云端和本地都有新内容时提示）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.83.zip"
+  "version": "2.2.84",
+  "notes": "打开画布时若保存的视口看不到任何节点，自动适应画布（修复「进入画布一片空白」）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.84.zip"
 }
