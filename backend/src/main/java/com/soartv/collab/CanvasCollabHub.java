@@ -317,6 +317,8 @@ public class CanvasCollabHub {
         message.put("t", "presence");
         message.put("clientId", clientId);
         message.put("userId", member.userId);
+        // 带上成员简介：对端前端要靠昵称/颜色画远端光标
+        message.put("user", member.brief());
         message.put("cursor", Double.isNaN(member.cursorX) ? null : Map.of("x", member.cursorX, "y", member.cursorY));
         message.put("selection", member.selection);
         String json = write(message);

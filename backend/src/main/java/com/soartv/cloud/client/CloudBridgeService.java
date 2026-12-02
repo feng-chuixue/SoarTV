@@ -404,6 +404,8 @@ public class CloudBridgeService {
                     out.put("t", "presence");
                     out.put("clientId", "cloud:" + node.path("clientId").asText(""));
                     out.put("userId", user.path("userId").asLong(0));
+                    // 把成员的昵称/颜色一起带给前端，远端光标才画得出来
+                    out.put("user", user.isObject() ? user : null);
                     out.put("cursor", node.get("cursor"));
                     out.put("selection", node.path("selection").isArray()
                             ? objectMapper.convertValue(node.path("selection"), java.util.List.class)

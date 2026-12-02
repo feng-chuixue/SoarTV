@@ -245,7 +245,22 @@ export class CanvasCollab {
         }
         break
       case 'presence': {
-        const peer = this.peers.get(payload.clientId)
+        let peer: CollabPeer | undefined = this.peers.get(payload.clientId)
+        if (!peer) {
+          // 没收到过 join（重连/加入顺序）也要能画远端光标：按 presence 里的成员信息补一个
+          const user = payload.user && typeof payload.user === 'object' ? payload.user as Record<string, unknown> : {}
+          peer = {
+            clientId: payload.clientId,
+            userId: Number(payload.userId ?? user.userId ?? 0),
+            username: String(user.username ?? ''),
+            nickname: String(user.nickname ?? user.username ?? '协同成员'),
+            color: String(user.color ?? '#7cc98d'),
+            role: String(user.role ?? ''),
+            cursor: null,
+            selection: []
+          }
+          this.peers.set(payload.clientId, peer)
+        }
         if (peer) {
           peer.cursor = payload.cursor ?? null
           peer.selection = Array.isArray(payload.selection) ? payload.selection : []

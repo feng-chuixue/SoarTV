@@ -1,5 +1,5 @@
 {
-  "version": "2.2.100",
-  "notes": "保存不再做版本冲突校验：每次改动直接落一版（不分你我版本），在线靠 op 实时同步；移除冲突提示，失败后台静默重试",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.100.zip"
+  "version": "2.2.101",
+  "notes": "修复双方都看不到对方鼠标：presence 携带成员昵称/颜色，前端收到 presence 自动建 peer（不再依赖 join 事件）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.101.zip"
 }
