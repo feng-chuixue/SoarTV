@@ -93,6 +93,9 @@ export const canvasApi = {
   /** baseVersion 为空表示不校验（导入）；带上则服务端做乐观锁比对，被他人改过返回 409。 */
   saveGraph: (id: number, payload: { nodes: CanvasNodeDto[]; edges: CanvasEdgeDto[]; viewport?: string; baseVersion?: number }) =>
     unwrap<{ version: number }>(http.put(`/canvases/${id}/graph`, payload)),
+  /** 只保存视口位置：不产生版本、不推云端快照。 */
+  updateViewport: (id: number, viewport: string) =>
+    http.patch(`/canvases/${id}/viewport`, { viewport }),
   rename: (id: number, name: string) => unwrap<CanvasView>(http.patch(`/canvases/${id}`, { name })),
   /** 导出画布压缩包（canvas.json + assets），素材一起打包。大文件不给超时。 */
   exportZip: (id: number) =>

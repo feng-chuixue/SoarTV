@@ -141,6 +141,15 @@ public class ProjectController {
         return ApiResponse.ok(projectService.renameCanvas(SecurityUtils.currentUserId(), id, req.name()));
     }
 
+    /** 视口位置轻量更新：只记位置，不 bump 版本、不推云端快照。 */
+    @PatchMapping("/canvases/{id}/viewport")
+    public ApiResponse<Void> updateViewport(@PathVariable Long id, @RequestBody java.util.Map<String, Object> req) {
+        Object viewport = req == null ? null : req.get("viewport");
+        projectService.updateViewport(SecurityUtils.currentUserId(), id,
+                viewport == null ? null : String.valueOf(viewport));
+        return ApiResponse.ok();
+    }
+
     @PutMapping("/canvases/{id}/graph")
     public ApiResponse<ProjectDtos.SaveGraphResult> saveGraph(@PathVariable Long id,
                                                               @RequestBody ProjectDtos.SaveGraphRequest req) {

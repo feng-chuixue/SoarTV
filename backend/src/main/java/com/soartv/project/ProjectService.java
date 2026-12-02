@@ -466,6 +466,13 @@ public class ProjectService {
      * 本地永远只是云端的一份副本。
      */
     @Transactional
+    /** 只更新视口位置：不产生版本、不推云端快照（滑动/缩放不该被当成内容变更）。 */
+    public void updateViewport(Long userId, Long canvasId, String viewport) {
+        Canvas canvas = requireCanvas(userId, canvasId, ROLE_EDITOR);
+        canvas.setViewport(viewport == null || viewport.isBlank() ? null : viewport);
+        canvasMapper.updateById(canvas);
+    }
+
     public int saveGraph(Long userId, Long canvasId, ProjectDtos.SaveGraphRequest req) {
         Canvas canvas = requireCanvas(userId, canvasId, ROLE_EDITOR);
         String viewport = req.viewport() == null || req.viewport().isBlank() ? null : req.viewport();

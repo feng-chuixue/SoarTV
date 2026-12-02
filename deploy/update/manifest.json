@@ -1,5 +1,5 @@
 {
-  "version": "2.2.79",
-  "notes": "修复保存时把「云端已有新版本」的 409 包装成 500（服务器开小差）：现在正确进入冲突流程；新建节点不再因保存 500 丢失",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.79.zip"
+  "version": "2.2.80",
+  "notes": "滑动/缩放只记视口位置，不再产生版本、不推云端快照（视口走轻量接口）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.80.zip"
 }

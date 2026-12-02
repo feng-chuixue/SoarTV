@@ -2132,9 +2132,14 @@ function scheduleViewportSave() {
   if (viewportSaveTimer) {
     clearTimeout(viewportSaveTimer)
   }
-  viewportSaveTimer = setTimeout(() => {
+  viewportSaveTimer = setTimeout(async () => {
     viewportSaveTimer = null
-    void save()
+    try {
+      // 视口只记位置：走轻量接口，不产生版本、不推云端快照
+      await canvasApi.updateViewport(canvasId.value, JSON.stringify(getViewport()))
+    } catch {
+      // 记位置失败无所谓，下次滑动再试
+    }
   }, 1200)
 }
 
