@@ -1,5 +1,5 @@
 {
-  "version": "2.2.98",
-  "notes": "500 错误：响应里带异常摘要，同时写入数据目录 backend-errors.log 便于定位",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.98.zip"
+  "version": "2.2.99",
+  "notes": "保存冲突/500 全部自动处理不再弹提示：409 自动重试→强制保存→后台静默重试；移除「画布已被其他成员修改」「服务器开小差了」的保存弹窗",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.99.zip"
 }

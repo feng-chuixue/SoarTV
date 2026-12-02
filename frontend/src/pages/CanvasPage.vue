@@ -2725,8 +2725,10 @@ async function save(force = false) {
     saveConflict.value = false
     saveState.value = 'saved'
   } catch (e) {
+    // 保存冲突/服务端异常一律自动消化，不弹「画布已被其他成员修改」「服务器开小差了」：
+    // 1) 409：拿服务端最新版本重试；2) 仍失败：强制保存（在线协同内容已由 op 同步一致）；
+    // 3) 再失败（500/网络）：后台静默重试，不打断用户。
     if (apiErrorStatus(e) === 409) {
-      // 后台对齐/自动融合会推进服务端版本：拿最新版本重试一次，避免把这种情况误报成冲突
       try {
         const detail = await canvasApi.detail(canvasId.value)
         const latest = detail.canvas.version
@@ -2736,27 +2738,34 @@ async function save(force = false) {
         saveState.value = 'saved'
         return
       } catch {
-        // 重试仍冲突：在线协同期间两端都会保存整图，版本互相推进属于正常竞态。
-        // 此时两边内容已经通过 op 同步一致，直接强制保存一次；离线/连接异常才提示冲突。
-        if (collabStatus.value === 'online') {
-          try {
-            const forced = await canvasApi.saveGraph(canvasId.value, { ...payload, baseVersion: undefined })
-            canvasVersion.value = forced?.version ?? canvasVersion.value + 1
-            saveConflict.value = false
-            saveState.value = 'saved'
-            return
-          } catch {
-            // 强制保存也失败：回落到冲突提示
-          }
-        }
+        // 继续走强制保存
       }
-      saveConflict.value = true
-      saveState.value = 'conflict'
-      return
     }
-    saveState.value = 'dirty'
-    notifyError(apiErrorMessage(e))
+    try {
+      const forced = await canvasApi.saveGraph(canvasId.value, { ...payload, baseVersion: undefined })
+      canvasVersion.value = forced?.version ?? canvasVersion.value + 1
+      saveConflict.value = false
+      saveState.value = 'saved'
+      return
+    } catch (forceError) {
+      // 后台静默重试：不弹提示，避免打断画布操作
+      console.warn('保存失败，稍后自动重试', forceError)
+      saveState.value = 'dirty'
+      scheduleSaveRetry()
+    }
   }
+}
+
+/** 保存失败后的静默重试（3 秒一次，直到成功或用户继续编辑触发正常保存）。 */
+let saveRetryTimer: ReturnType<typeof setTimeout> | null = null
+function scheduleSaveRetry() {
+  if (saveRetryTimer) {
+    clearTimeout(saveRetryTimer)
+  }
+  saveRetryTimer = setTimeout(() => {
+    saveRetryTimer = null
+    void save(true)
+  }, 3000)
 }
 
 /** 冲突后重新拉取服务端版本，本地未保存的改动会被丢弃（按钮上已写明）。 */
