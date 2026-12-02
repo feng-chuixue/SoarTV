@@ -22,6 +22,11 @@ public class KlingVideoProvider implements VideoProvider {
     }
 
     @Override
+    public boolean asyncTask() {
+        return true;
+    }
+
+    @Override
     public String protocol() {
         return "KLING";
     }

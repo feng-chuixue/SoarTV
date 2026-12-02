@@ -369,6 +369,10 @@ public class PluginRuntime {
         JsonNode response = provider.path("response");
         JsonNode poll = provider.path("poll");
         if (poll.isObject() && !poll.isEmpty()) {
+            if (taskId == null || taskId.isBlank()) {
+                // 硬性要求：异步接口必须能解析出上游任务号并落库，否则失败后无法「查询结果」。
+                throw BizException.badRequest("接口没有解析出上游任务号（taskId），已中断：请在插件 response.taskId 里声明任务号字段");
+            }
             long deadline = System.currentTimeMillis() + Math.max(30, timeoutSeconds) * 1000L;
             int attempt = 0;
             while ("PENDING".equals(parsed.status()) && System.currentTimeMillis() < deadline) {

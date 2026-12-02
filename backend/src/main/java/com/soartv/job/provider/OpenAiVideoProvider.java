@@ -23,6 +23,11 @@ public class OpenAiVideoProvider implements VideoProvider {
     }
 
     @Override
+    public boolean asyncTask() {
+        return true;
+    }
+
+    @Override
     public String protocol() {
         return "OPENAI";
     }

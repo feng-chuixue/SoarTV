@@ -286,6 +286,11 @@ public class JobExecutor {
         VideoProvider provider = resolveVideoProvider(channel.getProtocol());
         ProviderRequest request = buildRequest(job, channel, apiKey, params);
         MediaResult result = provider.generate(request);
+        // 硬性契约：提交后轮询的异步视频接口必须上报上游任务号，否则失败/重启后无法「查询结果」。
+        if (provider.asyncTask() && (job.getRemoteTaskId() == null || job.getRemoteTaskId().isBlank())) {
+            throw BizException.badRequest("接口没有上报上游任务号（接口实现缺少 reportTaskId），"
+                    + "已中断：任务号不落库将无法重新查询");
+        }
         storeMedia(job, result, "VIDEO", "生成的视频 #" + job.getId(), "video/mp4");
     }
 
