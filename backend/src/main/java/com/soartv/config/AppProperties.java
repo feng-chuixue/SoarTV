@@ -48,7 +48,7 @@ public class AppProperties {
     @Data
     public static class Job {
         /** 视频类任务轮询总超时（秒），默认 15 分钟。 */
-        private long videoTimeoutSeconds = 900;
+        private long videoTimeoutSeconds = 2160;
         /** 两次轮询之间的间隔（毫秒）。 */
         private long pollIntervalMillis = 3000;
     }

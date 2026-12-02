@@ -1,5 +1,5 @@
 {
-  "version": "2.2.65",
-  "notes": "聚创插件更新到 158 个模型：新增 Seedance 2.5 官方直连 / 特价按次 / 特价按秒（30 秒、480P-1080P、多模态参考）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.65.zip"
+  "version": "2.2.66",
+  "notes": "插件任务保存上游任务号并支持「查询结果」（跳过 create 直接续轮询）；视频生成超时改为 36 分钟",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.66.zip"
 }

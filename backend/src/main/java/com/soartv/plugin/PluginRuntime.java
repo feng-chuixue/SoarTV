@@ -321,6 +321,13 @@ public class PluginRuntime {
     /** 执行生成：同步一次完成，或 create → poll → result 的异步生命周期。 */
     public Outcome generate(Context ctx, IntConsumer progress, BooleanSupplier aborted,
                             long timeoutSeconds, long pollIntervalMillis) {
+        return generate(ctx, progress, aborted, timeoutSeconds, pollIntervalMillis, null);
+    }
+
+    /** 同 {@link #generate(Context, IntConsumer, BooleanSupplier, long, long)}，并回调上游任务号（供失败后重新查询）。 */
+    public Outcome generate(Context ctx, IntConsumer progress, BooleanSupplier aborted,
+                            long timeoutSeconds, long pollIntervalMillis,
+                            java.util.function.Consumer<String> onTaskId) {
         JsonNode provider = ctx.def().provider();
         JsonNode response = provider.path("response");
         JsonNode create = provider.path("create");
@@ -331,7 +338,35 @@ public class PluginRuntime {
         byte[] raw = send(spec);
         Parsed parsed = parse(ctx, response, raw, "");
         String taskId = parsed.taskId();
+        notifyTaskId(onTaskId, taskId);
+        return pollToDone(ctx, taskId, parsed, progress, aborted, timeoutSeconds, pollIntervalMillis, onTaskId);
+    }
 
+    /**
+     * 按已保存的上游任务号继续轮询（应用重启/失败后「重新查询」用）：
+     * 跳过 create，直接 poll → 成功取 result；超时抛「生成任务超时」。
+     */
+    public Outcome resume(Context ctx, String taskId, IntConsumer progress, BooleanSupplier aborted,
+                          long timeoutSeconds, long pollIntervalMillis) {
+        if (taskId == null || taskId.isBlank()) {
+            throw BizException.badRequest("这条任务没有保存上游任务号，无法重新查询");
+        }
+        Parsed start = new Parsed("PENDING", taskId, null, List.of(), null);
+        return pollToDone(ctx, taskId, start, progress, aborted, timeoutSeconds, pollIntervalMillis, null);
+    }
+
+    private void notifyTaskId(java.util.function.Consumer<String> onTaskId, String taskId) {
+        if (onTaskId != null && taskId != null && !taskId.isBlank()) {
+            onTaskId.accept(taskId);
+        }
+    }
+
+    /** create 之后的轮询 + 取结果流程，generate 与 resume 共用。 */
+    private Outcome pollToDone(Context ctx, String taskId, Parsed parsed, IntConsumer progress,
+                               BooleanSupplier aborted, long timeoutSeconds, long pollIntervalMillis,
+                               java.util.function.Consumer<String> onTaskId) {
+        JsonNode provider = ctx.def().provider();
+        JsonNode response = provider.path("response");
         JsonNode poll = provider.path("poll");
         if (poll.isObject() && !poll.isEmpty()) {
             long deadline = System.currentTimeMillis() + Math.max(30, timeoutSeconds) * 1000L;
@@ -349,6 +384,7 @@ public class PluginRuntime {
                 Parsed step = parse(ctx, response, send(pollSpec), taskId);
                 if (!step.taskId().isBlank()) {
                     taskId = step.taskId();
+                    notifyTaskId(onTaskId, taskId);
                 }
                 List<Media> media = step.media().isEmpty() ? parsed.media() : step.media();
                 String text = step.text() == null || step.text().isBlank() ? parsed.text() : step.text();

@@ -181,8 +181,19 @@ public class JobExecutor {
                 percent -> updateProgress(job, percent),
                 () -> isCanceled(job.getId()),
                 jobProps.getVideoTimeoutSeconds(),
-                jobProps.getPollIntervalMillis());
+                jobProps.getPollIntervalMillis(),
+                taskId -> {
+                    // 插件任务的异步任务号落库：失败/重启后可以按它重新查询
+                    job.setRemoteTaskId(taskId);
+                    jobMapper.updateById(job);
+                    log.info("已记录插件上游任务号 jobId={} taskId={}", job.getId(), taskId);
+                });
 
+        savePluginOutcome(job, outcome);
+    }
+
+    /** 插件生成结果落盘并回写任务（文本 / 媒体两种）。 */
+    private void savePluginOutcome(GenerationJob job, PluginRuntime.Outcome outcome) {
         if ("TEXT".equals(job.getCapability())) {
             if (outcome.text() == null || outcome.text().isBlank()) {
                 throw BizException.badRequest("接口插件没有返回文本内容");
@@ -416,6 +427,47 @@ public class JobExecutor {
         }
         String apiKey = cryptoService.decrypt(channel.getApiKeyCipher());
         Map<String, Object> params = readParams(job.getParams());
+
+        // 插件协议任务：跳过 create，直接拿已保存的任务号继续轮询 → 取结果
+        String pluginProtocol = pluginResolver.resolve(job.getUserId(), channel, job.getModelKey());
+        if (pluginProtocol != null) {
+            ProviderDef def = pluginService.providerFor(job.getUserId(), pluginProtocol);
+            if (def == null) {
+                throw BizException.badRequest("接口类型未安装或已停用：" + pluginProtocol);
+            }
+            Map<String, Object> requestParams = new LinkedHashMap<>(params);
+            requestParams.put("references", referenceResolver.resolve(
+                    def, channel.getBaseUrl(), apiKey, requestParams.get("references"), job.getUserId()));
+            requestParams.put("pluginConfig", pluginService.configFor(job.getUserId(), def.pluginId()));
+            Map<String, Object> request = pluginRuntime.buildRequest(job.getModelKey(), job.getPrompt(),
+                    job.getCapability(), requestParams, def);
+            PluginRuntime.Context context = pluginRuntime.context(def, channel.getBaseUrl(), apiKey, "", request);
+            PluginRuntime.Outcome outcome;
+            try {
+                outcome = pluginRuntime.resume(context, taskId,
+                        percent -> updateProgress(job, percent),
+                        () -> false,
+                        jobProps.getVideoTimeoutSeconds(),
+                        jobProps.getPollIntervalMillis());
+            } catch (JobCanceledException e) {
+                throw BizException.badRequest("任务已取消，无法重新查询");
+            }
+            job.setStatus("RUNNING");
+            job.setProgress(90);
+            jobMapper.updateById(job);
+            savePluginOutcome(job, outcome);
+            job.setStatus("SUCCEEDED");
+            job.setProgress(100);
+            job.setFinishedAt(LocalDateTime.now());
+            job.setErrorMessage(null);
+            jobMapper.updateById(job);
+            syncNode(job);
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("status", "SUCCEEDED");
+            out.put("assetId", job.getResultAssetId());
+            return out;
+        }
+
         VideoProvider provider = resolveVideoProvider(channel.getProtocol());
         ProviderRequest request = buildRequest(job, channel, apiKey, params);
         MediaResult result;

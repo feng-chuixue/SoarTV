@@ -82,7 +82,7 @@ app:
     path: ${FFMPEG_PATH:ffmpeg}
     probe-path: ${FFPROBE_PATH:ffprobe}
   job:
-    video-timeout-seconds: ${VIDEO_TIMEOUT_SECONDS:900}
+    video-timeout-seconds: ${VIDEO_TIMEOUT_SECONDS:2160}
     poll-interval-millis: ${JOB_POLL_INTERVAL_MS:3000}
 
 springdoc:
