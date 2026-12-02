@@ -1,5 +1,5 @@
 {
-  "version": "2.2.64",
-  "notes": "生成结果回填加产物归属校验：assetId 错位时不再用别的素材覆盖节点 url",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.64.zip"
+  "version": "2.2.65",
+  "notes": "聚创插件更新到 158 个模型：新增 Seedance 2.5 官方直连 / 特价按次 / 特价按秒（30 秒、480P-1080P、多模态参考）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.65.zip"
 }

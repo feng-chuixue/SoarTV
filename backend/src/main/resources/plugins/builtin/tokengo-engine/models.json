@@ -2,12 +2,12 @@
   "source": "https://nexhub.token6688.com/v1/logical-models",
   "guide": "https://nexhub.token6688.com/v1/skills/guide",
   "docs": "https://nexhub.token6688.com/zh-CN/api-docs",
-  "generatedAt": "2026-11-28T08:52:02.064Z",
-  "total": 157,
+  "generatedAt": "2026-12-02T07:33:09.407Z",
+  "total": 158,
   "counts": {
     "chat": 73,
     "audio": 9,
-    "video": 44,
+    "video": 45,
     "image": 31
   },
   "models": [
@@ -1053,7 +1053,6 @@
       "params": [
         "instructions",
         "response_format",
-        "speed",
         "voice"
       ],
       "tags": [
@@ -1513,11 +1512,13 @@
       ],
       "params": [
         "aspect_ratio",
+        "audios",
         "count",
         "duration",
         "images",
         "mode",
-        "resolution"
+        "resolution",
+        "videos"
       ],
       "tags": [
         "video",
@@ -1724,7 +1725,6 @@
       ],
       "params": [
         "aspect_ratio",
-        "audios",
         "count",
         "duration",
         "images",
@@ -1742,7 +1742,7 @@
         "图生视频"
       ],
       "featured": false,
-      "description": "阿里通义万相 3.0 特价按次：一口价，**5-30 秒任选且同价**（默认 30 秒）。720P / 1080P，可纯文字生成，也可上传参考图做首帧或参考生。支持最多 10 张参考图（短边 ≥240 像素）、最多 5 段参考视频（合计 ≤15 秒，且参考视频时长 + 输出时长 ≤ 30 秒，放参考视频时请把视频时长调短）、最多 5 段参考音频（合计 ≤15"
+      "description": "阿里通义万相 3.0 特价按次：一口价，**5-30 秒任选且同价**（默认 30 秒）。720P / 1080P，可纯文字生成，也可上传参考图做首帧或参考生。支持最多 9 张参考图（短边 ≥240 像素）、最多 5 段参考视频（合计 ≤15 秒，且参考视频时长 + 输出时长 ≤ 30 秒，放参考视频时请把视频时长调短）、最多 5 段参考音频（合计 ≤15 "
     },
     {
       "id": "doubao-seedream-5-5",
@@ -1761,6 +1761,7 @@
         "count",
         "images",
         "mode",
+        "output_format",
         "resolution",
         "size"
       ],
@@ -4493,6 +4494,30 @@
       ],
       "featured": false,
       "description": "MMX H3 对口型：上传一张人物形象图和一段音频（最长 15 秒），自动生成人物开口说话的视频，口型跟随音频，镜头会自然推近。适合口播、歌曲 MV、数字人讲解。"
+    },
+    {
+      "id": "video-upscale",
+      "name": "视频超分",
+      "displayName": "视频超分",
+      "provider": "SSK",
+      "providerName": "SSK",
+      "category": "video",
+      "capability": "VIDEO",
+      "interfaceType": "tokengo-video-flat",
+      "alternates": [
+        "tokengo-media-generate"
+      ],
+      "params": [
+        "quality",
+        "videos"
+      ],
+      "tags": [
+        "video",
+        "upscale",
+        "super-resolution"
+      ],
+      "featured": false,
+      "description": "把已有视频放大到 720p、1080p 或 4K, 时长和声音保持不变; 不生成新内容, 区别于生成式模型。"
     }
   ]
 }
