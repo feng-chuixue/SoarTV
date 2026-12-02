@@ -491,8 +491,15 @@ public class JobExecutor {
         if (job == null || !java.util.Objects.equals(job.getUserId(), userId)) {
             throw BizException.notFound("任务");
         }
+        // 已完成的任务也允许「查询结果」：把产物重新写回画布节点（节点没加载到产物时的补救）。
+        if ("SUCCEEDED".equals(job.getStatus())) {
+            if (job.getResultAssetId() == null) {
+                throw BizException.badRequest("这条任务没有关联产物，无法回填节点");
+            }
+            return refillNodeFromJob(job);
+        }
         if (!"FAILED".equals(job.getStatus()) && !"RUNNING".equals(job.getStatus())) {
-            throw BizException.badRequest("只有失败或中断的任务可以重新查询");
+            throw BizException.badRequest("只有失败、中断或已完成的任务可以重新查询");
         }
         String taskId = job.getRemoteTaskId();
         if (taskId == null || taskId.isBlank()) {
@@ -572,6 +579,26 @@ public class JobExecutor {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("status", "SUCCEEDED");
         out.put("assetId", job.getResultAssetId());
+        return out;
+    }
+
+    /** 已完成任务：把已落库的产物重新写回节点（url / assetId / jobId），并推云端快照。 */
+    private Map<String, Object> refillNodeFromJob(GenerationJob job) {
+        var asset = assetService.listByIds(job.getUserId(), List.of(job.getResultAssetId()))
+                .stream().findFirst().orElse(null);
+        if (asset == null) {
+            throw BizException.badRequest("产物资产已不存在，无法回填节点");
+        }
+        Map<String, Object> extra = new LinkedHashMap<>();
+        extra.put("jobId", job.getId());
+        extra.put("error", "");
+        extra.put("assetId", asset.id());
+        extra.put("url", asset.url());
+        nodeStateService.update(job.getCanvasId(), job.getNodeKey(), "DONE", extra, job.getUserId());
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("status", "SUCCEEDED");
+        out.put("assetId", asset.id());
+        out.put("refilled", true);
         return out;
     }
 

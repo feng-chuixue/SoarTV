@@ -74,6 +74,15 @@
                 <button v-if="row.status === 'SUCCEEDED'" class="btn-ghost small" @click="openCanvas(row)">
                   播放
                 </button>
+                <button
+                  v-if="row.status === 'SUCCEEDED' && row.capability === 'VIDEO'"
+                  class="btn-ghost small"
+                  :disabled="requerying === row.id"
+                  title="把产物的地址重新写回画布节点"
+                  @click="requery(row)"
+                >
+                  {{ requerying === row.id ? '补写中…' : '查询结果' }}
+                </button>
               </template>
             </div>
           </template>
@@ -152,7 +161,7 @@ async function requery(job: JobView) {
   try {
     const result = await jobApi.requery(job.id)
     if (result.status === 'SUCCEEDED') {
-      ElMessage.success('已取回生成结果，产物已保存到画布节点')
+      ElMessage.success(result.refilled ? '产物已重新写回画布节点' : '已取回生成结果，产物已保存到画布节点')
     } else {
       ElMessage.info('上游仍在生成，请稍后再查询')
     }

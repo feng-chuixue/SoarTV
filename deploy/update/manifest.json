@@ -1,5 +1,5 @@
 {
-  "version": "2.2.72",
-  "notes": "提示词引用失效改为阻止提交：引用对不上素材时不再自动移除后继续生成",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.72.zip"
+  "version": "2.2.73",
+  "notes": "任务中心：已完成任务也支持「查询结果」，把产物重新写回画布节点并推云端快照",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.73.zip"
 }

@@ -327,7 +327,7 @@ export const jobApi = {
   cancel: (id: number) => http.post(`/jobs/${id}/cancel`),
   /** 失败/中断任务：按上游任务号重新查询结果，成功则落盘并回填节点 */
   requery: (id: number) =>
-    unwrap<{ status: string; assetId?: number }>(http.post(`/jobs/${id}/requery`)),
+    unwrap<{ status: string; assetId?: number; refilled?: boolean }>(http.post(`/jobs/${id}/requery`)),
   /** 清除已完成（成功/失败/取消）的任务记录，返回删除条数。 */
   clearFinished: (canvasId: number) => unwrap<{ removed: number }>(http.post('/jobs/clear', { canvasId }))
 }
