@@ -1,5 +1,5 @@
 {
-  "version": "2.2.71",
-  "notes": "Seedance 2.5 特价按次时长固定 30 秒（不再回退 15 秒）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.71.zip"
+  "version": "2.2.72",
+  "notes": "提示词引用失效改为阻止提交：引用对不上素材时不再自动移除后继续生成",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.72.zip"
 }

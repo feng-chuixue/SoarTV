@@ -163,7 +163,8 @@ export function compilePromptReferences(
       // 引用对不上（素材被移出参考 / 旧 token）：把这段 token 从提示词里删掉，
       // 只给提示，不阻断生成——素材本身还在，需要时重新 @ 一次即可。
       out = `${out.slice(0, event.start)}${out.slice(event.end)}`
-      warnings.push(`提示词里的引用「${event.missingToken}」已失效，已自动移除；需要的话重新 @ 一次该素材`)
+      // 硬性要求：引用对不上素材时不允许继续提交给模型——模型只会拿到缺素材的提示词。
+      errors.push(`提示词里的引用「${event.missingToken}」已失效（素材不在本次参考里，或云存储取不到）：已阻止生成，请重新 @ 一次该素材`)
     }
   }
 
