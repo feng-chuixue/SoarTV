@@ -2708,51 +2708,23 @@ async function save(force = false) {
     saveState.value = 'saved'
     return
   }
-  // 有冲突时自动保存必须停下，否则下一个 900ms 又会把提示刷掉
-  if (saveConflict.value && !force) {
-    return
-  }
   saveState.value = 'saving'
-  const payload = {
-    nodes: serializeNodes(),
-    edges: serializeEdges(),
-    viewport: JSON.stringify(getViewport()),
-    baseVersion: force ? undefined : canvasVersion.value
-  }
   try {
-    const result = await canvasApi.saveGraph(canvasId.value, payload)
+    // 不做版本冲突校验：在线时内容已经由 op 实时同步，保存永远以本机当前整图为准，
+    // 每次改动都落成一版（云端版本号由服务端 latest+1 生成，不区分你我版本）。
+    const result = await canvasApi.saveGraph(canvasId.value, {
+      nodes: serializeNodes(),
+      edges: serializeEdges(),
+      viewport: JSON.stringify(getViewport())
+    })
     canvasVersion.value = result?.version ?? canvasVersion.value + 1
     saveConflict.value = false
     saveState.value = 'saved'
   } catch (e) {
-    // 保存冲突/服务端异常一律自动消化，不弹「画布已被其他成员修改」「服务器开小差了」：
-    // 1) 409：拿服务端最新版本重试；2) 仍失败：强制保存（在线协同内容已由 op 同步一致）；
-    // 3) 再失败（500/网络）：后台静默重试，不打断用户。
-    if (apiErrorStatus(e) === 409) {
-      try {
-        const detail = await canvasApi.detail(canvasId.value)
-        const latest = detail.canvas.version
-        const retry = await canvasApi.saveGraph(canvasId.value, { ...payload, baseVersion: latest })
-        canvasVersion.value = retry?.version ?? latest + 1
-        saveConflict.value = false
-        saveState.value = 'saved'
-        return
-      } catch {
-        // 继续走强制保存
-      }
-    }
-    try {
-      const forced = await canvasApi.saveGraph(canvasId.value, { ...payload, baseVersion: undefined })
-      canvasVersion.value = forced?.version ?? canvasVersion.value + 1
-      saveConflict.value = false
-      saveState.value = 'saved'
-      return
-    } catch (forceError) {
-      // 后台静默重试：不弹提示，避免打断画布操作
-      console.warn('保存失败，稍后自动重试', forceError)
-      saveState.value = 'dirty'
-      scheduleSaveRetry()
-    }
+    // 网络/服务端异常：后台静默重试，不弹提示打断操作
+    console.warn('保存失败，稍后自动重试', e)
+    saveState.value = 'dirty'
+    scheduleSaveRetry()
   }
 }
 
@@ -2767,6 +2739,7 @@ function scheduleSaveRetry() {
     void save(true)
   }, 3000)
 }
+
 
 /** 冲突后重新拉取服务端版本，本地未保存的改动会被丢弃（按钮上已写明）。 */
 async function reloadFromServer() {

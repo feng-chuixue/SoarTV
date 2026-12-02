@@ -1,5 +1,5 @@
 {
-  "version": "2.2.99",
-  "notes": "保存冲突/500 全部自动处理不再弹提示：409 自动重试→强制保存→后台静默重试；移除「画布已被其他成员修改」「服务器开小差了」的保存弹窗",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.99.zip"
+  "version": "2.2.100",
+  "notes": "保存不再做版本冲突校验：每次改动直接落一版（不分你我版本），在线靠 op 实时同步；移除冲突提示，失败后台静默重试",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.100.zip"
 }
