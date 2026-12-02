@@ -1,5 +1,5 @@
 {
-  "version": "2.2.91",
-  "notes": "打开 app 时检查到新版本改为弹窗提示（用户确认后再更新），不再静默自动更新",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.91.zip"
+  "version": "2.2.92",
+  "notes": "弹窗提示更新 + 含后端 jar（确保前后端一起升级到最新修复）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.92.zip"
 }
