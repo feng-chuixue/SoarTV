@@ -1,5 +1,5 @@
 {
-  "version": "2.2.80",
-  "notes": "滑动/缩放只记视口位置，不再产生版本、不推云端快照（视口走轻量接口）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.80.zip"
+  "version": "2.2.81",
+  "notes": "修复每次进入画布报「服务器开小差了」：云端拉取覆盖本地不再触发推云（避免旧 base 撞云端最新版本）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.81.zip"
 }

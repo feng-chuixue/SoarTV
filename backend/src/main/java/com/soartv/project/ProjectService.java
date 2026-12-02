@@ -474,6 +474,15 @@ public class ProjectService {
     }
 
     public int saveGraph(Long userId, Long canvasId, ProjectDtos.SaveGraphRequest req) {
+        return saveGraph(userId, canvasId, req, true);
+    }
+
+    /**
+     * @param pushCloud 是否把这次保存同步推到云端。
+     *                  普通保存是 true；「从云端拉取/恢复覆盖本地」是 false——
+     *                  拉取本身不该再触发推云（否则会拿旧 base 撞上云端最新版本，误报冲突）。
+     */
+    public int saveGraph(Long userId, Long canvasId, ProjectDtos.SaveGraphRequest req, boolean pushCloud) {
         Canvas canvas = requireCanvas(userId, canvasId, ROLE_EDITOR);
         String viewport = req.viewport() == null || req.viewport().isBlank() ? null : req.viewport();
 

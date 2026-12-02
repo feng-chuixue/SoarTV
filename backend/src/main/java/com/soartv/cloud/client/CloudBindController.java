@@ -703,9 +703,9 @@ public class CloudBindController {
             JsonNode viewportNode = payload.path("viewport");
             String viewport = viewportNode.isMissingNode() || viewportNode.isNull() ? null
                     : (viewportNode.isValueNode() ? viewportNode.asText() : objectMapper.writeValueAsString(viewportNode));
-            // 初始化拉取不做冲突检测：baseVersion 传 null
+            // 初始化拉取不做冲突检测：baseVersion 传 null，也不推云
             projectService.saveGraph(project.getUserId(), canvasId,
-                    new ProjectDtos.SaveGraphRequest(nodes, edges, viewport, null));
+                    new ProjectDtos.SaveGraphRequest(nodes, edges, viewport, null), false);
             log.info("已从云端拉取画布 {}：{} 个节点", canvasId, nodes.size());
             return true;
         } catch (Exception ex) {
@@ -814,9 +814,9 @@ public class CloudBindController {
             JsonNode viewportNode = payload.path("viewport");
             String viewport = viewportNode.isMissingNode() || viewportNode.isNull() ? null
                     : (viewportNode.isValueNode() ? viewportNode.asText() : objectMapper.writeValueAsString(viewportNode));
-            // baseVersion 传 null：恢复是明确覆盖，不做冲突检测
+            // baseVersion 传 null：恢复是明确覆盖，不做冲突检测，也不在保存里推云（下面单独推）
             int newVersion = projectService.saveGraph(userId, canvasId,
-                    new ProjectDtos.SaveGraphRequest(nodes, edges, viewport, null));
+                    new ProjectDtos.SaveGraphRequest(nodes, edges, viewport, null), false);
             // 恢复是明确覆盖：把本地基础版本对到当前云端最新，再推成新版本，避免被条件推送拦下
             try {
                 JsonNode latestNow = client.latestSnapshot(canvas.getCloudCanvasId());
@@ -941,7 +941,7 @@ public class CloudBindController {
         }
         try {
             int version = projectService.saveGraph(userId, canvasId,
-                    new ProjectDtos.SaveGraphRequest(nodes, edges, viewport, null));
+                    new ProjectDtos.SaveGraphRequest(nodes, edges, viewport, null), false);
             // 拉取后把「本地基础版本」记成云端这版：下次保存推云时云端最新与它一致才接受
             canvas.setCloudVersion(latest.path("version").asInt(0));
             canvasMapper.updateById(canvas);
