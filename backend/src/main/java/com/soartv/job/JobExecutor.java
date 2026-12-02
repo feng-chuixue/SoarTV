@@ -541,9 +541,13 @@ public class JobExecutor {
             extra.put("text", job.getResultText());
         }
         if (job.getResultAssetId() != null) {
+            // 只回填「本次任务真正生成的产物」：资产名里带着任务号（如「生成的视频 #34」）。
+            // 否则一旦 resultAssetId 被错位关联到别的素材（协同对齐补下载的素材会占 id），
+            // 节点的 url 就会被覆盖成那张素材——画布上生成的视频看起来被「别的节点」顶掉。
             extra.put("assetId", job.getResultAssetId());
             assetService.listByIds(job.getUserId(), List.of(job.getResultAssetId()))
                     .stream().findFirst()
+                    .filter(a -> a.name() != null && a.name().contains("#" + job.getId()))
                     .ifPresent(a -> extra.put("url", a.url()));
         }
         nodeStateService.update(job.getCanvasId(), job.getNodeKey(), "DONE", extra, job.getUserId());

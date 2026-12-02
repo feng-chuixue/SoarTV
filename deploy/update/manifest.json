@@ -1,5 +1,5 @@
 {
-  "version": "2.2.63",
-  "notes": "资产页说明精简：公用资产库任何项目都能直接使用",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.63.zip"
+  "version": "2.2.64",
+  "notes": "生成结果回填加产物归属校验：assetId 错位时不再用别的素材覆盖节点 url",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.64.zip"
 }
