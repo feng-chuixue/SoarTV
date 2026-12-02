@@ -1,5 +1,5 @@
 {
-  "version": "2.2.94",
-  "notes": "自动融合：云端分叉时新建并集保留、修改分叉保留云端副本、删除不参与；保存409自动拿最新版本重试一次（不再误报冲突）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.94.zip"
+  "version": "2.2.95",
+  "notes": "在线删除/保存不再弹冲突：409 先自动拿最新版本重试，在线协同期间再强制保存一次（内容已通过 op 同步一致），离线才提示冲突",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.95.zip"
 }

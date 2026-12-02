@@ -2736,7 +2736,19 @@ async function save(force = false) {
         saveState.value = 'saved'
         return
       } catch {
-        // 重试仍冲突：确实有人在别处改过，走正常冲突流程
+        // 重试仍冲突：在线协同期间两端都会保存整图，版本互相推进属于正常竞态。
+        // 此时两边内容已经通过 op 同步一致，直接强制保存一次；离线/连接异常才提示冲突。
+        if (collabStatus.value === 'online') {
+          try {
+            const forced = await canvasApi.saveGraph(canvasId.value, { ...payload, baseVersion: undefined })
+            canvasVersion.value = forced?.version ?? canvasVersion.value + 1
+            saveConflict.value = false
+            saveState.value = 'saved'
+            return
+          } catch {
+            // 强制保存也失败：回落到冲突提示
+          }
+        }
       }
       saveConflict.value = true
       saveState.value = 'conflict'
