@@ -128,6 +128,8 @@ public class JobExecutor {
             // 提交流程第二步：先拿插件清单核对待发字段，再提交模型。
             // 历史节点存过 duration=30、resolution=2k 这类值，直接透传只会换来上游一句 400。
             params = verifiedParams(job, def, channel.getBaseUrl(), params);
+            // 云存储取不到参考素材就不许提交：模型只会拿到坏链接/空引用，生成必坏。
+            ensureReferencesReachable(params);
 
             if (def != null) {
                 try {
@@ -292,6 +294,79 @@ public class JobExecutor {
                     + "已中断：任务号不落库将无法重新查询");
         }
         storeMedia(job, result, "VIDEO", "生成的视频 #" + job.getId(), "video/mp4");
+    }
+
+    /**
+     * 提交前校验参考素材：凡是 http(s) 地址，都必须能从云存储取到（HEAD/GET 2xx）。
+     *
+     * <p>取不到（404/超时/域名失效）时直接抛错，**不提交给模型**——否则上游只会拿到坏链接，
+     * 白跑一次任务还扣费。本地 /files 素材由后端自己读，不在这里校验；data URL 也不校验。
+     */
+    private void ensureReferencesReachable(Map<String, Object> params) {
+        Object raw = params == null ? null : params.get("references");
+        if (!(raw instanceof java.util.Collection<?> items) || items.isEmpty()) {
+            return;
+        }
+        java.util.LinkedHashSet<String> urls = new java.util.LinkedHashSet<>();
+        for (Object item : items) {
+            String url = item instanceof Map<?, ?> map
+                    ? stringValue(map.get("url"), map.get("value"))
+                    : (item == null ? "" : String.valueOf(item));
+            if (url.startsWith("http://") || url.startsWith("https://")) {
+                urls.add(url.trim());
+            }
+        }
+        if (urls.isEmpty()) {
+            return;
+        }
+        java.net.http.HttpClient client = java.net.http.HttpClient.newBuilder()
+                .connectTimeout(java.time.Duration.ofSeconds(5))
+                .followRedirects(java.net.http.HttpClient.Redirect.NORMAL)
+                .build();
+        java.util.List<String> failed = new java.util.ArrayList<>();
+        for (String url : urls) {
+            try {
+                java.net.http.HttpRequest head = java.net.http.HttpRequest.newBuilder(java.net.URI.create(url))
+                        .timeout(java.time.Duration.ofSeconds(8))
+                        .method("HEAD", java.net.http.HttpRequest.BodyPublishers.noBody())
+                        .build();
+                java.net.http.HttpResponse<Void> resp = client.send(head,
+                        java.net.http.HttpResponse.BodyHandlers.discarding());
+                int code = resp.statusCode();
+                if (code < 200 || code >= 400) {
+                    // 有的存储不支持 HEAD（405/501）：退回 GET 只读首字节
+                    java.net.http.HttpRequest get = java.net.http.HttpRequest.newBuilder(java.net.URI.create(url))
+                            .timeout(java.time.Duration.ofSeconds(8))
+                            .header("Range", "bytes=0-0")
+                            .GET().build();
+                    java.net.http.HttpResponse<java.io.InputStream> got = client.send(get,
+                            java.net.http.HttpResponse.BodyHandlers.ofInputStream());
+                    code = got.statusCode();
+                    try (java.io.InputStream in = got.body()) {
+                        in.readNBytes(1);
+                    }
+                }
+                if (code < 200 || code >= 300) {
+                    failed.add(url + "（HTTP " + code + "）");
+                }
+            } catch (Exception e) {
+                failed.add(url + "（" + e.getMessage() + "）");
+            }
+        }
+        if (!failed.isEmpty()) {
+            String detail = String.join("；", failed.subList(0, Math.min(failed.size(), 5)));
+            throw BizException.badRequest("参考素材从云存储获取失败，已阻止提交给模型："
+                    + detail + "。请重新上传或更换素材后再生成");
+        }
+    }
+
+    private String stringValue(Object... values) {
+        for (Object value : values) {
+            if (value != null && !String.valueOf(value).isBlank()) {
+                return String.valueOf(value);
+            }
+        }
+        return "";
     }
 
     /**

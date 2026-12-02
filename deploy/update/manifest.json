@@ -1,5 +1,5 @@
 {
-  "version": "2.2.67",
-  "notes": "代码强制：异步接口必须上报上游任务号（插件无 taskId 直接失败、内置异步视频 provider 缺上报判失败）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.67.zip"
+  "version": "2.2.68",
+  "notes": "提交前校验参考素材可达性：http(s) 素材从云存储取不到（非 2xx/超时）直接阻止提交给模型",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.68.zip"
 }
