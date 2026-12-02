@@ -1,5 +1,5 @@
 {
-  "version": "2.2.77",
-  "notes": "连接云端后主动推送本地快照：应用启动/桥接连上云端时各推一次（条件推送，云端有别人新版本会拒绝）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.77.zip"
+  "version": "2.2.78",
+  "notes": "打开 app 强制更新：启动时自动检查→下载→应用→重启；运行中的会话不受影响",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.78.zip"
 }
