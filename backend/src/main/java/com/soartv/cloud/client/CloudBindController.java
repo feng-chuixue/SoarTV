@@ -737,6 +737,59 @@ public class CloudBindController {
     }
 
     /** 把云端某一版快照写回本地画布（覆盖当前内容，恢复前会先把当前状态推一版留底）。 */
+    /** 同步状态：云端最新版本 / 本地基础版本 / 两边节点数，版本面板据此提示「已同步 / 云端有更新 / 分叉」。 */
+    @GetMapping("/canvases/{canvasId}/sync-status")
+    public ApiResponse<Map<String, Object>> syncStatus(@PathVariable Long canvasId) {
+        long userId = SecurityUtils.currentUserId();
+        Canvas canvas = projectService.requireCanvas(userId, canvasId, ProjectService.ROLE_VIEWER);
+        if (canvas.getCloudCanvasId() == null) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "这张画布没有绑定云端");
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("cloudCanvasId", canvas.getCloudCanvasId());
+        out.put("localBase", canvas.getCloudVersion() == null ? 0 : canvas.getCloudVersion());
+        ProjectDtos.CanvasDetail local = projectService.getCanvas(userId, canvasId);
+        out.put("localNodeCount", local.nodes().size());
+        try {
+            JsonNode latest = client.latestSnapshot(canvas.getCloudCanvasId());
+            if (latest != null) {
+                out.put("cloudLatest", latest.path("version").asInt());
+                out.put("cloudLatestAt", latest.path("createdAt").asText(null));
+                out.put("cloudLatestBy", latest.path("uploadedBy").asLong());
+                out.put("cloudNodeCount", latest.path("nodeCount").asInt());
+            } else {
+                out.put("cloudLatest", null);
+            }
+        } catch (Exception ex) {
+            out.put("cloudError", ex.getMessage());
+        }
+        return ApiResponse.ok(out);
+    }
+
+    /** 覆盖推送：把本地整图推成云端最新（用户确认「以本地为准」时用，会更新本地基础版本）。 */
+    @PostMapping("/canvases/{canvasId}/push")
+    public ApiResponse<Map<String, Object>> push(@PathVariable Long canvasId) {
+        long userId = SecurityUtils.currentUserId();
+        Canvas canvas = projectService.requireCanvas(userId, canvasId, ProjectService.ROLE_EDITOR);
+        if (canvas.getCloudCanvasId() == null) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "这张画布没有绑定云端");
+        }
+        try {
+            JsonNode latest = client.latestSnapshot(canvas.getCloudCanvasId());
+            if (latest != null && latest.hasNonNull("version")) {
+                canvas.setCloudVersion(latest.path("version").asInt());
+                canvasMapper.updateById(canvas);
+            }
+        } catch (Exception ignored) {
+            // 拉不到最新版本按原基础推，失败会明确报错
+        }
+        syncService.pushNowSync(canvasId);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("pushed", true);
+        out.put("localBase", canvas.getCloudVersion());
+        return ApiResponse.ok(out);
+    }
+
     @PostMapping("/canvases/{canvasId}/restore")
     public ApiResponse<Map<String, Object>> restoreCanvas(@PathVariable Long canvasId,
                                                           @RequestBody RestoreVersionRequest req) {
@@ -764,6 +817,16 @@ public class CloudBindController {
             // baseVersion 传 null：恢复是明确覆盖，不做冲突检测
             int newVersion = projectService.saveGraph(userId, canvasId,
                     new ProjectDtos.SaveGraphRequest(nodes, edges, viewport, null));
+            // 恢复是明确覆盖：把本地基础版本对到当前云端最新，再推成新版本，避免被条件推送拦下
+            try {
+                JsonNode latestNow = client.latestSnapshot(canvas.getCloudCanvasId());
+                if (latestNow != null && latestNow.hasNonNull("version")) {
+                    canvas.setCloudVersion(latestNow.path("version").asInt());
+                    canvasMapper.updateById(canvas);
+                }
+            } catch (Exception ignored) {
+                // 拉不到最新版本时按原样推送，条件校验失败会明确报错
+            }
             // 立刻把恢复结果推成云端最新：保证对端再对齐时拿到的是干净版，而不是恢复前的污染版
             syncService.pushImmediately(canvasId);
             log.info("画布 {} 已从云端 version={} 恢复，新版本 {}，已推送干净版", canvasId, req.version(), newVersion);
@@ -879,6 +942,9 @@ public class CloudBindController {
         try {
             int version = projectService.saveGraph(userId, canvasId,
                     new ProjectDtos.SaveGraphRequest(nodes, edges, viewport, null));
+            // 拉取后把「本地基础版本」记成云端这版：下次保存推云时云端最新与它一致才接受
+            canvas.setCloudVersion(latest.path("version").asInt(0));
+            canvasMapper.updateById(canvas);
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("mode", "authoritative");
             out.put("cloudVersion", latest.path("version").asInt(0));

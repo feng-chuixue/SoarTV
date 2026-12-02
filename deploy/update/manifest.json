@@ -1,5 +1,5 @@
 {
-  "version": "2.2.74",
-  "notes": "同步安全：保存推云前先比对云端最新版本（别人推过则拒绝覆盖、提示先载入最新）；打开画布对齐时云端节点比本地少则拒绝覆盖",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.74.zip"
+  "version": "2.2.75",
+  "notes": "云端同步版本管理：版本面板显示云端最新/本地基础/同步状态，支持「拉取最新」「覆盖推送」；条件推送带 baseVersion（云端最新不一致直接拒绝，杜绝静默覆盖）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.75.zip"
 }

@@ -119,25 +119,32 @@ public class CloudSyncService {
         try {
             long cloudCanvasId = canvas.getCloudCanvasId();
             int version = canvas.getVersion() == null ? 1 : canvas.getVersion();
-            // 推之前先看云端最新版本：比本地基础新 = 别人（协作者/另一台机器）推过新内容。
-            // 这种情况绝不能静默覆盖，直接把「同步失败」抛回去，由用户决定「载入最新」还是「覆盖保存」。
-            Integer latestVersion = null;
-            try {
-                com.fasterxml.jackson.databind.JsonNode latest = client.latestSnapshot(cloudCanvasId);
-                if (latest != null && latest.hasNonNull("version")) {
-                    latestVersion = latest.path("version").asInt();
-                }
-            } catch (Exception ignored) {
-                // 拉不到最新版本（网络问题）不阻塞保存，交给后面的推送结果判断
-            }
-            if (latestVersion != null && latestVersion > version) {
-                throw new IllegalStateException("云端已有更新的版本（v" + latestVersion
-                        + "，你本地基础是 v" + version + "），可能别人刚推过内容；"
-                        + "请先「载入最新」确认后再保存");
-            }
             String payload = buildPayload(canvasId);
             int nodeCount = countNodes(payload);
-            client.pushSnapshot(cloudCanvasId, version, payload, nodeCount);
+            Integer baseVersion = canvas.getCloudVersion() == null ? 0 : canvas.getCloudVersion();
+            CloudSyncClient.PushResult pushed = client.pushSnapshotWithBase(
+                    cloudCanvasId, version, payload, nodeCount, baseVersion);
+            if (!pushed.accepted() && pushed.stale()) {
+                // 云端已有别人推的新版本：异步兜底推送不覆盖，等用户主动处理
+                log.info("云端已有新版本，跳过异步推送 canvas={} latest={}", canvasId,
+                        pushed.reason().substring(6));
+                return;
+            }
+            if (!pushed.accepted() && !pushed.reason().contains("duplicate")) {
+                log.warn("异步推送被拒绝 canvas={} reason={}", canvasId, pushed.reason());
+                return;
+            }
+            if (!pushed.accepted()) {
+                CloudSyncClient.PushResult retried = client.pushSnapshotWithBase(
+                        cloudCanvasId, version + 1, payload, nodeCount, baseVersion);
+                if (!retried.accepted()) {
+                    log.warn("异步推送重推仍被拒绝 canvas={} reason={}", canvasId, retried.reason());
+                    return;
+                }
+                version = version + 1;
+            }
+            canvas.setCloudVersion(version);
+            canvasMapper.updateById(canvas);
             failures.remove(canvasId);
             log.debug("快照已推送 canvas={} cloudCanvas={} version={}", canvasId, cloudCanvasId, version);
         } catch (Exception ex) {
@@ -193,19 +200,33 @@ public class CloudSyncService {
             }
             String payload = buildPayload(canvasId);
             int nodeCount = countNodes(payload);
-            boolean accepted = client.pushSnapshot(cloudCanvasId, version, payload, nodeCount);
+            Integer baseVersion = canvas.getCloudVersion() == null ? 0 : canvas.getCloudVersion();
+            CloudSyncClient.PushResult pushed = client.pushSnapshotWithBase(
+                    cloudCanvasId, version, payload, nodeCount, baseVersion);
+            boolean accepted = pushed.accepted();
+            if (!accepted && pushed.stale()) {
+                throw new IllegalStateException("云端已有更新的版本（" + pushed.reason().substring(6)
+                        + "），你本地基础是 v" + baseVersion + "；请先「载入最新」确认后再保存");
+            }
             if (!accepted) {
                 // 版本号撞号：各端版本号各自自增，云端可能已有同版本快照（内容不同）被去重跳过。
                 // 版本号只用于去重、内容以最新插入为准，+1 重推确保内容真的进云端，
                 // 不能让「本地显示已保存、云端其实没更新」这种静默失败发生。
                 int retryVersion = version + 1;
-                boolean retried = client.pushSnapshot(cloudCanvasId, retryVersion, payload, nodeCount);
-                if (!retried) {
+                CloudSyncClient.PushResult retried = client.pushSnapshotWithBase(
+                        cloudCanvasId, retryVersion, payload, nodeCount, baseVersion);
+                if (!retried.accepted()) {
+                    if (retried.stale()) {
+                        throw new IllegalStateException("云端已有更新的版本（" + retried.reason().substring(6)
+                                + "）；请先「载入最新」确认后再保存");
+                    }
                     throw new IllegalStateException("云端快照版本冲突，重推仍被拒绝");
                 }
                 log.info("快照版本撞号已重推 canvas={} version={} -> {}", canvasId, version, retryVersion);
             }
             failures.remove(canvasId);
+            canvas.setCloudVersion(version);
+            canvasMapper.updateById(canvas);
             log.debug("保存时同步云端成功 canvas={} cloudCanvas={} version={}", canvasId, cloudCanvasId, version);
         } catch (Exception ex) {
             log.warn("保存时同步云端失败 canvas={}: {}", canvasId, ex.getMessage());

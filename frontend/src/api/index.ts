@@ -231,6 +231,18 @@ export const desktopApi = {
       http.post(`/cloud/canvases/${canvasId}/merge-snapshot`)
     ),
   /** 协同画布：云端历史版本（最近 20 版，按新到旧）。 */
+  cloudSyncStatus: (canvasId: number) =>
+    unwrap<{
+      cloudCanvasId?: number | null
+      localBase?: number
+      localNodeCount?: number
+      cloudLatest?: number | null
+      cloudLatestAt?: string | null
+      cloudNodeCount?: number
+      cloudError?: string | null
+    }>(http.get(`/cloud/canvases/${canvasId}/sync-status`)),
+  cloudPush: (canvasId: number) =>
+    unwrap<{ pushed: boolean; localBase?: number }>(http.post(`/cloud/canvases/${canvasId}/push`)),
   cloudCanvasVersions: (canvasId: number) =>
     unwrap<CanvasVersionBrief[]>(http.get(`/cloud/canvases/${canvasId}/versions`)),
   /** 协同画布：把云端某一版写回本地画布（覆盖当前内容）。 */

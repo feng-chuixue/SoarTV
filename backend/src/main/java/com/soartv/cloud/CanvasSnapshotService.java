@@ -59,6 +59,22 @@ public class CanvasSnapshotService {
             throw new BizException(ErrorCode.BAD_REQUEST, "快照超过上限（" + (max / 1024 / 1024) + "MB）");
         }
 
+        // 条件推送：带 baseVersion 时，云端最新版本必须与它一致才接受。
+        // 别人推过新版本（最新 != base）就拒绝，客户端弹「载入最新 / 覆盖推送」，
+        // 从根上杜绝「谁后保存谁静默覆盖」。
+        if (req.baseVersion() != null) {
+            CanvasSnapshot latest = snapshotMapper.selectOne(new LambdaQueryWrapper<CanvasSnapshot>()
+                    .eq(CanvasSnapshot::getCanvasId, canvasId)
+                    .orderByDesc(CanvasSnapshot::getId)
+                    .last("limit 1"));
+            int currentLatest = latest == null ? 0 : latest.getVersion();
+            if (req.baseVersion() != currentLatest) {
+                log.info("拒绝过期推送 canvas={} base={} latest={}", canvasId, req.baseVersion(), currentLatest);
+                return new CloudDtos.SnapshotPushResult(req.version(), false,
+                        "stale:" + currentLatest);
+            }
+        }
+
         // 同版本重复推送直接跳过：桌面端去抖失败重试时会撞上，不是错误
         Long exists = snapshotMapper.selectCount(new LambdaQueryWrapper<CanvasSnapshot>()
                 .eq(CanvasSnapshot::getCanvasId, canvasId)

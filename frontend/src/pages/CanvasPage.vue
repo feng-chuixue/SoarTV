@@ -662,6 +662,17 @@
         这个画布每次保存后会自动备份一版到云端，保留最近 20 版。恢复会用选中的版本覆盖当前画布，
         覆盖前会先把当前内容备份一版，选错了还能再找回。
       </p>
+      <div v-if="syncStatus" class="ver-sync">
+        <span class="ver-sync-line">
+          云端最新 <b>{{ syncStatus.cloudLatest ?? '—' }}</b>
+          <template v-if="syncStatus.cloudLatestAt">（{{ formatVersionTime(syncStatus.cloudLatestAt) }}）</template>
+          · {{ syncStatus.cloudNodeCount ?? 0 }} 节点
+        </span>
+        <span class="ver-sync-line">
+          本地基础 <b>{{ syncStatus.localBase ?? 0 }}</b> · {{ syncStatus.localNodeCount ?? 0 }} 节点
+        </span>
+        <span class="ver-sync-tag" :class="{ warn: syncStateText !== '已同步' }">{{ syncStateText }}</span>
+      </div>
       <div v-loading="versionsLoading" class="ver-list">
         <button
           v-for="item in versions"
@@ -682,6 +693,8 @@
       <template #footer>
         <div class="ver-foot">
           <button type="button" class="np-btn" @click="versionsOpen = false">关闭</button>
+          <button type="button" class="np-btn" :disabled="syncBusy" @click="pullCloudLatest">拉取最新</button>
+          <button type="button" class="np-btn" :disabled="syncBusy" @click="pushCloudNow">覆盖推送</button>
           <button type="button" class="np-btn primary" :disabled="!pickedVersion || restoring" @click="restoreVersion">
             {{ restoring ? '恢复中…' : '恢复这一版' }}
           </button>
@@ -6006,18 +6019,111 @@ const versionsLoading = ref(false)
 const versions = ref<CanvasVersionBrief[]>([])
 const pickedVersion = ref<number | null>(null)
 const restoring = ref(false)
+/** 云端同步状态：云端最新 / 本地基础，用来提示已同步 / 云端有更新 / 分叉 */
+const syncStatus = ref<{
+  cloudLatest?: number | null
+  cloudLatestAt?: string | null
+  cloudNodeCount?: number
+  localBase?: number
+  localNodeCount?: number
+  cloudError?: string | null
+} | null>(null)
+const syncBusy = ref(false)
+
+const syncStateText = computed(() => {
+  const s = syncStatus.value
+  if (!s) {
+    return ''
+  }
+  if (s.cloudError) {
+    return '云端暂不可达'
+  }
+  if (s.cloudLatest == null) {
+    return '云端还没有快照'
+  }
+  if ((s.localBase ?? 0) === s.cloudLatest) {
+    return '已同步'
+  }
+  if ((s.localBase ?? 0) > s.cloudLatest) {
+    return '本地有新版本待推'
+  }
+  return '云端有更新版本'
+})
+
+async function loadSyncStatus() {
+  try {
+    syncStatus.value = await desktopApi.cloudSyncStatus(canvasId.value)
+  } catch {
+    syncStatus.value = null
+  }
+}
 
 async function openVersions() {
   versionsOpen.value = true
   pickedVersion.value = null
   versions.value = []
   versionsLoading.value = true
+  loadSyncStatus()
   try {
     versions.value = await desktopApi.cloudCanvasVersions(canvasId.value)
   } catch (e) {
     notifyError(apiErrorMessage(e))
   } finally {
     versionsLoading.value = false
+  }
+}
+
+/** 拉取云端最新整图覆盖本地（带节点数保护，云端更少会被后端拒绝）。 */
+async function pullCloudLatest() {
+  if (syncBusy.value) {
+    return
+  }
+  try {
+    await ElMessageBox.confirm('拉取云端最新版本覆盖当前画布？本地未推送的改动会丢失。', '拉取云端最新', {
+      type: 'warning',
+      confirmButtonText: '拉取',
+      cancelButtonText: '取消'
+    })
+  } catch {
+    return
+  }
+  syncBusy.value = true
+  try {
+    const r = await desktopApi.cloudMergeSnapshot(canvasId.value)
+    ElMessage.success(`已拉取云端最新（${r.localNodes ?? ''} 个节点）`)
+    versionsOpen.value = false
+    await load()
+    loadSyncStatus()
+  } catch (e) {
+    notifyError(apiErrorMessage(e))
+  } finally {
+    syncBusy.value = false
+  }
+}
+
+/** 覆盖推送：把本地整图推成云端最新（用户确认「以本地为准」）。 */
+async function pushCloudNow() {
+  if (syncBusy.value) {
+    return
+  }
+  try {
+    await ElMessageBox.confirm('用当前画布覆盖云端最新版本？对方的未同步内容会被覆盖。', '覆盖推送', {
+      type: 'warning',
+      confirmButtonText: '覆盖推送',
+      cancelButtonText: '取消'
+    })
+  } catch {
+    return
+  }
+  syncBusy.value = true
+  try {
+    await desktopApi.cloudPush(canvasId.value)
+    ElMessage.success('已把当前画布推成云端最新版本')
+    loadSyncStatus()
+  } catch (e) {
+    notifyError(apiErrorMessage(e))
+  } finally {
+    syncBusy.value = false
   }
 }
 
@@ -6952,6 +7058,32 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
 </script>
 
 <style scoped>
+.ver-sync {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  align-items: center;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 12px;
+  color: var(--el-text-color-regular);
+}
+.ver-sync-line b {
+  color: var(--el-text-color-primary);
+}
+.ver-sync-tag {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(103, 194, 58, 0.16);
+  color: #67c23a;
+}
+.ver-sync-tag.warn {
+  background: rgba(230, 162, 60, 0.16);
+  color: #e6a23c;
+}
+
 .canvas-root {
   position: relative;
   height: 100%;

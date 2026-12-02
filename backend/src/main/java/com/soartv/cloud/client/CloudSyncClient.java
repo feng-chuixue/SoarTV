@@ -102,13 +102,34 @@ public class CloudSyncClient {
     }
 
     /** 推一版快照。返回 true 表示云端确认写入（含重复跳过）。 */
+    /** 推送结果：reason 里 stale:版本号 表示云端已有更新版本、duplicate 表示同版本已存在。 */
+    public record PushResult(int version, boolean accepted, String reason) {
+        public boolean stale() {
+            return reason != null && reason.startsWith("stale:");
+        }
+    }
+
     public boolean pushSnapshot(long cloudCanvasId, int version, String payload, int nodeCount) throws Exception {
-        String body = objectMapper.writeValueAsString(java.util.Map.of(
-                "version", version,
-                "payload", payload,
-                "nodeCount", nodeCount));
-        JsonNode data = call("PUT", "/api/cloud/canvas/" + cloudCanvasId + "/snapshot", body);
-        return data == null || data.path("accepted").asBoolean(true);
+        return pushSnapshotWithBase(cloudCanvasId, version, payload, nodeCount, null).accepted();
+    }
+
+    /** 条件推送：baseVersion = 本地记录的上次同步版本，云端最新不一致时拒绝（防静默覆盖）。 */
+    public PushResult pushSnapshotWithBase(long cloudCanvasId, int version, String payload, int nodeCount,
+                                           Integer baseVersion) throws Exception {
+        java.util.Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("version", version);
+        body.put("payload", payload);
+        body.put("nodeCount", nodeCount);
+        if (baseVersion != null) {
+            body.put("baseVersion", baseVersion);
+        }
+        JsonNode data = call("PUT", "/api/cloud/canvas/" + cloudCanvasId + "/snapshot",
+                objectMapper.writeValueAsString(body));
+        if (data == null || data.isNull()) {
+            return new PushResult(version, true, null);
+        }
+        return new PushResult(version, data.path("accepted").asBoolean(true),
+                data.path("reason").isMissingNode() ? null : data.path("reason").asText(null));
     }
 
     /** 拉最新快照，换机恢复 / 新设备初始化用。云端没有快照时返回 null。 */

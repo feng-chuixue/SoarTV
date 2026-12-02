@@ -8,7 +8,7 @@ public final class CloudDtos {
     }
 
     /** 客户端上传整图。version 必须与本地 canvas.version 一致，云端据此去重。 */
-    public record SnapshotPush(Integer version, String payload, Integer nodeCount) {
+    public record SnapshotPush(Integer version, String payload, Integer nodeCount, Integer baseVersion) {
     }
 
     /** 换机恢复时拉最新一版，带全文。 */

@@ -17,6 +17,8 @@ public class Canvas {
     private Long projectId;
     /** 云端画布 id：快照推送到云端时用它寻址；null = 未绑定云端。 */
     private Long cloudCanvasId;
+    /** 上次成功同步的云端快照版本（底座版本）：推送时作为 baseVersion 做条件校验 */
+    private Integer cloudVersion;
     private String name;
     private String viewport;
     private Integer sort;
