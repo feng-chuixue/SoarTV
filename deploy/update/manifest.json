@@ -1,5 +1,5 @@
 {
-  "version": "2.2.78",
-  "notes": "打开 app 强制更新：启动时自动检查→下载→应用→重启；运行中的会话不受影响",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.78.zip"
+  "version": "2.2.79",
+  "notes": "修复保存时把「云端已有新版本」的 409 包装成 500（服务器开小差）：现在正确进入冲突流程；新建节点不再因保存 500 丢失",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.79.zip"
 }

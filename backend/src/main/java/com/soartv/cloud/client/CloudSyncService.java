@@ -229,6 +229,10 @@ public class CloudSyncService {
             canvas.setCloudVersion(version);
             canvasMapper.updateById(canvas);
             log.debug("保存时同步云端成功 canvas={} cloudCanvas={} version={}", canvasId, cloudCanvasId, version);
+        } catch (com.soartv.common.BizException ex) {
+            // 业务异常原样抛出：409（云端已有别人新版本）要让前端走冲突流程，
+            // 不能被下面的包装吞成 500「服务器开小差了」。
+            throw ex;
         } catch (Exception ex) {
             log.warn("保存时同步云端失败 canvas={}: {}", canvasId, ex.getMessage());
             throw new IllegalStateException("同步到云端失败，本次保存已取消：" + ex.getMessage(), ex);
