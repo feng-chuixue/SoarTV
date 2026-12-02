@@ -110,5 +110,7 @@ public class AppProperties {
         private String password;
         /** 保存后延迟这么多毫秒才推送，把连续编辑合并成一次快照 */
         private long pushDebounceMillis = 8000;
+        /** 保存后多久推云端快照（分钟）：协同实时性靠 op，快照不需要实时，几分钟推一版即可 */
+        private long pushDelayMinutes = 2;
     }
 }

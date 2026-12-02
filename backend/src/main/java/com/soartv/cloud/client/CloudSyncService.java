@@ -90,6 +90,36 @@ public class CloudSyncService {
         schedule(event.canvasId(), debounceMillis());
     }
 
+    /** 保存后延迟推送（分钟级）：保存只保证本地落库，云端快照由这里批量合并推送。 */
+    public void schedulePushAfterSave(long canvasId) {
+        schedule(canvasId, pushDelayMillis());
+    }
+
+    private long pushDelayMillis() {
+        long minutes = properties.getCloudSync().getPushDelayMinutes();
+        return Math.max(60_000L, (minutes <= 0 ? 2 : minutes) * 60_000L);
+    }
+
+    /** 兜底扫描：每 2 分钟找一次「本地版本 != 已推云端版本」的画布，补推一版。 */
+    @Scheduled(fixedDelay = 120_000L)
+    public void sweepDirtyCanvases() {
+        try {
+            java.util.List<Canvas> canvases = canvasMapper.selectList(
+                    new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Canvas>()
+                            .isNotNull(Canvas::getCloudCanvasId)
+                            .ne(Canvas::getDeleted, 1));
+            for (Canvas canvas : canvases) {
+                Integer local = canvas.getVersion();
+                Integer pushed = canvas.getCloudPushedVersion();
+                if (local != null && !local.equals(pushed == null ? -1 : pushed)) {
+                    pushImmediately(canvas.getId());
+                }
+            }
+        } catch (Exception ignored) {
+            // 扫描失败下一轮再试
+        }
+    }
+
     /** 绑定云端后立即推一版初始快照，不等去抖 / 兜底扫描。 */
     public void pushImmediately(long canvasId) {
         executor.execute(() -> pushNow(canvasId));

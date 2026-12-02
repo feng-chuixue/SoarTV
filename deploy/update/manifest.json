@@ -1,5 +1,5 @@
 {
-  "version": "2.2.85",
-  "notes": "连接/启动时只在本地确有改动时才推云端（cloud_pushed_version 判定），不再重连就推进云端版本",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.85.zip"
+  "version": "2.2.86",
+  "notes": "保存推云改为分钟级延迟（默认 2 分钟，可配 push-delay-minutes）：保存只保证本地落库，云端快照按间隔批量推；每 2 分钟扫描脏画布兜底",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.86.zip"
 }
