@@ -170,6 +170,7 @@ public class CloudSyncService {
             }
             failures.remove(canvasId);
             canvas.setCloudVersion(version);
+            canvas.setCloudPushedVersion(canvas.getVersion());
             canvasMapper.updateById(canvas);
             log.debug("快照已推送 canvas={} cloudCanvas={} version={}", canvasId, cloudCanvasId, version);
         } catch (Exception ex) {
@@ -253,6 +254,7 @@ public class CloudSyncService {
             }
             failures.remove(canvasId);
             canvas.setCloudVersion(version);
+            canvas.setCloudPushedVersion(canvas.getVersion());
             canvasMapper.updateById(canvas);
             log.debug("保存时同步云端成功 canvas={} cloudCanvas={} version={}", canvasId, cloudCanvasId, version);
         } catch (com.soartv.common.BizException ex) {
@@ -263,6 +265,26 @@ public class CloudSyncService {
             log.warn("保存时同步云端失败 canvas={}: {}", canvasId, ex.getMessage());
             throw new IllegalStateException("同步到云端失败，本次保存已取消：" + ex.getMessage(), ex);
         }
+    }
+
+    /**
+     * 连接云端/启动时用：本地自上次推送后没改过就不推（避免无意义地不断推进云端版本，
+     * 抬高协作者保存时的冲突门槛）。真有改动才走一次异步推送。
+     */
+    public void pushIfChanged(long canvasId) {
+        if (!client.configured()) {
+            return;
+        }
+        Canvas canvas = canvasMapper.selectById(canvasId);
+        if (canvas == null || canvas.getCloudCanvasId() == null) {
+            return;
+        }
+        int localVersion = canvas.getVersion() == null ? 0 : canvas.getVersion();
+        int pushedVersion = canvas.getCloudPushedVersion() == null ? -1 : canvas.getCloudPushedVersion();
+        if (localVersion == pushedVersion) {
+            return;
+        }
+        pushImmediately(canvasId);
     }
 
     /** 保存推快照前等一个 op 静默窗口（≤600ms）：避免用落后一拍的本地视图覆盖对方刚改的节点。 */

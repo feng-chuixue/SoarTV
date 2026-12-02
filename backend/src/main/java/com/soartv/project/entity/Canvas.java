@@ -19,6 +19,8 @@ public class Canvas {
     private Long cloudCanvasId;
     /** 上次成功同步的云端快照版本（底座版本）：推送时作为 baseVersion 做条件校验 */
     private Integer cloudVersion;
+    /** 上次推云时本地的 canvas.version：相同说明推完之后本地没再改过，连接/启动时不必再推一版 */
+    private Integer cloudPushedVersion;
     private String name;
     private String viewport;
     private Integer sort;

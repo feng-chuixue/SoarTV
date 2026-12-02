@@ -308,7 +308,8 @@ public class CloudBridgeService {
                     try {
                         CloudSyncService sync = cloudSyncProvider.getIfAvailable();
                         if (sync != null) {
-                            sync.pushImmediately(localCanvasId);
+                            // 只有本地自上次推送后有改动才推，避免重连就推进云端版本
+                            sync.pushIfChanged(localCanvasId);
                         }
                     } catch (Exception ex) {
                         log.warn("连接后主动推送失败 canvas={}: {}", localCanvasId, ex.getMessage());

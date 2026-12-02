@@ -1319,7 +1319,8 @@ public class CloudBindController {
                 // 走条件推送（baseVersion 校验），云端有别人更新版本时会自动拒绝、不会覆盖。
                 for (long[] pair : pairs) {
                     try {
-                        syncService.pushImmediately(pair[0]);
+                        // 只有本地自上次推送后有改动才推：连接/启动不能无脑推进云端版本
+                        syncService.pushIfChanged(pair[0]);
                     } catch (Exception ignored) {
                         // 单张画布推送失败不影响其它画布
                     }

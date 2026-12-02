@@ -1,5 +1,5 @@
 {
-  "version": "2.2.84",
-  "notes": "打开画布时若保存的视口看不到任何节点，自动适应画布（修复「进入画布一片空白」）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.84.zip"
+  "version": "2.2.85",
+  "notes": "连接/启动时只在本地确有改动时才推云端（cloud_pushed_version 判定），不再重连就推进云端版本",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.85.zip"
 }
