@@ -1,5 +1,5 @@
 {
-  "version": "2.2.97",
-  "notes": "更新弹窗「取消」后同一版本不再提示（改存后端设置，重启软件也不弹）；发新版后重新提示",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.97.zip"
+  "version": "2.2.98",
+  "notes": "500 错误：响应里带异常摘要，同时写入数据目录 backend-errors.log 便于定位",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.98.zip"
 }

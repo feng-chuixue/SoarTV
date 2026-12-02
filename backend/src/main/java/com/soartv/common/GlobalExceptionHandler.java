@@ -88,7 +88,43 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleUnexpected(Exception ex, HttpServletRequest request) {
         log.error("unhandled exception on {} {} reqId={}", request.getMethod(), request.getRequestURI(),
                 MDC.get("requestId"), ex);
+        // 桌面端把异常摘要写进数据目录：应用日志被外壳接管看不到，出 500 时靠这个文件定位
+        String detail = describe(ex);
+        appendErrorFile(request, ex);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .body(ApiResponse.fail(ErrorCode.INTERNAL_ERROR.code(), ErrorCode.INTERNAL_ERROR.message()));
+                .body(ApiResponse.fail(ErrorCode.INTERNAL_ERROR.code(),
+                        ErrorCode.INTERNAL_ERROR.message() + "（" + detail + "）"));
+    }
+
+    private String describe(Exception ex) {
+        String message = ex.getMessage();
+        if (message == null || message.isBlank()) {
+            return ex.getClass().getSimpleName();
+        }
+        String trimmed = message.length() > 160 ? message.substring(0, 160) : message;
+        return ex.getClass().getSimpleName() + ": " + trimmed.replace('\n', ' ');
+    }
+
+    private void appendErrorFile(HttpServletRequest request, Exception ex) {
+        try {
+            String dataDir = System.getenv("SOARTV_DATA_DIR");
+            if (dataDir == null || dataDir.isBlank()) {
+                return;
+            }
+            java.nio.file.Path file = java.nio.file.Path.of(dataDir, "backend-errors.log");
+            String time = java.time.LocalDateTime.now().toString();
+            StringBuilder sb = new StringBuilder();
+            sb.append("[").append(time).append("] ").append(request.getMethod()).append(" ")
+                    .append(request.getRequestURI()).append(" → ").append(describe(ex)).append(System.lineSeparator());
+            java.io.StringWriter writer = new java.io.StringWriter();
+            ex.printStackTrace(new java.io.PrintWriter(writer));
+            String stack = writer.toString();
+            sb.append(stack.length() > 4000 ? stack.substring(0, 4000) : stack).append(System.lineSeparator()).append(System.lineSeparator());
+            java.nio.file.Files.writeString(file, sb.toString(),
+                    java.nio.charset.StandardCharsets.UTF_8,
+                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+        } catch (Exception ignored) {
+            // 写日志失败不影响错误响应
+        }
     }
 }
