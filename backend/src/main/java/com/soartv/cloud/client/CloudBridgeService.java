@@ -70,6 +70,8 @@ public class CloudBridgeService {
     private final CanvasCollabHub hub;
     private final RemoteJobMirror remoteJobMirror;
     private final ObjectMapper objectMapper;
+    /** 快照同步器：桥接连上云端后主动推一次本地快照（条件推送，云端有别人版本会拒绝）。 */
+    private final org.springframework.beans.factory.ObjectProvider<CloudSyncService> cloudSyncProvider;
     private final ScheduledExecutorService executor;
     private final Path machineIdFile;
 
@@ -78,12 +80,14 @@ public class CloudBridgeService {
 
     public CloudBridgeService(CloudSyncSettings settings, CloudSyncClient client,
                               CanvasCollabHub hub, RemoteJobMirror remoteJobMirror,
-                              ObjectMapper objectMapper) {
+                              ObjectMapper objectMapper,
+                              org.springframework.beans.factory.ObjectProvider<CloudSyncService> cloudSyncProvider) {
         this.settings = settings;
         this.client = client;
         this.hub = hub;
         this.remoteJobMirror = remoteJobMirror;
         this.objectMapper = objectMapper;
+        this.cloudSyncProvider = cloudSyncProvider;
         this.executor = Executors.newScheduledThreadPool(1, r -> {
             Thread thread = new Thread(r, "cloud-bridge");
             thread.setDaemon(true);
@@ -293,6 +297,15 @@ public class CloudBridgeService {
                     lastError = "";
                     startPing();
                     log.info("云桥接已连接 canvas={} cloudCanvas={} client={}", localCanvasId, cloudCanvasId, clientId);
+                    // 连接云端后主动推一次本地快照：把本机当前内容作为同步起点。
+                    try {
+                        CloudSyncService sync = cloudSyncProvider.getIfAvailable();
+                        if (sync != null) {
+                            sync.pushImmediately(localCanvasId);
+                        }
+                    } catch (Exception ex) {
+                        log.warn("连接后主动推送失败 canvas={}: {}", localCanvasId, ex.getMessage());
+                    }
                 } catch (Exception ex) {
                     scheduleReconnect(ex.getMessage());
                 }

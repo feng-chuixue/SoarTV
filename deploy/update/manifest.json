@@ -1,5 +1,5 @@
 {
-  "version": "2.2.76",
-  "notes": "云端同步全自动：去掉拉取/推送按钮；保存时云端有别人新版本直接走冲突流程（载入最新/覆盖保存），版本面板只展示同步状态",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.76.zip"
+  "version": "2.2.77",
+  "notes": "连接云端后主动推送本地快照：应用启动/桥接连上云端时各推一次（条件推送，云端有别人新版本会拒绝）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.77.zip"
 }

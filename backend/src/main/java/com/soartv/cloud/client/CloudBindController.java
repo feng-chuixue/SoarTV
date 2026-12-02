@@ -1287,7 +1287,16 @@ public class CloudBindController {
             }
             if (!pairs.isEmpty()) {
                 bridgeService.startAll(pairs);
-                log.info("启动时恢复云桥接 {} 张画布", pairs.size());
+                // 连接云端后主动推一次本地快照：把本机当前内容作为一次同步起点。
+                // 走条件推送（baseVersion 校验），云端有别人更新版本时会自动拒绝、不会覆盖。
+                for (long[] pair : pairs) {
+                    try {
+                        syncService.pushImmediately(pair[0]);
+                    } catch (Exception ignored) {
+                        // 单张画布推送失败不影响其它画布
+                    }
+                }
+                log.info("启动时恢复云桥接 {} 张画布，并主动推送本地快照", pairs.size());
             }
         } catch (Exception ex) {
             log.warn("启动恢复云桥接失败: {}", ex.getMessage());
