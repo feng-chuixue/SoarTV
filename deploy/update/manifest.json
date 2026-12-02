@@ -1,5 +1,5 @@
 {
-  "version": "2.2.89",
-  "notes": "打开画布加进度条：加载本地→同步云端→完成才显示画布",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.89.zip"
+  "version": "2.2.90",
+  "notes": "含后端的热更包：同步全部后端修复（op身份补全、分钟级延迟推云、自动补绑、分钟级同步、409冲突等）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.90.zip"
 }
