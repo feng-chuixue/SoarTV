@@ -2777,6 +2777,10 @@ async function autoCloudAlign() {
   try {
     const r = await desktopApi.cloudMergeSnapshot(canvasId.value)
     cloudAlignDone = true
+    // 对齐内部会给本地版本 +1：把前端基准同步过来，否则下一次保存会被误判成冲突
+    if (typeof r.localVersion === 'number') {
+      canvasVersion.value = r.localVersion
+    }
     if (r.addedNodes || r.addedEdges || r.fixedNodes) {
       await load()
     }

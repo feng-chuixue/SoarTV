@@ -1,5 +1,5 @@
 {
-  "version": "2.2.92",
-  "notes": "弹窗提示更新 + 含后端 jar（确保前后端一起升级到最新修复）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.92.zip"
+  "version": "2.2.93",
+  "notes": "修复打开画布对齐后首次保存误报「画布被其他成员修改」：对齐会推进本地版本，前端基准同步",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.93.zip"
 }
