@@ -1,5 +1,5 @@
 {
-  "version": "2.2.88",
-  "notes": "打开协同画布时等待云端对齐完成再显示（首次进入不再先看到空白画布）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.88.zip"
+  "version": "2.2.89",
+  "notes": "打开画布加进度条：加载本地→同步云端→完成才显示画布",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.89.zip"
 }

@@ -9,6 +9,14 @@
     @dragleave.self="dragging = false"
     @drop.prevent="onDrop"
   >
+    <!-- 打开画布进度：本地加载 + 云端对齐都走完再显示内容，避免先看到空白画布 -->
+    <div v-if="openProgress.active" class="open-progress">
+      <div class="op-card">
+        <p class="op-phase">{{ openProgress.phase }}</p>
+        <div class="op-bar"><i :style="{ width: `${Math.round(openProgress.percent)}%` }" /></div>
+        <span class="op-pct">{{ Math.round(openProgress.percent) }}%</span>
+      </div>
+    </div>
     <div
       ref="stageRef"
       class="stage"
@@ -2007,6 +2015,8 @@ async function load() {
     const currentProject = projects.records.find((p) => p.id === detail.canvas.projectId)
     projectName.value = currentProject?.name ?? ''
     isCollabProject.value = !!currentProject?.cloudProjectId
+    openProgress.phase = '加载本地内容'
+    openProgress.percent = 45
     hydrated = false
     await nextTick()
     hydrated = true
@@ -2044,11 +2054,21 @@ async function load() {
     }
     // 协同画布打开后自动对齐一次云端：以云端/资产表里的地址为准，
     // 不用用户去找「云端对齐」按钮；这里等待完成，避免第一次进入时先看到空白画布
+    openProgress.phase = '同步云端'
+    openProgress.percent = 70
     await autoCloudAlign()
+    openProgress.percent = 95
   } catch (e) {
     notifyError(apiErrorMessage(e))
   } finally {
     loading.value = false
+    openProgress.percent = 100
+    openProgress.phase = '完成'
+    setTimeout(() => {
+      if (openProgress.percent >= 100) {
+        openProgress.active = false
+      }
+    }, 260)
   }
   // 刷新/重新进入画布时，轮询定时器是内存态、不会随画布恢复。
   // 把持久化的 RUNNING 节点按后端 job 真实状态对账，避免"生成成功却一直转圈"。
@@ -2731,6 +2751,8 @@ async function reloadFromServer() {
  */
 /** 同步进度：面板按 percent 画进度条，phase 给当前动作。 */
 const resyncProgress = reactive({ active: false, phase: '', percent: 0 })
+/** 打开画布的进度遮罩：本地加载与云端对齐都完成后回到 100% 再关闭 */
+const openProgress = reactive({ active: false, phase: '', percent: 0 })
 
 function setResync(phase: string, percent: number) {
   resyncProgress.phase = phase
@@ -7049,6 +7071,49 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
 </script>
 
 <style scoped>
+.open-progress {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  background: rgba(10, 11, 14, 0.55);
+  backdrop-filter: blur(1px);
+}
+.op-card {
+  min-width: 240px;
+  padding: 18px 20px;
+  border-radius: 14px;
+  background: var(--el-bg-color, #1b1d23);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+  text-align: center;
+}
+.op-phase {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: var(--el-text-color-regular, #a8abb2);
+}
+.op-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.op-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #7c5cff, #b18cff);
+  transition: width 0.25s ease;
+}
+.op-pct {
+  display: inline-block;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary, #909399);
+}
+
 .ver-sync {
   display: flex;
   flex-wrap: wrap;
