@@ -152,6 +152,8 @@ public class CloudSyncService {
         }
         int attempts = failures.getOrDefault(canvasId, 0);
         try {
+            // 云端有别人推过的内容（分叉）：先自动融合，再推合并结果
+            mergeWithCloudIfDiverged(canvasId, canvas);
             long cloudCanvasId = canvas.getCloudCanvasId();
             // 云端版本号统一用「云端最新 + 1」生成（单调递增），本地 canvas.version 只做本地乐观锁，
             // 两套编号彻底解耦——不会再出现本地 263 / 云端 264 这种错位导致的假冲突。
@@ -294,6 +296,104 @@ public class CloudSyncService {
         } catch (Exception ex) {
             log.warn("保存时同步云端失败 canvas={}: {}", canvasId, ex.getMessage());
             throw new IllegalStateException("同步到云端失败，本次保存已取消：" + ex.getMessage(), ex);
+        }
+    }
+
+    /**
+     * 自动融合：云端版本比本地 base 新（说明别人推过内容）时，把本地与云端合并。
+     *
+     * <p>规则（保守合并，宁多留不误删）：
+     * <ul>
+     *   <li>两边新增的节点都保留（并集）；</li>
+     *   <li>同一个节点两边内容不同 → 保留本地版为主，云端版作为「（云端版）」副本节点；</li>
+     *   <li>删除不参与合并：单边删除的节点会保留（避免两边来回删/复活打架）。</li>
+     * </ul>
+     */
+    private void mergeWithCloudIfDiverged(long canvasId, Canvas canvas) {
+        if (canvas.getCloudCanvasId() == null) {
+            return;
+        }
+        try {
+            JsonNode latest = client.latestSnapshot(canvas.getCloudCanvasId());
+            if (latest == null) {
+                return;
+            }
+            int cloudVersion = latest.path("version").asInt(0);
+            int base = canvas.getCloudVersion() == null ? 0 : canvas.getCloudVersion();
+            if (cloudVersion <= base) {
+                return;
+            }
+            JsonNode payloadNode = latest.path("payload");
+            JsonNode payload = payloadNode.isTextual() ? objectMapper.readTree(payloadNode.asText()) : payloadNode;
+            if (!payload.path("nodes").isArray()) {
+                return;
+            }
+            java.util.List<ProjectDtos.NodeView> cloudNodes = objectMapper.convertValue(
+                    payload.path("nodes"), new com.fasterxml.jackson.core.type.TypeReference<java.util.List<ProjectDtos.NodeView>>() { });
+            java.util.List<ProjectDtos.EdgeView> cloudEdges = objectMapper.convertValue(
+                    payload.path("edges"), new com.fasterxml.jackson.core.type.TypeReference<java.util.List<ProjectDtos.EdgeView>>() { });
+            Long owner = ownerId(canvas);
+            ProjectDtos.CanvasDetail local = projectService.getCanvas(owner, canvasId);
+            java.util.List<ProjectDtos.NodeView> merged = new java.util.ArrayList<>(local.nodes());
+            java.util.Map<String, ProjectDtos.NodeView> localByKey = new java.util.HashMap<>();
+            java.util.Set<String> keys = new java.util.HashSet<>();
+            for (ProjectDtos.NodeView node : local.nodes()) {
+                localByKey.put(node.key(), node);
+                keys.add(node.key());
+            }
+            int conflicts = 0;
+            for (ProjectDtos.NodeView cloudNode : cloudNodes) {
+                if (cloudNode.key() == null || keys.contains(cloudNode.key())) {
+                    if (cloudNode.key() == null) {
+                        continue;
+                    }
+                    ProjectDtos.NodeView localNode = localByKey.get(cloudNode.key());
+                    String a = objectMapper.writeValueAsString(localNode);
+                    String b = objectMapper.writeValueAsString(cloudNode);
+                    if (!a.equals(b)) {
+                        // 修改分叉：本地为主，云端版留一个副本节点
+                        String copyKey = cloudNode.key() + "-cloud";
+                        if (!keys.contains(copyKey)) {
+                            String title = (cloudNode.title() == null || cloudNode.title().isBlank()
+                                    ? cloudNode.type() : cloudNode.title()) + "（云端版）";
+                            merged.add(new ProjectDtos.NodeView(copyKey, cloudNode.type(), title,
+                                    cloudNode.x() + 48, cloudNode.y() + 48, cloudNode.width(), cloudNode.height(),
+                                    cloudNode.zIndex(), cloudNode.status(), cloudNode.data()));
+                            keys.add(copyKey);
+                            conflicts++;
+                        }
+                    }
+                    continue;
+                }
+                merged.add(cloudNode);
+                keys.add(cloudNode.key());
+            }
+            java.util.List<ProjectDtos.EdgeView> mergedEdges = new java.util.ArrayList<>(local.edges());
+            java.util.Set<String> edgeKeys = new java.util.HashSet<>();
+            for (ProjectDtos.EdgeView edge : local.edges()) {
+                edgeKeys.add(edge.key());
+            }
+            for (ProjectDtos.EdgeView edge : cloudEdges) {
+                if (edge.key() != null && !edgeKeys.contains(edge.key())) {
+                    mergedEdges.add(edge);
+                    edgeKeys.add(edge.key());
+                }
+            }
+            if (merged.size() == local.nodes().size() && mergedEdges.size() == local.edges().size()) {
+                // 云端多出来的节点/边都已在本地：只更新 base，不重写本地
+                canvas.setCloudVersion(cloudVersion);
+                canvasMapper.updateById(canvas);
+                return;
+            }
+            String viewport = local.canvas() == null ? null : local.canvas().viewport();
+            projectService.saveGraph(owner, canvasId,
+                    new ProjectDtos.SaveGraphRequest(merged, mergedEdges, viewport, null), false);
+            canvas.setCloudVersion(cloudVersion);
+            canvasMapper.updateById(canvas);
+            log.info("云端分叉已自动融合 canvas={} 本地节点={} 合并后={} 冲突副本={}",
+                    canvasId, local.nodes().size(), merged.size(), conflicts);
+        } catch (Exception ex) {
+            log.warn("自动融合失败 canvas={}: {}", canvasId, ex.getMessage());
         }
     }
 

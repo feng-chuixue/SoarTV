@@ -2713,18 +2713,31 @@ async function save(force = false) {
     return
   }
   saveState.value = 'saving'
+  const payload = {
+    nodes: serializeNodes(),
+    edges: serializeEdges(),
+    viewport: JSON.stringify(getViewport()),
+    baseVersion: force ? undefined : canvasVersion.value
+  }
   try {
-    const result = await canvasApi.saveGraph(canvasId.value, {
-      nodes: serializeNodes(),
-      edges: serializeEdges(),
-      viewport: JSON.stringify(getViewport()),
-      baseVersion: force ? undefined : canvasVersion.value
-    })
+    const result = await canvasApi.saveGraph(canvasId.value, payload)
     canvasVersion.value = result?.version ?? canvasVersion.value + 1
     saveConflict.value = false
     saveState.value = 'saved'
   } catch (e) {
     if (apiErrorStatus(e) === 409) {
+      // 后台对齐/自动融合会推进服务端版本：拿最新版本重试一次，避免把这种情况误报成冲突
+      try {
+        const detail = await canvasApi.detail(canvasId.value)
+        const latest = detail.canvas.version
+        const retry = await canvasApi.saveGraph(canvasId.value, { ...payload, baseVersion: latest })
+        canvasVersion.value = retry?.version ?? latest + 1
+        saveConflict.value = false
+        saveState.value = 'saved'
+        return
+      } catch {
+        // 重试仍冲突：确实有人在别处改过，走正常冲突流程
+      }
       saveConflict.value = true
       saveState.value = 'conflict'
       return

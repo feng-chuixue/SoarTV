@@ -1,5 +1,5 @@
 {
-  "version": "2.2.93",
-  "notes": "修复打开画布对齐后首次保存误报「画布被其他成员修改」：对齐会推进本地版本，前端基准同步",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.93.zip"
+  "version": "2.2.94",
+  "notes": "自动融合：云端分叉时新建并集保留、修改分叉保留云端副本、删除不参与；保存409自动拿最新版本重试一次（不再误报冲突）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.94.zip"
 }
