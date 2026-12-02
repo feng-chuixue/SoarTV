@@ -89,7 +89,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Collection, Connection, Download, Folder, HomeFilled, List, Loading, MoreFilled, Picture, Setting } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
-import { desktopApi } from '@/api'
+import { desktopApi, settingApi } from '@/api'
 import { apiErrorMessage } from '@/api/http'
 import type { UpdateCheck } from '@/api/types'
 
@@ -137,24 +137,24 @@ const updateAvailable = ref(false)
 const updateDialog = ref(false)
 const updateState = ref<'checking' | 'ready' | 'downloading' | 'restarting' | 'latest'>('checking')
 const updateInfo = ref<UpdateCheck | null>(null)
-/** 用户点过「取消」的版本：同一版本在下次打开时不再弹窗；发新版后重新提示 */
-const UPDATE_SKIP_KEY = 'soartv.update.skip-version'
-function skippedVersion(): string {
+/** 用户点过「取消」的版本：同一版本在下次打开（含重启软件）时不再弹窗；发新版后重新提示 */
+async function loadSkippedVersion(): Promise<string> {
   try {
-    return localStorage.getItem(UPDATE_SKIP_KEY) || ''
+    const data = await settingApi.read<{ skipVersion?: string }>('update')
+    return data?.skipVersion || ''
   } catch {
     return ''
   }
 }
-function cancelUpdate() {
+async function cancelUpdate() {
+  updateDialog.value = false
   if (updateInfo.value?.latest) {
     try {
-      localStorage.setItem(UPDATE_SKIP_KEY, updateInfo.value.latest)
+      await settingApi.save('update', { skipVersion: updateInfo.value.latest })
     } catch {
-      // 存储不可用时只关闭本次弹窗
+      // 存储失败只影响“不再提示”，不影响使用
     }
   }
-  updateDialog.value = false
 }
 /** 只有桌面端（Tauri 壳）才提供 /api/desktop/* 接口，网页访问时隐藏更新入口 */
 const isDesktop = ref(false)
@@ -172,7 +172,7 @@ onMounted(async () => {
   try {
     const r = await desktopApi.updateCheck()
     updateAvailable.value = r.updatable
-    if (r.updatable && r.latest !== skippedVersion()) {
+    if (r.updatable && r.latest !== (await loadSkippedVersion())) {
       updateInfo.value = r
       updateState.value = 'ready'
       updateDialog.value = true

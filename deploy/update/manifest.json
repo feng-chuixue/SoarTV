@@ -1,5 +1,5 @@
 {
-  "version": "2.2.96",
-  "notes": "更新弹窗加「取消」：取消后同一版本不再提示，发新版后重新提示；含在线冲突自动处理",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.96.zip"
+  "version": "2.2.97",
+  "notes": "更新弹窗「取消」后同一版本不再提示（改存后端设置，重启软件也不弹）；发新版后重新提示",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.97.zip"
 }
