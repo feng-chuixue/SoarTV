@@ -1,5 +1,5 @@
 {
-  "version": "2.2.68",
-  "notes": "提交前校验参考素材可达性：http(s) 素材从云存储取不到（非 2xx/超时）直接阻止提交给模型",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.68.zip"
+  "version": "2.2.69",
+  "notes": "Seedance 2.5 特价两档的清晰度按官方档位：按次 480P/720P/1080P，按秒 480P/720P/1080P/4K",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.69.zip"
 }
