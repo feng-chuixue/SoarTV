@@ -73,6 +73,7 @@
         <span>更新已就绪，正在重启 SoarTV…</span>
       </div>
       <template #footer>
+        <el-button v-if="updateState === 'ready'" @click="cancelUpdate">取消</el-button>
         <el-button v-if="updateState === 'ready'" type="primary" @click="applyUpdate">重启更新</el-button>
         <el-button v-else-if="updateState === 'downloading'" disabled>更新中…</el-button>
         <el-button v-else-if="updateState === 'restarting'" disabled>重启中…</el-button>
@@ -136,6 +137,25 @@ const updateAvailable = ref(false)
 const updateDialog = ref(false)
 const updateState = ref<'checking' | 'ready' | 'downloading' | 'restarting' | 'latest'>('checking')
 const updateInfo = ref<UpdateCheck | null>(null)
+/** 用户点过「取消」的版本：同一版本在下次打开时不再弹窗；发新版后重新提示 */
+const UPDATE_SKIP_KEY = 'soartv.update.skip-version'
+function skippedVersion(): string {
+  try {
+    return localStorage.getItem(UPDATE_SKIP_KEY) || ''
+  } catch {
+    return ''
+  }
+}
+function cancelUpdate() {
+  if (updateInfo.value?.latest) {
+    try {
+      localStorage.setItem(UPDATE_SKIP_KEY, updateInfo.value.latest)
+    } catch {
+      // 存储不可用时只关闭本次弹窗
+    }
+  }
+  updateDialog.value = false
+}
 /** 只有桌面端（Tauri 壳）才提供 /api/desktop/* 接口，网页访问时隐藏更新入口 */
 const isDesktop = ref(false)
 
@@ -152,7 +172,7 @@ onMounted(async () => {
   try {
     const r = await desktopApi.updateCheck()
     updateAvailable.value = r.updatable
-    if (r.updatable) {
+    if (r.updatable && r.latest !== skippedVersion()) {
       updateInfo.value = r
       updateState.value = 'ready'
       updateDialog.value = true
