@@ -2043,8 +2043,8 @@ async function load() {
       }
     }
     // 协同画布打开后自动对齐一次云端：以云端/资产表里的地址为准，
-    // 不用用户去找「云端对齐」按钮
-    void autoCloudAlign()
+    // 不用用户去找「云端对齐」按钮；这里等待完成，避免第一次进入时先看到空白画布
+    await autoCloudAlign()
   } catch (e) {
     notifyError(apiErrorMessage(e))
   } finally {

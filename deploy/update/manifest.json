@@ -1,5 +1,5 @@
 {
-  "version": "2.2.87",
-  "notes": "打开画布：未绑定云端时自动按名字补绑（同名副本）；云端对齐失败明确提示原因，不再静默",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.87.zip"
+  "version": "2.2.88",
+  "notes": "打开协同画布时等待云端对齐完成再显示（首次进入不再先看到空白画布）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.88.zip"
 }
