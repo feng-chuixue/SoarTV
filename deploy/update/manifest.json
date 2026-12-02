@@ -1,5 +1,5 @@
 {
-  "version": "2.2.75",
-  "notes": "云端同步版本管理：版本面板显示云端最新/本地基础/同步状态，支持「拉取最新」「覆盖推送」；条件推送带 baseVersion（云端最新不一致直接拒绝，杜绝静默覆盖）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.75.zip"
+  "version": "2.2.76",
+  "notes": "云端同步全自动：去掉拉取/推送按钮；保存时云端有别人新版本直接走冲突流程（载入最新/覆盖保存），版本面板只展示同步状态",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.76.zip"
 }

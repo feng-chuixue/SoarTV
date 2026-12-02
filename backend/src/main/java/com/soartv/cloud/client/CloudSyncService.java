@@ -205,8 +205,9 @@ public class CloudSyncService {
                     cloudCanvasId, version, payload, nodeCount, baseVersion);
             boolean accepted = pushed.accepted();
             if (!accepted && pushed.stale()) {
-                throw new IllegalStateException("云端已有更新的版本（" + pushed.reason().substring(6)
-                        + "），你本地基础是 v" + baseVersion + "；请先「载入最新」确认后再保存");
+                // 404/409 语义：云端有别人推的新版本 → 走画布冲突流程（前端提示载入最新/覆盖保存）
+                throw new com.soartv.common.BizException(com.soartv.common.ErrorCode.CANVAS_VERSION_CONFLICT,
+                        "云端已有更新的版本（v" + pushed.reason().substring(6) + "），请先载入最新再编辑");
             }
             if (!accepted) {
                 // 版本号撞号：各端版本号各自自增，云端可能已有同版本快照（内容不同）被去重跳过。
@@ -217,8 +218,8 @@ public class CloudSyncService {
                         cloudCanvasId, retryVersion, payload, nodeCount, baseVersion);
                 if (!retried.accepted()) {
                     if (retried.stale()) {
-                        throw new IllegalStateException("云端已有更新的版本（" + retried.reason().substring(6)
-                                + "）；请先「载入最新」确认后再保存");
+                        throw new com.soartv.common.BizException(com.soartv.common.ErrorCode.CANVAS_VERSION_CONFLICT,
+                                "云端已有更新的版本（v" + retried.reason().substring(6) + "），请先载入最新再编辑");
                     }
                     throw new IllegalStateException("云端快照版本冲突，重推仍被拒绝");
                 }

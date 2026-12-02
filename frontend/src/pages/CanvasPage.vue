@@ -693,8 +693,6 @@
       <template #footer>
         <div class="ver-foot">
           <button type="button" class="np-btn" @click="versionsOpen = false">关闭</button>
-          <button type="button" class="np-btn" :disabled="syncBusy" @click="pullCloudLatest">拉取最新</button>
-          <button type="button" class="np-btn" :disabled="syncBusy" @click="pushCloudNow">覆盖推送</button>
           <button type="button" class="np-btn primary" :disabled="!pickedVersion || restoring" @click="restoreVersion">
             {{ restoring ? '恢复中…' : '恢复这一版' }}
           </button>
@@ -6073,59 +6071,7 @@ async function openVersions() {
   }
 }
 
-/** 拉取云端最新整图覆盖本地（带节点数保护，云端更少会被后端拒绝）。 */
-async function pullCloudLatest() {
-  if (syncBusy.value) {
-    return
-  }
-  try {
-    await ElMessageBox.confirm('拉取云端最新版本覆盖当前画布？本地未推送的改动会丢失。', '拉取云端最新', {
-      type: 'warning',
-      confirmButtonText: '拉取',
-      cancelButtonText: '取消'
-    })
-  } catch {
-    return
-  }
-  syncBusy.value = true
-  try {
-    const r = await desktopApi.cloudMergeSnapshot(canvasId.value)
-    ElMessage.success(`已拉取云端最新（${r.localNodes ?? ''} 个节点）`)
-    versionsOpen.value = false
-    await load()
-    loadSyncStatus()
-  } catch (e) {
-    notifyError(apiErrorMessage(e))
-  } finally {
-    syncBusy.value = false
-  }
-}
 
-/** 覆盖推送：把本地整图推成云端最新（用户确认「以本地为准」）。 */
-async function pushCloudNow() {
-  if (syncBusy.value) {
-    return
-  }
-  try {
-    await ElMessageBox.confirm('用当前画布覆盖云端最新版本？对方的未同步内容会被覆盖。', '覆盖推送', {
-      type: 'warning',
-      confirmButtonText: '覆盖推送',
-      cancelButtonText: '取消'
-    })
-  } catch {
-    return
-  }
-  syncBusy.value = true
-  try {
-    await desktopApi.cloudPush(canvasId.value)
-    ElMessage.success('已把当前画布推成云端最新版本')
-    loadSyncStatus()
-  } catch (e) {
-    notifyError(apiErrorMessage(e))
-  } finally {
-    syncBusy.value = false
-  }
-}
 
 function formatBytes(bytes?: number | null) {
   const value = bytes ?? 0
