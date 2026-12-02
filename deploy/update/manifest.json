@@ -1,5 +1,5 @@
 {
-  "version": "2.2.86",
-  "notes": "保存推云改为分钟级延迟（默认 2 分钟，可配 push-delay-minutes）：保存只保证本地落库，云端快照按间隔批量推；每 2 分钟扫描脏画布兜底",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.86.zip"
+  "version": "2.2.87",
+  "notes": "打开画布：未绑定云端时自动按名字补绑（同名副本）；云端对齐失败明确提示原因，不再静默",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.87.zip"
 }

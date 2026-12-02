@@ -2031,6 +2031,17 @@ async function load() {
     } else if (nodes.value.length > 0) {
       setTimeout(() => fitView({ padding: 0.16, duration: 280 }), 120)
     }
+    // 本地空画布且没绑云端（同名副本场景）：先按名字自动补绑一次，再对齐
+    if (!detail.canvas.cloudCanvasId && isCollabProject.value) {
+      try {
+        const bind = await desktopApi.cloudAutoBind(canvasId.value)
+        if (bind.bound) {
+          detail.canvas.cloudCanvasId = bind.cloudCanvasId
+        }
+      } catch {
+        // 补绑失败不阻塞打开
+      }
+    }
     // 协同画布打开后自动对齐一次云端：以云端/资产表里的地址为准，
     // 不用用户去找「云端对齐」按钮
     void autoCloudAlign()
@@ -2747,9 +2758,10 @@ async function autoCloudAlign() {
     if (r.addedNodes || r.addedEdges || r.fixedNodes) {
       await load()
     }
-  } catch {
-    // 云端不可达时保持本地，下次打开再试
+  } catch (e) {
+    // 云端不可达/对齐失败：明确提示原因，别让用户以为画布是空的
     cloudAlignDone = true
+    notifyError(`云端对齐失败：${apiErrorMessage(e)}`)
   } finally {
     cloudAlignRunning = false
   }

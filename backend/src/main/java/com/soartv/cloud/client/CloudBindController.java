@@ -818,6 +818,63 @@ public class CloudBindController {
         return ApiResponse.ok(out);
     }
 
+    /**
+     * 打开画布时的自动补绑：本地画布没绑云端、但项目已绑云端项目时，
+     * 按「同名且未被其他画布占用」的云端画布补绑一次，解决同名副本打不开的问题。
+     */
+    @PostMapping("/canvases/{canvasId}/auto-bind")
+    public ApiResponse<Map<String, Object>> autoBind(@PathVariable Long canvasId) {
+        long userId = SecurityUtils.currentUserId();
+        Canvas canvas = projectService.requireCanvas(userId, canvasId, ProjectService.ROLE_EDITOR);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("bound", false);
+        if (canvas.getCloudCanvasId() != null) {
+            out.put("bound", true);
+            out.put("cloudCanvasId", canvas.getCloudCanvasId());
+            return ApiResponse.ok(out);
+        }
+        Project project = projectMapper.selectById(canvas.getProjectId());
+        if (project == null || project.getCloudProjectId() == null) {
+            out.put("reason", "项目未绑定云端");
+            return ApiResponse.ok(out);
+        }
+        try {
+            JsonNode list = client.listCanvases(project.getCloudProjectId());
+            if (list == null || !list.isArray()) {
+                out.put("reason", "读取云端画布失败");
+                return ApiResponse.ok(out);
+            }
+            java.util.Set<Long> used = new java.util.HashSet<>();
+            for (Canvas other : canvasesOf(project.getId())) {
+                if (other.getId() != null && !other.getId().equals(canvasId) && other.getCloudCanvasId() != null) {
+                    used.add(other.getCloudCanvasId());
+                }
+            }
+            Long matched = null;
+            for (JsonNode item : list) {
+                String name = item.path("name").asText("");
+                long id = item.path("id").asLong(0);
+                if (id > 0 && !used.contains(id) && name.equals(canvas.getName())) {
+                    matched = id;
+                    break;
+                }
+            }
+            if (matched == null) {
+                out.put("reason", "云端找不到同名且未绑定的画布");
+                return ApiResponse.ok(out);
+            }
+            canvas.setCloudCanvasId(matched);
+            canvasMapper.updateById(canvas);
+            bridgeService.startBridge(canvasId, matched);
+            out.put("bound", true);
+            out.put("cloudCanvasId", matched);
+            log.info("画布 {} 自动补绑云端画布 {}", canvasId, matched);
+        } catch (Exception ex) {
+            out.put("reason", "自动绑定失败: " + ex.getMessage());
+        }
+        return ApiResponse.ok(out);
+    }
+
     @PostMapping("/canvases/{canvasId}/restore")
     public ApiResponse<Map<String, Object>> restoreCanvas(@PathVariable Long canvasId,
                                                           @RequestBody RestoreVersionRequest req) {

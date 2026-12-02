@@ -234,6 +234,10 @@ export const desktopApi = {
       http.post(`/cloud/canvases/${canvasId}/merge-snapshot`)
     ),
   /** 协同画布：云端历史版本（最近 20 版，按新到旧）。 */
+  cloudAutoBind: (canvasId: number) =>
+    unwrap<{ bound: boolean; cloudCanvasId?: number; reason?: string }>(
+      http.post(`/cloud/canvases/${canvasId}/auto-bind`)
+    ),
   cloudSyncStatus: (canvasId: number) =>
     unwrap<{
       cloudCanvasId?: number | null
