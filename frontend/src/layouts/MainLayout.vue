@@ -147,29 +147,15 @@ onMounted(async () => {
     isDesktop.value = false
   }
   if (!isDesktop.value) return
-  // 打开 app 强制更新：启动时检查，有新版本就自动下载、应用并重启。
-  // 已经在运行中的会话不打断（这段只在打开/刷新时执行一次）。
+  // 打开 app 时检查更新：有新版本就弹窗提示，由用户确认后再更新。
+  // 运行中的会话不受影响（这段只在打开/刷新时执行一次）。
   try {
     const r = await desktopApi.updateCheck()
     updateAvailable.value = r.updatable
     if (r.updatable) {
       updateInfo.value = r
-      ElMessage.info(`发现新版本 ${r.latest}，正在自动更新…`)
-      try {
-        const applied = await desktopApi.updateApply()
-        if (applied.applied) {
-          try {
-            await desktopApi.updateRestart()
-            return
-          } catch {
-            // 旧版 App 没有自动重启接口：提示用户重开即可
-            ElMessage.warning('更新已下载，重新打开应用后生效')
-          }
-        }
-      } catch (e) {
-        // 更新失败不阻塞使用：下次打开再试
-        ElMessage.warning(apiErrorMessage(e) || '自动更新失败，可稍后手动检查更新')
-      }
+      updateState.value = 'ready'
+      updateDialog.value = true
     }
   } catch {
     // 没网/清单未发布：静默忽略，不影响使用

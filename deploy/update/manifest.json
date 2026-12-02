@@ -1,5 +1,5 @@
 {
-  "version": "2.2.90",
-  "notes": "含后端的热更包：同步全部后端修复（op身份补全、分钟级延迟推云、自动补绑、分钟级同步、409冲突等）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.90.zip"
+  "version": "2.2.91",
+  "notes": "打开 app 时检查到新版本改为弹窗提示（用户确认后再更新），不再静默自动更新",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.91.zip"
 }
