@@ -39,6 +39,18 @@
 - 打开画布：拉云端最新快照整图覆盖本地；空快照拒绝覆盖；
 - 实时 op：携带 `canvasId`（云端画布 id），发送端/接收端双向校验，跨画布 op 一律丢弃。
 
+## 3.5 生成任务必须保存上游任务号（硬性）
+
+**规则**：今后任何新增的生成模型 / 接口类型（内置 Provider、插件协议、桥接转发），凡是上游返回异步任务号的，**必须持久化到 `generation_job.remote_task_id`**，否则任务失败/应用重启后无法「查询结果」。
+
+实现要求：
+
+- 内置 Provider：提交拿到 taskId 后立即 `request.reportTaskId(taskId)`（JobExecutor 会落库）；
+- 插件协议：`PluginRuntime.generate(...)` 必须传 `onTaskId` 回调（JobExecutor 已接好，新增 provider 模板天然支持）；
+- 任何绕过 `ProviderRequest` / `PluginRuntime` 的新提交路径，都要自己把 taskId 写回 job；
+- 任务中心「查询结果」（`POST /api/jobs/{id}/requery`）依赖它：内置走 `VideoProvider.fetchResult`，插件走 `PluginRuntime.resume`；
+- 生成结果回填节点时，只有资产名含 `#任务号` 的产物才允许覆盖节点 url（防 assetId 错位覆盖）。
+
 ## 4. 发布方式（热更）
 
 完整流程见 [`docs/hot-update.md`](docs/hot-update.md)，要点：
