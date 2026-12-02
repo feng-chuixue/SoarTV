@@ -1,5 +1,5 @@
 {
-  "version": "2.2.69",
-  "notes": "Seedance 2.5 特价两档的清晰度按官方档位：按次 480P/720P/1080P，按秒 480P/720P/1080P/4K",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.69.zip"
+  "version": "2.2.70",
+  "notes": "Seedance 2.5 特价按次只支持 720P（清晰度档位修正）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.70.zip"
 }

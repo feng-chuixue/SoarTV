@@ -1513,7 +1513,7 @@ const BEEFTV_VIDEO_QUALITIES: Record<string, string[]> = {
   'seedance-2.0': ['480P', '720P', '1080P', '4K'],
   'seedance-2.5': ['480P', '720P', '1080P'],
   // 聚创 Seedance 2.5 两档特价（按官方目录 param_schema）：按次只有 480/720/1080，按秒多一档 4K
-  'seedance-2-5-special': ['480P', '720P', '1080P'],
+  'seedance-2-5-special': ['720P'],
   'seedance-2-5-promo': ['480P', '720P', '1080P', '4K'],
   'minimax-h3': ['480P', '768P', '2K', '4K'],
   'minimax-h3-beeftv': ['480P', '768P'],
