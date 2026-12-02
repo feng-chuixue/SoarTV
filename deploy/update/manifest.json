@@ -1,5 +1,5 @@
 {
-  "version": "2.2.82",
-  "notes": "同步版本号统一：云端版本改为「云端最新+1」单调递增，本地保存版本只做乐观锁；去掉误报冲突的 500 检查，只有真的别人推过才提示冲突",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.82.zip"
+  "version": "2.2.83",
+  "notes": "同步竞态加固：保存推快照前等 op 静默窗口；同步状态增加「分叉」判断（云端和本地都有新内容时提示）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.83.zip"
 }

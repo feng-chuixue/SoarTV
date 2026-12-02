@@ -757,6 +757,34 @@ public class CloudBindController {
                 out.put("cloudLatestAt", latest.path("createdAt").asText(null));
                 out.put("cloudLatestBy", latest.path("uploadedBy").asLong());
                 out.put("cloudNodeCount", latest.path("nodeCount").asInt());
+                // 分叉判断：比较云端快照与本地节点 key 集合，两边都各有对方没有的内容 = 分叉
+                try {
+                    JsonNode payloadNode = latest.path("payload");
+                    JsonNode payload = payloadNode.isTextual()
+                            ? objectMapper.readTree(payloadNode.asText()) : payloadNode;
+                    java.util.Set<String> cloudKeys = new java.util.HashSet<>();
+                    for (JsonNode n : payload.path("nodes")) {
+                        String key = n.path("key").asText(null);
+                        if (key != null && !key.isBlank()) {
+                            cloudKeys.add(key);
+                        }
+                    }
+                    java.util.Set<String> localKeys = new java.util.HashSet<>();
+                    for (ProjectDtos.NodeView n : local.nodes()) {
+                        if (n.key() != null) {
+                            localKeys.add(n.key());
+                        }
+                    }
+                    java.util.Set<String> cloudOnly = new java.util.HashSet<>(cloudKeys);
+                    cloudOnly.removeAll(localKeys);
+                    java.util.Set<String> localOnly = new java.util.HashSet<>(localKeys);
+                    localOnly.removeAll(cloudKeys);
+                    out.put("cloudOnly", cloudOnly.size());
+                    out.put("localOnly", localOnly.size());
+                    out.put("diverged", !cloudOnly.isEmpty() && !localOnly.isEmpty());
+                } catch (Exception ignored) {
+                    // 快照解析失败就不给分叉结论
+                }
             } else {
                 out.put("cloudLatest", null);
             }

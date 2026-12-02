@@ -62,9 +62,13 @@ public class CloudSyncService {
     /** canvasId → 去抖任务句柄，重复保存时取消旧任务换新的。 */
     private final Map<Long, ScheduledFuture<?>> pending = new ConcurrentHashMap<>();
 
+    /** 桥接服务：用于保存推快照前等待 op 静默窗口（ObjectProvider 避免与桥接互相依赖）。 */
+    private final org.springframework.beans.factory.ObjectProvider<CloudBridgeService> bridgeProvider;
+
     public CloudSyncService(AppProperties properties, CloudSyncClient client, CanvasMapper canvasMapper,
                             ProjectMapper projectMapper, ProjectService projectService,
-                            CanvasTombstoneService tombstoneService, ObjectMapper objectMapper) {
+                            CanvasTombstoneService tombstoneService, ObjectMapper objectMapper,
+                            org.springframework.beans.factory.ObjectProvider<CloudBridgeService> bridgeProvider) {
         this.properties = properties;
         this.client = client;
         this.canvasMapper = canvasMapper;
@@ -72,6 +76,7 @@ public class CloudSyncService {
         this.projectService = projectService;
         this.tombstoneService = tombstoneService;
         this.objectMapper = objectMapper;
+        this.bridgeProvider = bridgeProvider;
         this.executor = new ScheduledThreadPoolExecutor(1, r -> {
             Thread thread = new Thread(r, "cloud-sync");
             thread.setDaemon(true);
@@ -131,6 +136,8 @@ public class CloudSyncService {
             }
             int latest = latestVersion == null ? 0 : latestVersion;
             int version = latest + 1;
+            // 保存瞬间的竞态：本机可能还有刚收到的 op 没应用完，等一个短静默窗口再取整图
+            awaitOpQuietWindow(canvasId);
             String payload = buildPayload(canvasId);
             int nodeCount = countNodes(payload);
             CloudSyncClient.PushResult pushed = client.pushSnapshotWithBase(
@@ -212,6 +219,8 @@ public class CloudSyncService {
             }
             int latest = latestVersion == null ? 0 : latestVersion;
             int version = latest + 1;
+            // 保存瞬间的竞态：本机可能还有刚收到的 op 没应用完，等一个短静默窗口再取整图
+            awaitOpQuietWindow(canvasId);
             String payload = buildPayload(canvasId);
             int nodeCount = countNodes(payload);
             CloudSyncClient.PushResult pushed = client.pushSnapshotWithBase(
@@ -253,6 +262,28 @@ public class CloudSyncService {
         } catch (Exception ex) {
             log.warn("保存时同步云端失败 canvas={}: {}", canvasId, ex.getMessage());
             throw new IllegalStateException("同步到云端失败，本次保存已取消：" + ex.getMessage(), ex);
+        }
+    }
+
+    /** 保存推快照前等一个 op 静默窗口（≤600ms）：避免用落后一拍的本地视图覆盖对方刚改的节点。 */
+    private void awaitOpQuietWindow(long canvasId) {
+        try {
+            CloudBridgeService bridge = bridgeProvider.getIfAvailable();
+            if (bridge == null) {
+                return;
+            }
+            long last = bridge.lastRemoteOpMillis(canvasId);
+            if (last <= 0) {
+                return;
+            }
+            long quiet = System.currentTimeMillis() - last;
+            if (quiet < 400) {
+                Thread.sleep(Math.min(400 - quiet, 600));
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Exception ignored) {
+            // 拿不到桥接状态就正常推
         }
     }
 

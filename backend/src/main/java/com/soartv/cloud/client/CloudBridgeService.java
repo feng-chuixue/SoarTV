@@ -77,6 +77,8 @@ public class CloudBridgeService {
 
     /** localCanvasId → 桥接连接。绑定时创建，解绑时关闭。 */
     private final Map<Long, Bridge> bridges = new ConcurrentHashMap<>();
+    /** 本机画布最近一次收到云端 op 的时间：保存推快照前等一个静默窗口，避免用落后一拍的视图覆盖对方刚改的内容。 */
+    private final Map<Long, Long> lastRemoteOpMillis = new ConcurrentHashMap<>();
 
     public CloudBridgeService(CloudSyncSettings settings, CloudSyncClient client,
                               CanvasCollabHub hub, RemoteJobMirror remoteJobMirror,
@@ -168,6 +170,11 @@ public class CloudBridgeService {
             }
         }
         return false;
+    }
+
+    /** 最近一次收到云端 op 的时间（毫秒），没有则 0。 */
+    public long lastRemoteOpMillis(long localCanvasId) {
+        return lastRemoteOpMillis.getOrDefault(localCanvasId, 0L);
     }
 
     /** 应用启动 / 绑定后扫描：把所有已绑画布拉起来。 */
@@ -369,6 +376,7 @@ public class CloudBridgeService {
                         // 理论上云端会排除发送者；防万一自家回环
                         return;
                     }
+                    lastRemoteOpMillis.put(localCanvasId, System.currentTimeMillis());
                     JsonNode op = node.get("op");
                     if (op == null || !op.isObject()) {
                         return;

@@ -6029,6 +6029,9 @@ const syncStatus = ref<{
   cloudNodeCount?: number
   localBase?: number
   localNodeCount?: number
+  cloudOnly?: number
+  localOnly?: number
+  diverged?: boolean
   cloudError?: string | null
 } | null>(null)
 const syncBusy = ref(false)
@@ -6044,13 +6047,16 @@ const syncStateText = computed(() => {
   if (s.cloudLatest == null) {
     return '云端还没有快照'
   }
-  if ((s.localBase ?? 0) === s.cloudLatest) {
-    return '已同步'
+  if (s.diverged) {
+    return '分叉：云端和本地都有新内容'
   }
-  if ((s.localBase ?? 0) > s.cloudLatest) {
-    return '本地有新版本待推'
+  if ((s.localOnly ?? 0) > 0) {
+    return '本地有新内容待推'
   }
-  return '云端有更新版本'
+  if ((s.cloudOnly ?? 0) > 0) {
+    return '云端有新内容'
+  }
+  return '已同步'
 })
 
 async function loadSyncStatus() {
