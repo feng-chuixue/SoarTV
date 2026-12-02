@@ -118,34 +118,52 @@ public class CloudSyncService {
         int attempts = failures.getOrDefault(canvasId, 0);
         try {
             long cloudCanvasId = canvas.getCloudCanvasId();
-            int version = canvas.getVersion() == null ? 1 : canvas.getVersion();
+            // 云端版本号统一用「云端最新 + 1」生成（单调递增），本地 canvas.version 只做本地乐观锁，
+            // 两套编号彻底解耦——不会再出现本地 263 / 云端 264 这种错位导致的假冲突。
+            Integer latestVersion = null;
+            try {
+                com.fasterxml.jackson.databind.JsonNode latest = client.latestSnapshot(cloudCanvasId);
+                if (latest != null && latest.hasNonNull("version")) {
+                    latestVersion = latest.path("version").asInt();
+                }
+            } catch (Exception ignored) {
+                // 拉不到最新版本（网络问题）按 0 起步，交给推送结果判断
+            }
+            int latest = latestVersion == null ? 0 : latestVersion;
+            int version = latest + 1;
             String payload = buildPayload(canvasId);
             int nodeCount = countNodes(payload);
-            Integer baseVersion = canvas.getCloudVersion() == null ? 0 : canvas.getCloudVersion();
             CloudSyncClient.PushResult pushed = client.pushSnapshotWithBase(
-                    cloudCanvasId, version, payload, nodeCount, baseVersion);
+                    cloudCanvasId, version, payload, nodeCount, latest);
             if (!pushed.accepted() && pushed.stale()) {
-                // 云端已有别人推的新版本：异步兜底推送不覆盖，等用户主动处理
-                log.info("云端已有新版本，跳过异步推送 canvas={} latest={}", canvasId,
-                        pushed.reason().substring(6));
-                return;
-            }
-            if (!pushed.accepted() && !pushed.reason().contains("duplicate")) {
-                log.warn("异步推送被拒绝 canvas={} reason={}", canvasId, pushed.reason());
-                return;
-            }
-            if (!pushed.accepted()) {
-                CloudSyncClient.PushResult retried = client.pushSnapshotWithBase(
-                        cloudCanvasId, version + 1, payload, nodeCount, baseVersion);
-                if (!retried.accepted()) {
-                    log.warn("异步推送重推仍被拒绝 canvas={} reason={}", canvasId, retried.reason());
-                    return;
+                // 云端在检查之后又被别人推过：重新取最新再推一次
+                Integer newest = null;
+                try {
+                    com.fasterxml.jackson.databind.JsonNode latestNow = client.latestSnapshot(cloudCanvasId);
+                    if (latestNow != null && latestNow.hasNonNull("version")) {
+                        newest = latestNow.path("version").asInt();
+                    }
+                } catch (Exception ignored) {
+                    // 拉不到就按原版本再试
                 }
-                version = version + 1;
+                int retryBase = newest == null ? latest : newest;
+                int retryVersion = retryBase + 1;
+                CloudSyncClient.PushResult retried = client.pushSnapshotWithBase(
+                        cloudCanvasId, retryVersion, payload, nodeCount, retryBase);
+                if (!retried.accepted()) {
+                    if (retried.stale()) {
+                        throw new com.soartv.common.BizException(com.soartv.common.ErrorCode.CANVAS_VERSION_CONFLICT,
+                                "云端已有更新的版本（v" + retried.reason().substring(6) + "），请先载入最新再编辑");
+                    }
+                    throw new IllegalStateException("云端快照推送被拒绝，重推仍失败");
+                }
+                version = retryVersion;
+            } else if (!pushed.accepted()) {
+                throw new IllegalStateException("云端快照推送被拒绝：" + pushed.reason());
             }
+            failures.remove(canvasId);
             canvas.setCloudVersion(version);
             canvasMapper.updateById(canvas);
-            failures.remove(canvasId);
             log.debug("快照已推送 canvas={} cloudCanvas={} version={}", canvasId, cloudCanvasId, version);
         } catch (Exception ex) {
             int next = attempts + 1;
@@ -181,9 +199,8 @@ public class CloudSyncService {
         }
         try {
             long cloudCanvasId = canvas.getCloudCanvasId();
-            int version = canvas.getVersion() == null ? 1 : canvas.getVersion();
-            // 推之前先看云端最新版本：比本地基础新 = 别人（协作者/另一台机器）推过新内容。
-            // 这种情况绝不能静默覆盖，直接把「同步失败」抛回去，由用户决定「载入最新」还是「覆盖保存」。
+            // 云端版本号统一用「云端最新 + 1」生成（单调递增），本地 canvas.version 只做本地乐观锁，
+            // 两套编号彻底解耦——不会再出现本地 263 / 云端 264 这种错位导致的假冲突。
             Integer latestVersion = null;
             try {
                 com.fasterxml.jackson.databind.JsonNode latest = client.latestSnapshot(cloudCanvasId);
@@ -191,39 +208,39 @@ public class CloudSyncService {
                     latestVersion = latest.path("version").asInt();
                 }
             } catch (Exception ignored) {
-                // 拉不到最新版本（网络问题）不阻塞保存，交给后面的推送结果判断
+                // 拉不到最新版本（网络问题）按 0 起步，交给推送结果判断
             }
-            if (latestVersion != null && latestVersion > version) {
-                throw new IllegalStateException("云端已有更新的版本（v" + latestVersion
-                        + "，你本地基础是 v" + version + "），可能别人刚推过内容；"
-                        + "请先「载入最新」确认后再保存");
-            }
+            int latest = latestVersion == null ? 0 : latestVersion;
+            int version = latest + 1;
             String payload = buildPayload(canvasId);
             int nodeCount = countNodes(payload);
-            Integer baseVersion = canvas.getCloudVersion() == null ? 0 : canvas.getCloudVersion();
             CloudSyncClient.PushResult pushed = client.pushSnapshotWithBase(
-                    cloudCanvasId, version, payload, nodeCount, baseVersion);
-            boolean accepted = pushed.accepted();
-            if (!accepted && pushed.stale()) {
-                // 404/409 语义：云端有别人推的新版本 → 走画布冲突流程（前端提示载入最新/覆盖保存）
-                throw new com.soartv.common.BizException(com.soartv.common.ErrorCode.CANVAS_VERSION_CONFLICT,
-                        "云端已有更新的版本（v" + pushed.reason().substring(6) + "），请先载入最新再编辑");
-            }
-            if (!accepted) {
-                // 版本号撞号：各端版本号各自自增，云端可能已有同版本快照（内容不同）被去重跳过。
-                // 版本号只用于去重、内容以最新插入为准，+1 重推确保内容真的进云端，
-                // 不能让「本地显示已保存、云端其实没更新」这种静默失败发生。
-                int retryVersion = version + 1;
+                    cloudCanvasId, version, payload, nodeCount, latest);
+            if (!pushed.accepted() && pushed.stale()) {
+                // 云端在检查之后又被别人推过：重新取最新再推一次
+                Integer newest = null;
+                try {
+                    com.fasterxml.jackson.databind.JsonNode latestNow = client.latestSnapshot(cloudCanvasId);
+                    if (latestNow != null && latestNow.hasNonNull("version")) {
+                        newest = latestNow.path("version").asInt();
+                    }
+                } catch (Exception ignored) {
+                    // 拉不到就按原版本再试
+                }
+                int retryBase = newest == null ? latest : newest;
+                int retryVersion = retryBase + 1;
                 CloudSyncClient.PushResult retried = client.pushSnapshotWithBase(
-                        cloudCanvasId, retryVersion, payload, nodeCount, baseVersion);
+                        cloudCanvasId, retryVersion, payload, nodeCount, retryBase);
                 if (!retried.accepted()) {
                     if (retried.stale()) {
                         throw new com.soartv.common.BizException(com.soartv.common.ErrorCode.CANVAS_VERSION_CONFLICT,
                                 "云端已有更新的版本（v" + retried.reason().substring(6) + "），请先载入最新再编辑");
                     }
-                    throw new IllegalStateException("云端快照版本冲突，重推仍被拒绝");
+                    throw new IllegalStateException("云端快照推送被拒绝，重推仍失败");
                 }
-                log.info("快照版本撞号已重推 canvas={} version={} -> {}", canvasId, version, retryVersion);
+                version = retryVersion;
+            } else if (!pushed.accepted()) {
+                throw new IllegalStateException("云端快照推送被拒绝：" + pushed.reason());
             }
             failures.remove(canvasId);
             canvas.setCloudVersion(version);

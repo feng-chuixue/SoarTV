@@ -1,5 +1,5 @@
 {
-  "version": "2.2.81",
-  "notes": "修复每次进入画布报「服务器开小差了」：云端拉取覆盖本地不再触发推云（避免旧 base 撞云端最新版本）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.81.zip"
+  "version": "2.2.82",
+  "notes": "同步版本号统一：云端版本改为「云端最新+1」单调递增，本地保存版本只做乐观锁；去掉误报冲突的 500 检查，只有真的别人推过才提示冲突",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.82.zip"
 }
