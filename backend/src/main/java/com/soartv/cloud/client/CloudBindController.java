@@ -860,6 +860,13 @@ public class CloudBindController {
         if (nodes.isEmpty() && !local.nodes().isEmpty()) {
             throw new BizException(ErrorCode.BAD_REQUEST, "云端最新快照为空，拒绝用它覆盖本地画布（可能是异常版本）");
         }
+        // 防误覆盖：云端快照的节点比本地还少，说明本地有云端还没收到的内容（生成结果/离线编辑），
+        // 直接用旧云端版本覆盖会把本地成果吃掉。让用户先保存（推上去）或手动确认覆盖。
+        if (nodes.size() < local.nodes().size()) {
+            throw new BizException(ErrorCode.BAD_REQUEST,
+                    "云端最新快照（" + nodes.size() + " 个节点）比本地（" + local.nodes().size()
+                            + " 个节点）少，已拒绝覆盖；请先保存本地内容，或确认后手动覆盖");
+        }
         JsonNode viewportNode = payload.path("viewport");
         String viewport;
         try {

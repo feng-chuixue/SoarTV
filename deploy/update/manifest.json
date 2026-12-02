@@ -1,5 +1,5 @@
 {
-  "version": "2.2.73",
-  "notes": "任务中心：已完成任务也支持「查询结果」，把产物重新写回画布节点并推云端快照",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.73.zip"
+  "version": "2.2.74",
+  "notes": "同步安全：保存推云前先比对云端最新版本（别人推过则拒绝覆盖、提示先载入最新）；打开画布对齐时云端节点比本地少则拒绝覆盖",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.74.zip"
 }

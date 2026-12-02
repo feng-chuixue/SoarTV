@@ -119,6 +119,22 @@ public class CloudSyncService {
         try {
             long cloudCanvasId = canvas.getCloudCanvasId();
             int version = canvas.getVersion() == null ? 1 : canvas.getVersion();
+            // 推之前先看云端最新版本：比本地基础新 = 别人（协作者/另一台机器）推过新内容。
+            // 这种情况绝不能静默覆盖，直接把「同步失败」抛回去，由用户决定「载入最新」还是「覆盖保存」。
+            Integer latestVersion = null;
+            try {
+                com.fasterxml.jackson.databind.JsonNode latest = client.latestSnapshot(cloudCanvasId);
+                if (latest != null && latest.hasNonNull("version")) {
+                    latestVersion = latest.path("version").asInt();
+                }
+            } catch (Exception ignored) {
+                // 拉不到最新版本（网络问题）不阻塞保存，交给后面的推送结果判断
+            }
+            if (latestVersion != null && latestVersion > version) {
+                throw new IllegalStateException("云端已有更新的版本（v" + latestVersion
+                        + "，你本地基础是 v" + version + "），可能别人刚推过内容；"
+                        + "请先「载入最新」确认后再保存");
+            }
             String payload = buildPayload(canvasId);
             int nodeCount = countNodes(payload);
             client.pushSnapshot(cloudCanvasId, version, payload, nodeCount);
@@ -159,6 +175,22 @@ public class CloudSyncService {
         try {
             long cloudCanvasId = canvas.getCloudCanvasId();
             int version = canvas.getVersion() == null ? 1 : canvas.getVersion();
+            // 推之前先看云端最新版本：比本地基础新 = 别人（协作者/另一台机器）推过新内容。
+            // 这种情况绝不能静默覆盖，直接把「同步失败」抛回去，由用户决定「载入最新」还是「覆盖保存」。
+            Integer latestVersion = null;
+            try {
+                com.fasterxml.jackson.databind.JsonNode latest = client.latestSnapshot(cloudCanvasId);
+                if (latest != null && latest.hasNonNull("version")) {
+                    latestVersion = latest.path("version").asInt();
+                }
+            } catch (Exception ignored) {
+                // 拉不到最新版本（网络问题）不阻塞保存，交给后面的推送结果判断
+            }
+            if (latestVersion != null && latestVersion > version) {
+                throw new IllegalStateException("云端已有更新的版本（v" + latestVersion
+                        + "，你本地基础是 v" + version + "），可能别人刚推过内容；"
+                        + "请先「载入最新」确认后再保存");
+            }
             String payload = buildPayload(canvasId);
             int nodeCount = countNodes(payload);
             boolean accepted = client.pushSnapshot(cloudCanvasId, version, payload, nodeCount);
