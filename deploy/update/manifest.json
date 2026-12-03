@@ -1,5 +1,5 @@
 {
-  "version": "2.2.119",
-  "notes": "修复保存被云端拒绝(duplicate)导致本地不落库、拉取云端后无变化；云端历史版本支持分页查看",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.119.zip"
+  "version": "2.2.120",
+  "notes": "云端历史版本保留 200 版（原 20 版），分页每页 10 版",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.120.zip"
 }
