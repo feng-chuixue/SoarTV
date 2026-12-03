@@ -2826,6 +2826,14 @@ async function autoCloudAlign() {
   }
   cloudAlignRunning = true
   try {
+    // 进入画布先对比云端版本与本地版本：只有云端更新才拉取，避免本地新内容被旧云端覆盖
+    const status = await desktopApi.cloudSyncStatus(canvasId.value)
+    const cloudLatest = status.cloudLatest ?? null
+    const localBase = status.localBase ?? 0
+    if (cloudLatest == null || cloudLatest <= localBase) {
+      cloudAlignDone = true
+      return
+    }
     const r = await desktopApi.cloudMergeSnapshot(canvasId.value)
     cloudAlignDone = true
     // 对齐内部会给本地版本 +1：把前端基准同步过来，否则下一次保存会被误判成冲突

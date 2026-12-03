@@ -1,5 +1,5 @@
 {
-  "version": "2.2.105",
-  "notes": "桥接加入云端房间时若历史过期（resync），自动拉最新整图补齐之前错过的 op",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.105.zip"
+  "version": "2.2.106",
+  "notes": "进入画布先对比云端/本地版本：云端更新才拉取，本地领先不覆盖",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.106.zip"
 }
