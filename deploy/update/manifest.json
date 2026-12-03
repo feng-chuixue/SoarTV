@@ -1,5 +1,5 @@
 {
-  "version": "2.2.127",
-  "notes": "保存冲突自动重试成功后不再弹提示（静默完成）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.127.zip"
+  "version": "2.2.128",
+  "notes": "任务中心播放弹窗与画布产物预览按媒体实际尺寸显示（视频/图片），竖屏不再两侧留白",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.128.zip"
 }
