@@ -1,5 +1,5 @@
 {
-  "version": "2.2.113",
-  "notes": "融合规则：同节点两边不同时原节点完全不动（提示词/数据不碰），另建「（云端版）」副本节点各存各的；16-1 已恢复原数据并单独建对方版本节点",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.113.zip"
+  "version": "2.2.114",
+  "notes": "融合按节点内容修改时间判断：本地落后用云端（不建副本）、本地更新保留并建副本、仅位置差异不算修改",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.114.zip"
 }

@@ -2036,6 +2036,7 @@ async function load() {
     hydrated = false
     await nextTick()
     hydrated = true
+    primeContentFingerprints()
     // 老音频节点是 16:9 建的：加载后统一到 21:9（图形数据会随这次加载自动保存）
     normalizeAudioNodeSizes()
     suppressHistory = true
@@ -2263,6 +2264,37 @@ function edgeDtoOf(edge: any) {
     targetHandle: (edge.targetHandle as string) ?? null,
     label: typeof edge.label === 'string' ? edge.label : null,
     data: null
+  }
+}
+
+/** 节点内容指纹（不含位置/状态/进度）：只有内容变化才更新 updatedAt，移动不算操作记录。 */
+const contentFingerprints = new Map<string, string>()
+function contentFingerprint(node: any): string {
+  const data = node?.data ?? {}
+  const { updatedAt, updatedBy, status, progress, error, jobId, genStage, ...rest } = data
+  return JSON.stringify(rest)
+}
+function primeContentFingerprints() {
+  contentFingerprints.clear()
+  for (const node of nodes.value) {
+    contentFingerprints.set(node.id, contentFingerprint(node))
+  }
+}
+function stampContentUpdates() {
+  const now = Date.now()
+  const me = creatorTag()
+  for (const node of nodes.value) {
+    const fingerprint = contentFingerprint(node)
+    const previous = contentFingerprints.get(node.id)
+    if (previous === undefined) {
+      contentFingerprints.set(node.id, fingerprint)
+      continue
+    }
+    if (previous !== fingerprint) {
+      contentFingerprints.set(node.id, fingerprint)
+      node.data.updatedAt = now
+      node.data.updatedBy = me
+    }
   }
 }
 

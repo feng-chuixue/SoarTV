@@ -387,8 +387,26 @@ public class CloudSyncService {
                     String a = objectMapper.writeValueAsString(localNode);
                     String b = objectMapper.writeValueAsString(cloudNode);
                     if (!a.equals(b)) {
-                        // 修改分叉：原节点保持不动（数据/提示词一律不碰），
-                        // 另建一个副本节点保存云端的版本，两个节点各存各的。
+                        // 按节点的「内容修改时间」判断谁改过（移动/缩放不写这个时间，不算修改）：
+                        // - 时间相同：只是位置等非内容差异 → 保留本地，不建副本；
+                        // - 本地更旧：本地只是落后 → 直接用云端覆盖本地；
+                        // - 本地更新：本地改过 → 保留本地，云端版另建副本。
+                        JsonNode localData = objectMapper.valueToTree(localNode.data());
+                        JsonNode cloudData = objectMapper.valueToTree(cloudNode.data());
+                        long localTs = localData.path("updatedAt").asLong(0);
+                        long cloudTs = cloudData.path("updatedAt").asLong(0);
+                        if (localTs == cloudTs) {
+                            continue;
+                        }
+                        if (localTs < cloudTs) {
+                            for (int i = 0; i < merged.size(); i++) {
+                                if (localNode.key().equals(merged.get(i).key())) {
+                                    merged.set(i, cloudNode);
+                                    break;
+                                }
+                            }
+                            continue;
+                        }
                         String copyKey = cloudNode.key() + "-cloud";
                         if (!keys.contains(copyKey)) {
                             String title = (cloudNode.title() == null || cloudNode.title().isBlank()
