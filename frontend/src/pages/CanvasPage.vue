@@ -1822,11 +1822,21 @@ onBeforeUnmount(() => {
     clearInterval(cloudPullTimer)
     cloudPullTimer = null
   }
-  // 离开画布：先把没保存的改动落本地，再立即同步到云端（不等分钟级延迟推送）
+  // 离开画布：只有本地库没被外部改过（版本与前端基准一致）才把未保存改动写回，
+  // 否则页面里可能是旧内容（比如云端/别处已清理过），保存会把旧数据又推回去。
+  // 推送云端时以库里的最新数据为准，不拿旧内存覆盖。
   if (hydrated && canEdit.value) {
     void (async () => {
       try {
-        if (saveState.value === 'dirty') {
+        let libraryVersion: number | null = null
+        try {
+          const detail = await canvasApi.detail(canvasId.value)
+          libraryVersion = detail?.canvas?.version ?? null
+        } catch {
+          // 拿不到库版本：保守起见不写回旧内存
+        }
+        const sameBase = libraryVersion != null && libraryVersion === canvasVersion.value
+        if (saveState.value === 'dirty' && sameBase) {
           await save()
         }
         if (isCollabProject.value) {
