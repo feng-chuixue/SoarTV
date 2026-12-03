@@ -2793,8 +2793,22 @@ async function checkCloudPull() {
       return
     }
     // 本地版本落后于云端：直接拉取最新覆盖本地（云端权威），再刷新画布
-    await desktopApi.cloudMergeSnapshot(canvasId.value)
-    await load()
+    // 拉取期间给出进度提示，避免用户看到画布突然变化不知道发生了什么
+    openProgress.active = true
+    openProgress.phase = '拉取云端更新'
+    openProgress.percent = 30
+    try {
+      await desktopApi.cloudMergeSnapshot(canvasId.value)
+      openProgress.phase = '刷新画布'
+      openProgress.percent = 85
+      await load()
+      openProgress.percent = 100
+      openProgress.phase = '完成'
+    } finally {
+      setTimeout(() => {
+        openProgress.active = false
+      }, 300)
+    }
   } catch {
     // 云端暂不可达：下一轮再试
   }

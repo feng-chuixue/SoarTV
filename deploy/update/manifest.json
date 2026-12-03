@@ -1,5 +1,5 @@
 {
-  "version": "2.2.103",
-  "notes": "本地版本落后云端就直接自动拉取（不再等分叉判断），每 2 分钟检查一次",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.103.zip"
+  "version": "2.2.104",
+  "notes": "自动拉取云端更新时显示进度条（拉取云端更新→刷新画布→完成）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.104.zip"
 }
