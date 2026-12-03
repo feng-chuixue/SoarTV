@@ -289,6 +289,7 @@ public class CloudSyncService {
             failures.remove(canvasId);
             canvas.setCloudVersion(version);
             canvas.setCloudPushedVersion(canvas.getVersion());
+            canvas.setSyncBase(buildSyncBase(canvasId));
             canvasMapper.updateById(canvas);
             log.debug("保存时同步云端成功 canvas={} cloudCanvas={} version={}", canvasId, cloudCanvasId, version);
         } catch (com.soartv.common.BizException ex) {
@@ -298,6 +299,22 @@ public class CloudSyncService {
         } catch (Exception ex) {
             log.warn("保存时同步云端失败 canvas={}: {}", canvasId, ex.getMessage());
             throw new IllegalStateException("同步到云端失败，本次保存已取消：" + ex.getMessage(), ex);
+        }
+    }
+
+    /** 当前本地各节点的内容时间戳快照（同步成功后存为下一次的基线）。 */
+    private String buildSyncBase(long canvasId) {
+        try {
+            Canvas canvas = canvasMapper.selectById(canvasId);
+            ProjectDtos.CanvasDetail detail = projectService.getCanvas(ownerId(canvas), canvasId);
+            ObjectNode base = objectMapper.createObjectNode();
+            for (ProjectDtos.NodeView node : detail.nodes()) {
+                long ts = objectMapper.valueToTree(node.data()).path("updatedAt").asLong(0);
+                base.put(node.key(), ts);
+            }
+            return objectMapper.writeValueAsString(base);
+        } catch (Exception ex) {
+            return null;
         }
     }
 
@@ -355,8 +372,8 @@ public class CloudSyncService {
                 return;
             }
             int cloudVersion = latest.path("version").asInt(0);
-            int base = canvas.getCloudVersion() == null ? 0 : canvas.getCloudVersion();
-            if (cloudVersion <= base) {
+            int baseVersion = canvas.getCloudVersion() == null ? 0 : canvas.getCloudVersion();
+            if (cloudVersion <= baseVersion) {
                 return;
             }
             JsonNode payloadNode = latest.path("payload");
@@ -370,6 +387,16 @@ public class CloudSyncService {
                     payload.path("edges"), new com.fasterxml.jackson.core.type.TypeReference<java.util.List<ProjectDtos.EdgeView>>() { });
             Long owner = ownerId(canvas);
             ProjectDtos.CanvasDetail local = projectService.getCanvas(owner, canvasId);
+            // 上次同步时各节点的内容时间戳基线
+            java.util.Map<String, Long> syncBase = new java.util.HashMap<>();
+            if (canvas.getSyncBase() != null && !canvas.getSyncBase().isBlank()) {
+                try {
+                    JsonNode baseNode = objectMapper.readTree(canvas.getSyncBase());
+                    baseNode.fields().forEachRemaining(e -> syncBase.put(e.getKey(), e.getValue().asLong(0)));
+                } catch (Exception ignored) {
+                    // 基线解析失败：按“都没改”处理
+                }
+            }
             java.util.List<ProjectDtos.NodeView> merged = new java.util.ArrayList<>(local.nodes());
             java.util.Map<String, ProjectDtos.NodeView> localByKey = new java.util.HashMap<>();
             java.util.Set<String> keys = new java.util.HashSet<>();
@@ -379,50 +406,58 @@ public class CloudSyncService {
             }
             int conflicts = 0;
             for (ProjectDtos.NodeView cloudNode : cloudNodes) {
-                if (cloudNode.key() == null || keys.contains(cloudNode.key())) {
-                    if (cloudNode.key() == null) {
-                        continue;
-                    }
-                    ProjectDtos.NodeView localNode = localByKey.get(cloudNode.key());
-                    String a = objectMapper.writeValueAsString(localNode);
-                    String b = objectMapper.writeValueAsString(cloudNode);
-                    if (!a.equals(b)) {
-                        // 按节点的「内容修改时间」判断谁改过（移动/缩放不写这个时间，不算修改）：
-                        // - 时间相同：只是位置等非内容差异 → 保留本地，不建副本；
-                        // - 本地更旧：本地只是落后 → 直接用云端覆盖本地；
-                        // - 本地更新：本地改过 → 保留本地，云端版另建副本。
-                        JsonNode localData = objectMapper.valueToTree(localNode.data());
-                        JsonNode cloudData = objectMapper.valueToTree(cloudNode.data());
-                        long localTs = localData.path("updatedAt").asLong(0);
-                        long cloudTs = cloudData.path("updatedAt").asLong(0);
-                        if (localTs == cloudTs) {
-                            continue;
-                        }
-                        if (localTs < cloudTs) {
-                            for (int i = 0; i < merged.size(); i++) {
-                                if (localNode.key().equals(merged.get(i).key())) {
-                                    merged.set(i, cloudNode);
-                                    break;
-                                }
-                            }
-                            continue;
-                        }
-                        String copyKey = cloudNode.key() + "-cloud";
-                        if (!keys.contains(copyKey)) {
-                            String title = (cloudNode.title() == null || cloudNode.title().isBlank()
-                                    ? cloudNode.type() : cloudNode.title()) + "（云端版）";
-                            merged.add(new ProjectDtos.NodeView(copyKey, cloudNode.type(), title,
-                                    cloudNode.x() + 48, cloudNode.y() + 48, cloudNode.width(), cloudNode.height(),
-                                    cloudNode.zIndex(), cloudNode.status(), cloudNode.data()));
-                            keys.add(copyKey);
-                            conflicts++;
+                if (cloudNode.key() == null) {
+                    continue;
+                }
+                ProjectDtos.NodeView localNode = localByKey.get(cloudNode.key());
+                if (localNode == null) {
+                    // 云端新增（本地没有）：并集保留
+                    merged.add(cloudNode);
+                    keys.add(cloudNode.key());
+                    continue;
+                }
+                String a = objectMapper.writeValueAsString(localNode);
+                String b = objectMapper.writeValueAsString(cloudNode);
+                if (a.equals(b)) {
+                    continue;
+                }
+                JsonNode localData = objectMapper.valueToTree(localNode.data());
+                JsonNode cloudData = objectMapper.valueToTree(cloudNode.data());
+                long localTs = localData.path("updatedAt").asLong(0);
+                long cloudTs = cloudData.path("updatedAt").asLong(0);
+                long baseTs = syncBase.getOrDefault(localNode.key(), 0L);
+                boolean localChanged = localTs != baseTs;
+                boolean cloudChanged = cloudTs != baseTs;
+                if (!localChanged && !cloudChanged) {
+                    continue; // 仅位置等非内容差异：保留本地
+                }
+                if (!localChanged) {
+                    // 只有云端改过：用云端覆盖本地
+                    for (int i = 0; i < merged.size(); i++) {
+                        if (localNode.key().equals(merged.get(i).key())) {
+                            merged.set(i, cloudNode);
+                            break;
                         }
                     }
                     continue;
                 }
-                merged.add(cloudNode);
-                keys.add(cloudNode.key());
+                if (!cloudChanged) {
+                    // 只有本地改过：保留本地（推送阶段上传云端）
+                    continue;
+                }
+                // 两边都改过：融合——本地保留 + 云端版副本
+                String copyKey = cloudNode.key() + "-cloud";
+                if (!keys.contains(copyKey)) {
+                    String title = (cloudNode.title() == null || cloudNode.title().isBlank()
+                            ? cloudNode.type() : cloudNode.title()) + "（云端版）";
+                    merged.add(new ProjectDtos.NodeView(copyKey, cloudNode.type(), title,
+                            cloudNode.x() + 48, cloudNode.y() + 48, cloudNode.width(), cloudNode.height(),
+                            cloudNode.zIndex(), cloudNode.status(), cloudNode.data()));
+                    keys.add(copyKey);
+                    conflicts++;
+                }
             }
+            // 边：并集（本地 + 云端）
             java.util.List<ProjectDtos.EdgeView> mergedEdges = new java.util.ArrayList<>(local.edges());
             java.util.Set<String> edgeKeys = new java.util.HashSet<>();
             for (ProjectDtos.EdgeView edge : local.edges()) {
@@ -435,8 +470,8 @@ public class CloudSyncService {
                 }
             }
             if (merged.size() == local.nodes().size() && mergedEdges.size() == local.edges().size()) {
-                // 云端多出来的节点/边都已在本地：只更新 base，不重写本地
                 canvas.setCloudVersion(cloudVersion);
+                canvas.setSyncBase(buildSyncBase(canvasId));
                 canvasMapper.updateById(canvas);
                 return;
             }
@@ -444,6 +479,7 @@ public class CloudSyncService {
             projectService.saveGraph(owner, canvasId,
                     new ProjectDtos.SaveGraphRequest(merged, mergedEdges, viewport, null), false);
             canvas.setCloudVersion(cloudVersion);
+            canvas.setSyncBase(buildSyncBase(canvasId));
             canvasMapper.updateById(canvas);
             log.info("云端分叉已自动融合 canvas={} 本地节点={} 合并后={} 冲突副本={}",
                     canvasId, local.nodes().size(), merged.size(), conflicts);

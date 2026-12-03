@@ -1,5 +1,5 @@
 {
-  "version": "2.2.114",
-  "notes": "融合按节点内容修改时间判断：本地落后用云端（不建副本）、本地更新保留并建副本、仅位置差异不算修改",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.114.zip"
+  "version": "2.2.115",
+  "notes": "融合规则按同步基线判断：只本地改→保留本地上传；只云端改→云端覆盖；两边都改→融合建副本；移动不算修改",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.115.zip"
 }

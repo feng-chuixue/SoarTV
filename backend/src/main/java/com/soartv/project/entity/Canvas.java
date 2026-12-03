@@ -21,6 +21,8 @@ public class Canvas {
     private Integer cloudVersion;
     /** 上次推云时本地的 canvas.version：相同说明推完之后本地没再改过，连接/启动时不必再推一版 */
     private Integer cloudPushedVersion;
+    /** 上次同步成功时各节点的内容时间戳（JSON: nodeKey → updatedAt），用于判断“谁改过” */
+    private String syncBase;
     private String name;
     private String viewport;
     private Integer sort;
