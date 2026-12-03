@@ -426,6 +426,19 @@ public class CloudSyncService {
                 long localTs = localData.path("updatedAt").asLong(0);
                 long cloudTs = cloudData.path("updatedAt").asLong(0);
                 long baseTs = syncBase.getOrDefault(localNode.key(), 0L);
+                if (baseTs == 0) {
+                    // 没有同步基线（老数据/刚升级/首次同步）：按时间戳直接比，绝不建副本，
+                    // 避免把“本地本来就没改”误判成两边都改（历史副本就是这么来的）。
+                    if (cloudTs > localTs) {
+                        for (int i = 0; i < merged.size(); i++) {
+                            if (localNode.key().equals(merged.get(i).key())) {
+                                merged.set(i, cloudNode);
+                                break;
+                            }
+                        }
+                    }
+                    continue;
+                }
                 boolean localChanged = localTs != baseTs;
                 boolean cloudChanged = cloudTs != baseTs;
                 if (!localChanged && !cloudChanged) {

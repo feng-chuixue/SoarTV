@@ -1,5 +1,5 @@
 {
-  "version": "2.2.116",
-  "notes": "离开画布不再用旧页面内容覆盖：本地库被外部改过时跳过写回，推送以库里最新为准",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.116.zip"
+  "version": "2.2.117",
+  "notes": "修复融合误判：没有同步基线时按时间戳直接比、绝不建副本；只有存在基线且两边都改才融合建副本",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.117.zip"
 }
