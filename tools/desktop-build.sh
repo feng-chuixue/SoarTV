@@ -28,7 +28,8 @@ fi
 if [ -z "${SKIP_BACKEND:-}" ]; then
   echo "==> 1/4 打包后端 jar"
   # 依赖已在本地仓库时可用 MVN_OFFLINE=1 跳过联网检查（CI 上不要设）
-  mvn_args="package -DskipTests"
+  # 必须 clean：迁移脚本改名后 target/classes 会残留旧文件，打进 jar 会导致 Flyway 重号、后端启动失败
+mvn_args="clean package -DskipTests"
   if [ -n "${MVN_OFFLINE:-}" ]; then
     mvn_args="-o $mvn_args"
   fi

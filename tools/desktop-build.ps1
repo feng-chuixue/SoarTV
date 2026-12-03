@@ -61,8 +61,11 @@ if (-not $SkipBackend) {
     Write-Host '==> 1/4 打包后端 jar'
     Push-Location $backend
     try {
-        if ($env:MVN_OFFLINE) { $mvnArgs = @('-o', '-q', 'package', '-DskipTests') }
-        else { $mvnArgs = @('-q', 'package', '-DskipTests') }
+        # 必须 clean：迁移脚本改名/删除后 target/classes 会残留旧文件，
+        # 打进 jar 后 Flyway 报 "Found more than one migration with version X"，
+        # 后端直接启动失败（2.2.121 事故根因）。
+        if ($env:MVN_OFFLINE) { $mvnArgs = @('-o', '-q', 'clean', 'package', '-DskipTests') }
+        else { $mvnArgs = @('-q', 'clean', 'package', '-DskipTests') }
         & mvn @mvnArgs
         if ($LASTEXITCODE -ne 0) { throw "mvn 打包失败（退出码 $LASTEXITCODE）" }
     } finally {

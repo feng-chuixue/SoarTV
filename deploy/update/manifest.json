@@ -1,5 +1,5 @@
 {
-  "version": "2.2.122",
-  "notes": "修复热更包内残留旧迁移脚本导致后端启动失败（2.2.121）；协同进入先拉云端再同步；云端同步改内容指纹判重",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.122.zip"
+  "version": "2.2.123",
+  "notes": "新增个人中心（修改昵称与密码）；修复协同冲突提示误报并自动合并不同节点的保存；任务中心播放改为弹窗；提示词面板音频/视频参考点击播放",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.123.zip"
 }
