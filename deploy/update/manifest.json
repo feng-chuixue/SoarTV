@@ -1,5 +1,5 @@
 {
-  "version": "2.2.124",
-  "notes": "项目库自动完成已批准的加入申请：提交后记住邀请码，批准后自动创建协作项目，无需重新输入",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.124.zip"
+  "version": "2.2.125",
+  "notes": "修复新成员加入后首次保存误报「画布已被其他成员修改」：承接云端画布时对齐版本与内容基线",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.125.zip"
 }
