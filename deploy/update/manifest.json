@@ -1,5 +1,5 @@
 {
-  "version": "2.2.112",
-  "notes": "融合规则改为合并版本列表：同一节点两边内容不同时把云端版 url 追加进版本（去重），不再建「（云端版）」副本节点",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.112.zip"
+  "version": "2.2.113",
+  "notes": "融合规则：同节点两边不同时原节点完全不动（提示词/数据不碰），另建「（云端版）」副本节点各存各的；16-1 已恢复原数据并单独建对方版本节点",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.113.zip"
 }
