@@ -1,5 +1,5 @@
 {
-  "version": "2.2.129",
-  "notes": "修复协同两端墓碑互相覆盖：只用比云端快照更新的墓碑，避免另一端旧墓碑删掉新建节点、版本来回膨胀",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.129.zip"
+  "version": "2.2.130",
+  "notes": "对方保存后自动拉取同步；拉取时合并墓碑（版本不再来回膨胀）；本地有未推改动时不再整图覆盖",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.130.zip"
 }
