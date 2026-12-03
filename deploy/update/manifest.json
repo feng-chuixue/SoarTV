@@ -1,5 +1,5 @@
 {
-  "version": "2.2.120",
-  "notes": "云端历史版本保留 200 版（原 20 版），分页每页 10 版",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.120.zip"
+  "version": "2.2.121",
+  "notes": "云端同步改内容指纹判重（相同内容不推、不产生新版本）；协同进入先拉云端再同步；无同步基线时融合云端优先",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.121.zip"
 }
