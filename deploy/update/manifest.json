@@ -1,5 +1,5 @@
 {
-  "version": "2.2.110",
-  "notes": "离开画布时先把未保存改动落本地，再立即同步整图到云端（不等分钟级延迟）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.110.zip"
+  "version": "2.2.111",
+  "notes": "离开画布/手动推送不再覆盖云端：pushNowSync 内部先融合云端分叉再推合并结果",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.111.zip"
 }

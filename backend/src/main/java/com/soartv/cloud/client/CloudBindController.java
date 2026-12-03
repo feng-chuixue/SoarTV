@@ -802,15 +802,7 @@ public class CloudBindController {
         if (canvas.getCloudCanvasId() == null) {
             throw new BizException(ErrorCode.BAD_REQUEST, "这张画布没有绑定云端");
         }
-        try {
-            JsonNode latest = client.latestSnapshot(canvas.getCloudCanvasId());
-            if (latest != null && latest.hasNonNull("version")) {
-                canvas.setCloudVersion(latest.path("version").asInt());
-                canvasMapper.updateById(canvas);
-            }
-        } catch (Exception ignored) {
-            // 拉不到最新版本按原基础推，失败会明确报错
-        }
+        // 不强制覆盖：pushNowSync 内部会先做云端分叉融合，再推合并结果
         syncService.pushNowSync(canvasId);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("pushed", true);

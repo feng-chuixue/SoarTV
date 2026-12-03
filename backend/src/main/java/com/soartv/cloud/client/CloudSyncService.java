@@ -238,6 +238,8 @@ public class CloudSyncService {
             return;
         }
         try {
+            // 推之前先融合云端分叉（与后台推送同一规则），绝不直接覆盖别人内容
+            mergeWithCloudIfDiverged(canvasId, canvas);
             long cloudCanvasId = canvas.getCloudCanvasId();
             // 云端版本号统一用「云端最新 + 1」生成（单调递增），本地 canvas.version 只做本地乐观锁，
             // 两套编号彻底解耦——不会再出现本地 263 / 云端 264 这种错位导致的假冲突。
