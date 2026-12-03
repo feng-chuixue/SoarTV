@@ -1,5 +1,5 @@
 {
-  "version": "2.2.123",
-  "notes": "新增个人中心（修改昵称与密码）；修复协同冲突提示误报并自动合并不同节点的保存；任务中心播放改为弹窗；提示词面板音频/视频参考点击播放",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.123.zip"
+  "version": "2.2.124",
+  "notes": "项目库自动完成已批准的加入申请：提交后记住邀请码，批准后自动创建协作项目，无需重新输入",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.124.zip"
 }
