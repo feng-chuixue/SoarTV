@@ -299,6 +299,40 @@ public class CloudSyncService {
         }
     }
 
+    /** 云房间历史太旧（resync=true）：直接拉云端最新整图覆盖本地，补上漏掉的实时 op。 */
+    public void pullLatest(long canvasId) {
+        try {
+            Canvas canvas = canvasMapper.selectById(canvasId);
+            if (canvas == null || canvas.getCloudCanvasId() == null) {
+                return;
+            }
+            JsonNode latest = client.latestSnapshot(canvas.getCloudCanvasId());
+            if (latest == null) {
+                return;
+            }
+            JsonNode payloadNode = latest.path("payload");
+            JsonNode payload = payloadNode.isTextual() ? objectMapper.readTree(payloadNode.asText()) : payloadNode;
+            if (!payload.path("nodes").isArray()) {
+                return;
+            }
+            java.util.List<ProjectDtos.NodeView> nodes = objectMapper.convertValue(
+                    payload.path("nodes"), new com.fasterxml.jackson.core.type.TypeReference<java.util.List<ProjectDtos.NodeView>>() { });
+            java.util.List<ProjectDtos.EdgeView> edges = objectMapper.convertValue(
+                    payload.path("edges"), new com.fasterxml.jackson.core.type.TypeReference<java.util.List<ProjectDtos.EdgeView>>() { });
+            Long owner = ownerId(canvas);
+            String viewport = payload.path("viewport").isMissingNode() || payload.path("viewport").isNull()
+                    ? null : (payload.path("viewport").isValueNode() ? payload.path("viewport").asText()
+                    : objectMapper.writeValueAsString(payload.path("viewport")));
+            projectService.saveGraph(owner, canvasId,
+                    new ProjectDtos.SaveGraphRequest(nodes, edges, viewport, null), false);
+            canvas.setCloudVersion(latest.path("version").asInt(0));
+            canvasMapper.updateById(canvas);
+            log.info("云房间历史过期，已拉取最新整图 canvas={} nodes={}", canvasId, nodes.size());
+        } catch (Exception ex) {
+            log.warn("拉取最新整图失败 canvas={}: {}", canvasId, ex.getMessage());
+        }
+    }
+
     /**
      * 自动融合：云端版本比本地 base 新（说明别人推过内容）时，把本地与云端合并。
      *

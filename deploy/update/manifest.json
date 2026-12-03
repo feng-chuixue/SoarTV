@@ -1,5 +1,5 @@
 {
-  "version": "2.2.104",
-  "notes": "自动拉取云端更新时显示进度条（拉取云端更新→刷新画布→完成）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.104.zip"
+  "version": "2.2.105",
+  "notes": "桥接加入云端房间时若历史过期（resync），自动拉最新整图补齐之前错过的 op",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.105.zip"
 }

@@ -369,7 +369,20 @@ public class CloudBridgeService {
             JsonNode node = objectMapper.readTree(message);
             String type = node.path("t").asText("");
             switch (type) {
-                case "welcome" -> cloudSeq.set(node.path("seq").asLong(cloudSeq.get()));
+                case "welcome" -> {
+                    cloudSeq.set(node.path("seq").asLong(cloudSeq.get()));
+                    // 云端历史被裁掉/补发不了（resync=true）：直接拉最新整图，补齐漏掉的实时 op
+                    if (node.path("resync").asBoolean(false)) {
+                        try {
+                            CloudSyncService sync = cloudSyncProvider.getIfAvailable();
+                            if (sync != null) {
+                                sync.pullLatest(localCanvasId);
+                            }
+                        } catch (Exception ex) {
+                            log.warn("resync 拉取失败 canvas={}: {}", localCanvasId, ex.getMessage());
+                        }
+                    }
+                }
                 case "op" -> {
                     cloudSeq.set(node.path("seq").asLong(cloudSeq.get()));
                     String from = node.path("from").asText("");
