@@ -1,5 +1,5 @@
 {
-  "version": "2.2.111",
-  "notes": "离开画布/手动推送不再覆盖云端：pushNowSync 内部先融合云端分叉再推合并结果",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.111.zip"
+  "version": "2.2.112",
+  "notes": "融合规则改为合并版本列表：同一节点两边内容不同时把云端版 url 追加进版本（去重），不再建「（云端版）」副本节点",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.112.zip"
 }

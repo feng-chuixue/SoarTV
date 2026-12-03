@@ -387,16 +387,44 @@ public class CloudSyncService {
                     String a = objectMapper.writeValueAsString(localNode);
                     String b = objectMapper.writeValueAsString(cloudNode);
                     if (!a.equals(b)) {
-                        // 修改分叉：本地为主，云端版留一个副本节点
-                        String copyKey = cloudNode.key() + "-cloud";
-                        if (!keys.contains(copyKey)) {
-                            String title = (cloudNode.title() == null || cloudNode.title().isBlank()
-                                    ? cloudNode.type() : cloudNode.title()) + "（云端版）";
-                            merged.add(new ProjectDtos.NodeView(copyKey, cloudNode.type(), title,
-                                    cloudNode.x() + 48, cloudNode.y() + 48, cloudNode.width(), cloudNode.height(),
-                                    cloudNode.zIndex(), cloudNode.status(), cloudNode.data()));
-                            keys.add(copyKey);
-                            conflicts++;
+                        // 修改分叉：把云端版的素材 url 合并进主节点的版本列表（去重），
+                        // 不新建「（云端版）」副本节点——避免同名重复节点越积越多。
+                        com.fasterxml.jackson.databind.node.ObjectNode localData =
+                                (com.fasterxml.jackson.databind.node.ObjectNode) objectMapper.valueToTree(localNode.data());
+                        JsonNode cloudData = objectMapper.valueToTree(cloudNode.data());
+                        String cloudUrl = cloudData.path("url").asText("");
+                        if (localData != null && !cloudUrl.isBlank()) {
+                            com.fasterxml.jackson.databind.node.ArrayNode versions =
+                                    localData.path("versions").isArray()
+                                            ? (com.fasterxml.jackson.databind.node.ArrayNode) localData.path("versions")
+                                            : objectMapper.createArrayNode();
+                            boolean exists = false;
+                            for (JsonNode item : versions) {
+                                if (cloudUrl.equals(item.path("url").asText())) {
+                                    exists = true;
+                                    break;
+                                }
+                            }
+                            if (!exists) {
+                                com.fasterxml.jackson.databind.node.ObjectNode item = objectMapper.createObjectNode();
+                                item.put("url", cloudUrl);
+                                if (cloudData.hasNonNull("assetId")) {
+                                    item.put("assetId", cloudData.path("assetId").asLong());
+                                }
+                                versions.add(item);
+                                localData.set("versions", versions);
+                                ProjectDtos.NodeView mergedNode = new ProjectDtos.NodeView(
+                                        localNode.key(), localNode.type(), localNode.title(),
+                                        localNode.x(), localNode.y(), localNode.width(), localNode.height(),
+                                        localNode.zIndex(), localNode.status(), localData);
+                                for (int i = 0; i < merged.size(); i++) {
+                                    if (localNode.key().equals(merged.get(i).key())) {
+                                        merged.set(i, mergedNode);
+                                        break;
+                                    }
+                                }
+                                conflicts++;
+                            }
                         }
                     }
                     continue;
