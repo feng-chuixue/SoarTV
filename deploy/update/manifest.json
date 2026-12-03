@@ -1,5 +1,5 @@
 {
-  "version": "2.2.125",
-  "notes": "修复新成员加入后首次保存误报「画布已被其他成员修改」：承接云端画布时对齐版本与内容基线",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.125.zip"
+  "version": "2.2.126",
+  "notes": "移除个人中心菜单入口；检查更新不再禁用（无更新时提示当前版本）；保存冲突改为自动用最新版本重试（单人不再误报）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.126.zip"
 }
