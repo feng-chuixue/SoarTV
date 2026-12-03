@@ -1,5 +1,5 @@
 {
-  "version": "2.2.101",
-  "notes": "修复双方都看不到对方鼠标：presence 携带成员昵称/颜色，前端收到 presence 自动建 peer（不再依赖 join 事件）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.101.zip"
+  "version": "2.2.102",
+  "notes": "定时自动拉取云端更新：每 2 分钟检查，本地是云端子集且无未保存改动时自动拉取刷新（分叉不覆盖，交给保存时自动融合）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.102.zip"
 }

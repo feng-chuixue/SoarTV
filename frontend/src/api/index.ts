@@ -246,6 +246,9 @@ export const desktopApi = {
       cloudLatest?: number | null
       cloudLatestAt?: string | null
       cloudNodeCount?: number
+      cloudOnly?: number
+      localOnly?: number
+      diverged?: boolean
       cloudError?: string | null
     }>(http.get(`/cloud/canvases/${canvasId}/sync-status`)),
   cloudPush: (canvasId: number) =>

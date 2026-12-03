@@ -1813,9 +1813,15 @@ onMounted(async () => {
   window.addEventListener('pointerdown', onPointerDownUnmutePromptBar)
   window.addEventListener('pointerup', onPointerUpUnmutePromptBar)
   await load()
+  // 云端有新内容时自动拉取（离线/漏 op 时不用手动对齐）
+  cloudPullTimer = setInterval(() => void checkCloudPull(), 120_000)
 })
 
 onBeforeUnmount(() => {
+  if (cloudPullTimer) {
+    clearInterval(cloudPullTimer)
+    cloudPullTimer = null
+  }
   // 防抖保存还没到点就离开画布（比如返回项目）：立刻补一次，
   // 否则节点尺寸/画幅这类刚改的东西会丢，重新进来又变回旧样子。
   if (saveState.value === 'dirty' && hydrated && canEdit.value) {
@@ -2769,6 +2775,36 @@ function setResync(phase: string, percent: number) {
 /** 每次打开画布自动对齐一次，避免重复触发。 */
 let cloudAlignRunning = false
 let cloudAlignDone = false
+/** 定时自动拉取云端更新：只在自己没有未保存内容、且本地是云端子集时执行 */
+let cloudPullTimer: ReturnType<typeof setInterval> | null = null
+
+async function checkCloudPull() {
+  if (!isCollabProject.value || cloudAlignRunning || saveState.value !== 'saved' || saveConflict.value) {
+    return
+  }
+  if (typeof document !== 'undefined' && document.hidden) {
+    return
+  }
+  try {
+    const status = await desktopApi.cloudSyncStatus(canvasId.value)
+    const cloudLatest = status.cloudLatest ?? null
+    const localBase = status.localBase ?? 0
+    const cloudOnly = status.cloudOnly ?? 0
+    const localOnly = status.localOnly ?? 0
+    if (cloudLatest == null || cloudLatest <= localBase) {
+      return
+    }
+    // 分叉（两边都有对方没有的内容）不自动覆盖，交给保存推云时的自动融合
+    if (localOnly > 0 || cloudOnly === 0) {
+      return
+    }
+    // 本地是云端的旧子集：直接拉最新覆盖（云端权威），再刷新画布
+    await desktopApi.cloudMergeSnapshot(canvasId.value)
+    await load()
+  } catch {
+    // 云端暂不可达：下一轮再试
+  }
+}
 
 /**
  * 打开协同画布时静默对齐云端快照。
