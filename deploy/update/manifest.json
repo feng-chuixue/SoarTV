@@ -1,5 +1,5 @@
 {
-  "version": "2.2.106",
-  "notes": "进入画布先对比云端/本地版本：云端更新才拉取，本地领先不覆盖",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.106.zip"
+  "version": "2.2.108",
+  "notes": "后加入/首次进房时也对比云端版本并拉取，先补齐成员之前的数据再吃实时 op",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.108.zip"
 }

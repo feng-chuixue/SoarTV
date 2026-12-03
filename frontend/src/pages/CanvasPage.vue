@@ -2592,6 +2592,9 @@ function startCollab() {
       // 本地有未保存改动或处于冲突态时不动，免得 load() 把正在编辑的内容冲掉。
       if (!joinedOnce) {
         joinedOnce = true
+        // 首次进房也对比一次云端版本：后加入/刚打开的成员先把云端最新补齐，再吃实时 op。
+        // 与 load 里的对齐互为兜底（版本相等时不做任何事）。
+        void checkCloudPull()
         return
       }
       if (isCollabProject.value && saveState.value === 'saved' && !saveConflict.value) {
