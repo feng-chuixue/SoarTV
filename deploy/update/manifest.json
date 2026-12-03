@@ -1,5 +1,5 @@
 {
-  "version": "2.2.109",
-  "notes": "每次进入/切换画布都对比云端版本；低于云端必拉取并显示进度条（拉取 40%→刷新 85%→完成 100%）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.109.zip"
+  "version": "2.2.110",
+  "notes": "离开画布时先把未保存改动落本地，再立即同步整图到云端（不等分钟级延迟）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.110.zip"
 }

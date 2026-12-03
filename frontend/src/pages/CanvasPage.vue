@@ -1822,10 +1822,20 @@ onBeforeUnmount(() => {
     clearInterval(cloudPullTimer)
     cloudPullTimer = null
   }
-  // 防抖保存还没到点就离开画布（比如返回项目）：立刻补一次，
-  // 否则节点尺寸/画幅这类刚改的东西会丢，重新进来又变回旧样子。
-  if (saveState.value === 'dirty' && hydrated && canEdit.value) {
-    void save()
+  // 离开画布：先把没保存的改动落本地，再立即同步到云端（不等分钟级延迟推送）
+  if (hydrated && canEdit.value) {
+    void (async () => {
+      try {
+        if (saveState.value === 'dirty') {
+          await save()
+        }
+        if (isCollabProject.value) {
+          await desktopApi.cloudPush(canvasId.value)
+        }
+      } catch {
+        // 离开时推送失败：后台定时扫描/下次保存会补
+      }
+    })()
   }
   window.removeEventListener('keydown', onKeydown)
   window.removeEventListener('keyup', onKeyup)
