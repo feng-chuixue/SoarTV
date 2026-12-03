@@ -2789,16 +2789,10 @@ async function checkCloudPull() {
     const status = await desktopApi.cloudSyncStatus(canvasId.value)
     const cloudLatest = status.cloudLatest ?? null
     const localBase = status.localBase ?? 0
-    const cloudOnly = status.cloudOnly ?? 0
-    const localOnly = status.localOnly ?? 0
     if (cloudLatest == null || cloudLatest <= localBase) {
       return
     }
-    // 分叉（两边都有对方没有的内容）不自动覆盖，交给保存推云时的自动融合
-    if (localOnly > 0 || cloudOnly === 0) {
-      return
-    }
-    // 本地是云端的旧子集：直接拉最新覆盖（云端权威），再刷新画布
+    // 本地版本落后于云端：直接拉取最新覆盖本地（云端权威），再刷新画布
     await desktopApi.cloudMergeSnapshot(canvasId.value)
     await load()
   } catch {

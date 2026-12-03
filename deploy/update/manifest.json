@@ -1,5 +1,5 @@
 {
-  "version": "2.2.102",
-  "notes": "定时自动拉取云端更新：每 2 分钟检查，本地是云端子集且无未保存改动时自动拉取刷新（分叉不覆盖，交给保存时自动融合）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.102.zip"
+  "version": "2.2.103",
+  "notes": "本地版本落后云端就直接自动拉取（不再等分叉判断），每 2 分钟检查一次",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.103.zip"
 }
