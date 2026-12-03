@@ -2062,6 +2062,8 @@ async function load() {
     // 不用用户去找「云端对齐」按钮；这里等待完成，避免第一次进入时先看到空白画布
     openProgress.phase = '同步云端'
     openProgress.percent = 70
+    // 每次进入画布都重新对比一次云端版本（切换画布后也要）
+    cloudAlignDone = false
     await autoCloudAlign()
     openProgress.percent = 95
   } catch (e) {
@@ -2837,7 +2839,12 @@ async function autoCloudAlign() {
       cloudAlignDone = true
       return
     }
+    openProgress.active = true
+    openProgress.phase = '拉取云端更新'
+    openProgress.percent = 40
     const r = await desktopApi.cloudMergeSnapshot(canvasId.value)
+    openProgress.phase = '刷新画布'
+    openProgress.percent = 85
     cloudAlignDone = true
     // 对齐内部会给本地版本 +1：把前端基准同步过来，否则下一次保存会被误判成冲突
     if (typeof r.localVersion === 'number') {
@@ -2852,6 +2859,15 @@ async function autoCloudAlign() {
     notifyError(`云端对齐失败：${apiErrorMessage(e)}`)
   } finally {
     cloudAlignRunning = false
+    if (openProgress.active) {
+      openProgress.percent = 100
+      openProgress.phase = '完成'
+      setTimeout(() => {
+        if (openProgress.percent >= 100) {
+          openProgress.active = false
+        }
+      }, 260)
+    }
   }
 }
 

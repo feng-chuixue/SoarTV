@@ -1,5 +1,5 @@
 {
-  "version": "2.2.108",
-  "notes": "后加入/首次进房时也对比云端版本并拉取，先补齐成员之前的数据再吃实时 op",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.108.zip"
+  "version": "2.2.109",
+  "notes": "每次进入/切换画布都对比云端版本；低于云端必拉取并显示进度条（拉取 40%→刷新 85%→完成 100%）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.109.zip"
 }
