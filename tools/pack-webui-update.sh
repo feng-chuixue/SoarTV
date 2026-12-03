@@ -46,7 +46,10 @@ if [ "$with_backend" = 1 ]; then
   jar_src="$(ls "$root"/backend/target/soartv-backend-*.jar 2>/dev/null | head -1 || true)"
   if [ -z "$jar_src" ] || [ ! -f "$jar_src" ]; then
     echo "==> 没有现成后端 jar，先打包后端"
-    (cd "$root/backend" && JAVA_HOME="$(/usr/libexec/java_home -v 21 2>/dev/null || echo "$JAVA_HOME")" mvn -q -o package -DskipTests)
+    # 必须 clean：迁移脚本改名/删除后，target/classes 里会残留旧文件，
+    # 打包进 jar 后 Flyway 会报 "Found more than one migration with version X"，
+    # 后端直接启动失败（2.2.121 事故根因）。
+    (cd "$root/backend" && JAVA_HOME="$(/usr/libexec/java_home -v 21 2>/dev/null || echo "$JAVA_HOME")" mvn -q -o clean package -DskipTests)
     jar_src="$(ls "$root"/backend/target/soartv-backend-*.jar 2>/dev/null | head -1)"
   fi
   cp "$jar_src" "$frontend/dist/soartv-backend.jar"
