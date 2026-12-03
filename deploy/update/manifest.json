@@ -1,5 +1,5 @@
 {
-  "version": "2.2.118",
-  "notes": "修复「本地拒绝覆盖」：云端版本比本地基础新时允许覆盖（删除/清理能同步过去），只有云端更旧才拒绝",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.118.zip"
+  "version": "2.2.119",
+  "notes": "修复保存被云端拒绝(duplicate)导致本地不落库、拉取云端后无变化；云端历史版本支持分页查看",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.119.zip"
 }
