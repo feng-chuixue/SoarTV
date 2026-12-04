@@ -3,6 +3,7 @@ package com.soartv.job;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.soartv.asset.AssetDtos;
 import com.soartv.asset.AssetService;
 import com.soartv.common.BizException;
 import com.soartv.common.ErrorCode;
@@ -237,21 +238,32 @@ public class JobService {
             if (job.getResultText() != null) {
                 extra.put("text", job.getResultText());
             }
+            // 产物归属校验（AGENTS.md 3.5）：只有资产名带着本次任务号（「生成的视频 #34」）
+            // 才允许覆盖节点。协同对齐补下载的素材会占 asset id，resultAssetId 一旦错位，
+            // 不加校验的回填会把旧素材 url 写进节点——画布上就是「新片被旧片替换」。
+            AssetDtos.AssetView produced = null;
+            if (job.getResultAssetId() != null) {
+                produced = assetService.listByIds(job.getUserId(), List.of(job.getResultAssetId()))
+                        .stream().findFirst().orElse(null);
+                if (produced != null && !JobProductGuard.belongsTo(job.getId(), produced.name())) {
+                    log.warn("任务产物归属校验失败，跳过节点覆盖 jobId={} assetId={} name={}",
+                            job.getId(), produced.id(), produced.name());
+                    produced = null;
+                }
+            }
             // 复制出来的副本：带着旧产物，但这次生成成功后要把旧产物（含版本历史）清掉，
             // 节点上只留新生成的。否则旧视频会一直挂在 2/2 这类版本条里。
+            // 只有归属校验通过才清：否则副本的旧产物被清空、新产物又补不进来，节点直接变空。
             boolean duplicated = isDuplicated(node);
-            if (duplicated) {
+            if (duplicated && produced != null) {
                 extra.put("versions", List.of());
                 extra.put("versionIndex", 0);
                 extra.put("mediaSize", "");
                 extra.put("duplicated", false);
             }
-            if ((nodeUrl(node).isBlank() || duplicated) && job.getResultAssetId() != null) {
-                assetService.listByIds(job.getUserId(), List.of(job.getResultAssetId()))
-                        .stream().findFirst().ifPresent(asset -> {
-                            extra.put("assetId", asset.id());
-                            extra.put("url", asset.url());
-                        });
+            if ((nodeUrl(node).isBlank() || duplicated) && produced != null) {
+                extra.put("assetId", produced.id());
+                extra.put("url", produced.url());
             }
             nodeStateService.update(job.getCanvasId(), job.getNodeKey(), "DONE", extra, job.getUserId());
         } catch (Exception ex) {
@@ -440,6 +452,25 @@ public class JobService {
     JobDtos.JobView toView(GenerationJob job) {
         // 镜像任务没有本地资产行，产物地址由 node 事件带过来存在 remote_url
         String assetUrl = job.getRemoteUrl();
+        if (job.getRemote() != null && job.getRemote() == 1
+                && job.getCanvasId() != null && job.getNodeKey() != null) {
+            // 对方把素材上云后，本机画布节点的 url 会更新成云端地址；镜像行只在收到事件时
+            // 写一次 remote_url、不会跟着变，所以这里以节点当前地址为准（能播就播）。
+            CanvasNode node = nodeMapper.selectOne(new LambdaQueryWrapper<CanvasNode>()
+                    .eq(CanvasNode::getCanvasId, job.getCanvasId())
+                    .eq(CanvasNode::getNodeKey, job.getNodeKey())
+                    .last("limit 1"));
+            if (node != null && node.getData() != null) {
+                try {
+                    String nodeUrl = objectMapper.readTree(node.getData()).path("url").asText("");
+                    if (nodeUrl.startsWith("http://") || nodeUrl.startsWith("https://")) {
+                        assetUrl = nodeUrl;
+                    }
+                } catch (Exception ignored) {
+                    // 节点数据解析失败就沿用 remote_url
+                }
+            }
+        }
         if (assetUrl == null && job.getResultAssetId() != null) {
             assetUrl = assetService.listByIds(job.getUserId(), List.of(job.getResultAssetId()))
                     .stream().findFirst().map(a -> a.url()).orElse(null);

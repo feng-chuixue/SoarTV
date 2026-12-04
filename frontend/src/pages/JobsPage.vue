@@ -71,8 +71,8 @@
                 >
                   {{ requerying === row.id ? '查询中…' : '查询结果' }}
                 </button>
-                <button v-if="row.status === 'SUCCEEDED'" class="btn-ghost small" @click="openCanvas(row)">
-                  播放
+                <button v-if="row.status === 'SUCCEEDED'" class="btn-ghost small" @click="playResult(row)">
+                  {{ row.resultAssetUrl ? playLabel(row) : '打开画布' }}
                 </button>
                 <button
                   v-if="row.status === 'SUCCEEDED' && row.capability === 'VIDEO'"
@@ -90,6 +90,33 @@
       </el-table>
     </div>
 
+    <!-- 产物播放：任务中心直接弹框，不跳画布 -->
+    <el-dialog
+      v-model="player.open"
+      :title="player.title"
+      :width="playerDialogWidth"
+      destroy-on-close
+      append-to-body
+    >
+      <div class="player-wrap">
+        <video
+          v-if="player.kind === 'video'"
+          :src="player.url"
+          controls
+          autoplay
+          playsinline
+          class="player-video"
+          @loadedmetadata="onPlayerMediaLoaded"
+          @error="onPlayerError"
+        />
+        <audio v-else-if="player.kind === 'audio'" :src="player.url" controls autoplay class="player-audio" @error="onPlayerError" />
+        <img v-else :src="player.url" alt="" class="player-image" @load="onPlayerMediaLoaded" @error="onPlayerError" />
+      </div>
+      <div class="player-foot">
+        <a :href="player.url" target="_blank" rel="noopener" class="muted">在新窗口打开</a>
+      </div>
+    </el-dialog>
+
     <div v-if="total > size" class="pager">
       <el-pagination
         layout="prev, pager, next"
@@ -104,7 +131,7 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
@@ -173,6 +200,64 @@ async function requery(job: JobView) {
   }
 }
 
+/** 产物播放弹窗：视频/音频/图片都在这里直接看，不再跳到画布。 */
+const player = reactive({
+  open: false,
+  url: '',
+  kind: 'video' as 'video' | 'audio' | 'image',
+  title: '',
+  mediaWidth: 0,
+  mediaHeight: 0
+})
+
+/** 播放弹窗宽度跟随媒体尺寸（受视口约束），避免竖屏视频两侧一大片空白。 */
+const playerDialogWidth = computed(() => {
+  if (player.kind === 'audio' || !player.mediaWidth) {
+    return 'min(92vw, 560px)'
+  }
+  return `min(92vw, ${Math.max(320, player.mediaWidth + 40)}px)`
+})
+
+/** 协作者的产物还在对方机器上（本机路径/对方局域网）：给出明确原因，别让人以为视频坏了。 */
+function onPlayerError() {
+  ElMessage.warning('这个产物还在协作者机器上，本机取不到；等对方执行「素材上云」后再播')
+}
+
+function onPlayerMediaLoaded(event: Event) {
+  const el = event.target as HTMLVideoElement | HTMLImageElement
+  const width = (el as HTMLVideoElement).videoWidth || (el as HTMLImageElement).naturalWidth || 0
+  const height = (el as HTMLVideoElement).videoHeight || (el as HTMLImageElement).naturalHeight || 0
+  if (width > 0) {
+    player.mediaWidth = width
+    player.mediaHeight = height
+  }
+}
+
+function playLabel(job: JobView) {
+  if (job.capability === 'VIDEO') {
+    return '播放'
+  }
+  if (job.capability === 'AUDIO') {
+    return '试听'
+  }
+  return '预览'
+}
+
+function playResult(job: JobView) {
+  const url = job.resultAssetUrl
+  if (!url) {
+    // 老任务没有产物地址：退回原有的打开画布
+    openCanvas(job)
+    return
+  }
+  player.url = url
+  player.kind = job.capability === 'VIDEO' ? 'video' : job.capability === 'AUDIO' ? 'audio' : 'image'
+  player.title = `任务 #${job.id} · ${job.modelKey}`
+  player.mediaWidth = 0
+  player.mediaHeight = 0
+  player.open = true
+}
+
 function openCanvas(job: JobView) {
   if (job.canvasId) {
     router.push(`/canvas/${job.canvasId}`)
@@ -203,6 +288,35 @@ function formatTime(value: string) {
 </script>
 
 <style scoped>
+.player-wrap {
+  display: flex;
+  justify-content: center;
+}
+
+.player-video {
+  width: 100%;
+  max-height: 66vh;
+  border-radius: 10px;
+  background: #000;
+}
+
+.player-image {
+  max-width: 100%;
+  max-height: 66vh;
+  border-radius: 10px;
+}
+
+.player-audio {
+  width: 100%;
+}
+
+.player-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 10px;
+  font-size: 12px;
+}
+
 .op-row {
   display: flex;
   align-items: center;
