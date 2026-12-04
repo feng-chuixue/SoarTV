@@ -1562,6 +1562,8 @@ function openEditModel(row: CatalogRow) {
   if (!id) {
     return
   }
+  // 编辑走 PATCH /models/{id}，但仍记下渠道 id，供其他逻辑（如能力下拉）使用
+  modelChannelId.value = editingChannel.value?.id ?? modelChannelId.value
   editingModelId.value = id
   modelForm.modelKey = row.id
   modelForm.displayName = row.displayName && row.displayName !== row.id ? row.displayName : ''
@@ -1570,29 +1572,35 @@ function openEditModel(row: CatalogRow) {
 }
 
 async function saveModel() {
-  if (!modelChannelId.value || !modelForm.modelKey.trim()) {
-    ElMessage.warning('请填写模型标识')
-    return
-  }
-  try {
-    if (editingModelId.value) {
+  // 编辑：模型标识是只读原名，不需要再校验 channelId/modelKey
+  if (editingModelId.value) {
+    try {
       await modelApi.updateModel(editingModelId.value, {
         displayName: modelForm.displayName.trim() || undefined,
         capability: modelForm.capability
       })
       modelVisible.value = false
+      editingModelId.value = null
       ElMessage.success('已保存')
-    } else {
-      await modelApi.addModel({
-        channelId: modelChannelId.value,
-        modelKey: modelForm.modelKey.trim(),
-        displayName: modelForm.displayName.trim() || undefined,
-        capability: modelForm.capability
-      })
-      modelVisible.value = false
-      ElMessage.success('已添加')
+      reload()
+    } catch (e) {
+      ElMessage.error(apiErrorMessage(e))
     }
-    editingModelId.value = null
+    return
+  }
+  if (!modelChannelId.value || !modelForm.modelKey.trim()) {
+    ElMessage.warning('请填写模型标识')
+    return
+  }
+  try {
+    await modelApi.addModel({
+      channelId: modelChannelId.value,
+      modelKey: modelForm.modelKey.trim(),
+      displayName: modelForm.displayName.trim() || undefined,
+      capability: modelForm.capability
+    })
+    modelVisible.value = false
+    ElMessage.success('已添加')
     reload()
   } catch (e) {
     ElMessage.error(apiErrorMessage(e))
