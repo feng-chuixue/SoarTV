@@ -52,6 +52,13 @@ public class JobService {
     private final PluginParamGuard paramGuard;
     /** 启动收尾要检查节点上有没有产物、以及把结果补写回节点。 */
     private final CanvasNodeMapper nodeMapper;
+    /** 启动续查跑在后台串行线程：不要把上游网络请求压在应用启动事件里。 */
+    private final java.util.concurrent.ExecutorService recoverExecutor =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread thread = new Thread(r, "job-recover");
+                thread.setDaemon(true);
+                return thread;
+            });
 
     public JobService(GenerationJobMapper jobMapper, ModelChannelMapper channelMapper, ModelEntryMapper entryMapper,
                       NodeStateService nodeStateService, AssetService assetService, JobExecutor jobExecutor,
@@ -75,6 +82,11 @@ public class JobService {
 
     /** 「重启打断」的固定文案：只用于收尾，不覆盖真正的渠道错误。 */
     private static final String RESTART_INTERRUPT = "应用重启导致生成中断，请重新生成";
+    /** 保存了上游任务号的视频任务：文案提示可以去任务中心「查询结果」续上。 */
+    private static final String RESTART_INTERRUPT_RESUMABLE =
+            "应用重启导致生成中断；上游任务号已保存，任务中心点「查询结果」可续上";
+    /** 启动续查的上限：逐个查上游，避免启动时打太多外部请求。 */
+    private static final int RECOVER_RESUME_LIMIT = 20;
     /** 启动时回填节点的扫描上限：只补最近一周的成功任务，避免大库启动变慢。 */
     private static final int NODE_BACKFILL_LIMIT = 50;
 
@@ -110,6 +122,7 @@ public class JobService {
         }
         int recovered = 0;
         int failed = 0;
+        List<GenerationJob> resumable = new java.util.ArrayList<>();
         for (GenerationJob job : stale) {
             if (hasResult(job) || nodeHasMedia(job)) {
                 // 视频/图片已经生成好，只是状态没来得及落库：救回来，不要逼用户重新生成
@@ -120,6 +133,15 @@ public class JobService {
                 jobMapper.updateById(job);
                 restoreNode(job);
                 recovered++;
+            } else if (canResume(job) && resumable.size() < RECOVER_RESUME_LIMIT) {
+                // 有上游任务号：先标成「可续查」，后台拿任务号去问上游，完成就自动恢复
+                job.setStatus("FAILED");
+                job.setErrorMessage(RESTART_INTERRUPT_RESUMABLE);
+                job.setFinishedAt(LocalDateTime.now());
+                jobMapper.updateById(job);
+                markNodeError(job, "应用重启，正在尝试续查结果");
+                resumable.add(job);
+                failed++;
             } else {
                 job.setStatus("FAILED");
                 job.setErrorMessage(RESTART_INTERRUPT);
@@ -129,7 +151,46 @@ public class JobService {
                 failed++;
             }
         }
-        log.info("启动收尾：恢复已完成任务 {} 个、标失败 {} 个（原本 QUEUED/RUNNING）", recovered, failed);
+        for (GenerationJob job : resumable) {
+            long jobId = job.getId();
+            recoverExecutor.execute(() -> resumeInterruptedJob(jobId));
+        }
+        log.info("启动收尾：恢复已完成任务 {} 个、标失败 {} 个（原本 QUEUED/RUNNING），其中 {} 个将后台续查",
+                recovered, failed, resumable.size());
+    }
+
+    /** 视频任务且保存过上游任务号，才能续查（插件/内置视频都走 requery）。 */
+    private boolean canResume(GenerationJob job) {
+        return "VIDEO".equals(job.getCapability())
+                && job.getRemoteTaskId() != null && !job.getRemoteTaskId().isBlank()
+                && job.getChannelId() != null;
+    }
+
+    /** 后台续查一个中断任务：上游完成就落库并回填节点；还在跑/失败就保留可查询提示。 */
+    private void resumeInterruptedJob(long jobId) {
+        try {
+            GenerationJob job = jobMapper.selectById(jobId);
+            if (job == null || job.getUserId() == null) {
+                return;
+            }
+            Map<String, Object> out = jobExecutor.requery(jobId, job.getUserId());
+            Object status = out.get("status");
+            log.info("启动续查任务 #{} 结果：{}", jobId, status);
+            if (!"SUCCEEDED".equals(String.valueOf(status))) {
+                GenerationJob latest = jobMapper.selectById(jobId);
+                if (latest != null) {
+                    latest.setErrorMessage("应用重启导致生成中断；上游仍在生成，稍后可在任务中心点「查询结果」");
+                    jobMapper.updateById(latest);
+                }
+            }
+        } catch (Exception ex) {
+            log.info("启动续查任务 #{} 失败：{}", jobId, ex.getMessage());
+        }
+    }
+
+    @jakarta.annotation.PreDestroy
+    public void shutdownRecoverExecutor() {
+        recoverExecutor.shutdownNow();
     }
 
     /** 旧版收尾一律标失败：把「其实有产物」的那批救回来（含本次升级前已经产生的误判）。 */

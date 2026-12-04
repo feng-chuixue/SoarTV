@@ -1,5 +1,5 @@
 {
-  "version": "2.2.139",
-  "notes": "协作者任务播放优先使用画布节点的云端地址；取不到时明确提示「产物还在对方机器上」",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.139.zip"
+  "version": "2.2.140",
+  "notes": "任务中断可续上：重启后对有上游任务号的视频任务自动后台续查并回填节点；失败任务保留「查询结果」入口",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.140.zip"
 }
