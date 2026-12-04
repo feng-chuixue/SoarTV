@@ -35,6 +35,8 @@
     <button type="button" class="tb-run" :disabled="busy || invalid || !ready" @click="submit">
       {{ busy ? '生成中…' : '生成' }}
     </button>
+    <!-- 截取是同步请求，没有真实进度：busy 时显示一条不确定进度条 -->
+    <div v-if="busy" class="tb-busy"><i /></div>
   </div>
 </template>
 
@@ -276,5 +278,29 @@ onBeforeUnmount(() => {
 .tb-run:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+.tb-busy {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 6px;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.tb-busy i {
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #8b5cf6, #d6ff3f);
+  animation: tb-busy-move 1.1s ease-in-out infinite;
+}
+
+@keyframes tb-busy-move {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(260%); }
 }
 </style>

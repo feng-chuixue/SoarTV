@@ -935,6 +935,7 @@ import { ACTION_LABEL, type AgentAction } from '@/components/canvas/agent'
 import type { ContextItem } from '@/components/canvas/contextMenu'
 import {
   CANVAS_ACTIONS,
+  CANVAS_BUSY,
   mediaDisplaySize,
   ratioForPixels,
   recordVersion,
@@ -5753,6 +5754,7 @@ async function extractAudioNode(nodeId: string) {
     return
   }
   extractingAudio.value = true
+  beginBusy(nodeId, '提取音频')
   try {
     const asset = await assetApi.extractAudio(
       node.data.url,
@@ -5779,6 +5781,7 @@ async function extractAudioNode(nodeId: string) {
     notifyError(apiErrorMessage(e))
   } finally {
     extractingAudio.value = false
+    endBusy(nodeId)
   }
 }
 
@@ -5895,6 +5898,7 @@ async function extractFrameNode(nodeId: string, mode: 'CURRENT' | 'FIRST' | 'LAS
     return
   }
   extractingFrame.value = true
+  beginBusy(nodeId, mode === 'CURRENT' ? '截取当前帧' : '截取关键帧')
   try {
     const title = (node.data.title as string) || '视频'
     // 预览里截取的是「当前播放到的那一帧」：名称带上时间，方便区分
@@ -5924,6 +5928,7 @@ async function extractFrameNode(nodeId: string, mode: 'CURRENT' | 'FIRST' | 'LAS
     notifyError(apiErrorMessage(e))
   } finally {
     extractingFrame.value = false
+    endBusy(nodeId)
   }
 }
 
@@ -5989,6 +5994,7 @@ async function applyTrim(start: number, end: number) {
   }
   const type = node.data.type === 'AUDIO' ? 'AUDIO' : 'VIDEO'
   trimming.value = true
+  beginBusy(node.id, type === 'AUDIO' ? '音频截取' : '视频截取')
   try {
     const title = String(node.data.title || (type === 'AUDIO' ? '音频' : '视频'))
     const range = `${formatClock(start)}-${formatClock(end)}`
@@ -6018,6 +6024,7 @@ async function applyTrim(start: number, end: number) {
     notifyError(apiErrorMessage(e))
   } finally {
     trimming.value = false
+    endBusy(node.id)
   }
 }
 
@@ -7483,6 +7490,48 @@ function onKeyup(event: KeyboardEvent) {
 }
 
 /* ---------- 提供给节点卡片 ---------- */
+
+/** 截帧 / 提取音频 / 截取这类同步处理没有真实进度：按耗时曲线走到 92%，完成后补满。 */
+const busyOps = reactive<Record<string, { label: string; percent: number }>>({})
+const busyTimers = new Map<string, ReturnType<typeof setInterval>>()
+
+function clearBusyTimer(nodeId: string) {
+  const timer = busyTimers.get(nodeId)
+  if (timer) {
+    clearInterval(timer)
+    busyTimers.delete(nodeId)
+  }
+}
+
+function beginBusy(nodeId: string, label: string) {
+  if (!nodeId) {
+    return
+  }
+  clearBusyTimer(nodeId)
+  busyOps[nodeId] = { label, percent: 4 }
+  const timer = setInterval(() => {
+    const current = busyOps[nodeId]
+    if (!current) {
+      clearBusyTimer(nodeId)
+      return
+    }
+    current.percent = Math.min(92, current.percent + Math.max(1, Math.round((96 - current.percent) * 0.08)))
+  }, 260)
+  busyTimers.set(nodeId, timer)
+}
+
+function endBusy(nodeId: string) {
+  clearBusyTimer(nodeId)
+  const current = busyOps[nodeId]
+  if (current) {
+    current.percent = 100
+    setTimeout(() => {
+      delete busyOps[nodeId]
+    }, 320)
+  }
+}
+
+provide(CANVAS_BUSY, busyOps)
 
 provide<CanvasActions>(CANVAS_ACTIONS, {
   generate,

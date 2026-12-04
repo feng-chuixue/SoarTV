@@ -12,6 +12,12 @@
     @pointermove="onRootPointerMove"
     @mouseleave="hovered = false"
   >
+    <!-- 本地处理进度：截帧 / 提取音频 / 截取 -->
+    <div v-if="busy" class="node-busy">
+      <span class="node-busy-label">{{ busy.label }} {{ Math.round(busy.percent) }}%</span>
+      <div class="node-busy-track"><i :style="{ width: `${busy.percent}%` }" /></div>
+    </div>
+
     <!-- 打组背板：极简样式，标题可编辑，成员随背板整体拖动 -->
     <div v-if="type === 'FRAME'" class="group-plate">
       <input
@@ -462,7 +468,7 @@ import {
 } from '@element-plus/icons-vue'
 import { specOf } from './nodeRegistry'
 import { previewStepFor, previewUrl } from './mediaThumb'
-import { CANVAS_ACTIONS, stepVersion, VERSIONED_TYPES, type CanvasNodeData } from './actions'
+import { CANVAS_ACTIONS, CANVAS_BUSY, stepVersion, VERSIONED_TYPES, type CanvasBusyState, type CanvasNodeData } from './actions'
 
 const props = defineProps<{
   id: string
@@ -476,6 +482,9 @@ const props = defineProps<{
 }>()
 
 const actions = inject(CANVAS_ACTIONS)!
+/** 本地处理（截帧/提取音频/截取）的进度：由画布页 provide，不写节点数据 */
+const busyOps = inject<Record<string, CanvasBusyState> | null>(CANVAS_BUSY, null)
+const busy = computed(() => busyOps?.[props.id] ?? null)
 const hovered = ref(false)
 const titleEditing = ref(false)
 const titleDraft = ref('')
@@ -2538,5 +2547,39 @@ watch(toolsEl, (el) => {
 .cv-node.is-readonly select,
 .cv-node.is-readonly input {
   pointer-events: none;
+}
+.node-busy {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 8px;
+  z-index: 6;
+  padding: 6px 8px 7px;
+  border-radius: 8px;
+  background: rgba(10, 10, 18, 0.72);
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+}
+
+.node-busy-label {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 11px;
+  color: #cfd3ff;
+}
+
+.node-busy-track {
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.node-busy-track i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #8b5cf6, #d6ff3f);
+  transition: width 0.24s ease;
 }
 </style>

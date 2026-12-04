@@ -265,3 +265,15 @@ export interface CanvasActions {
 }
 
 export const CANVAS_ACTIONS: InjectionKey<CanvasActions> = Symbol('canvas-actions')
+
+/** 截帧 / 提取音频 / 截取这类本地处理任务的进度：nodeId → { label, percent }。 */
+export interface CanvasBusyState {
+  label: string
+  percent: number
+}
+
+/**
+ * 本地处理进度。刻意不写进节点 data：这些是过程量，进快照/指纹会平白产生改动。
+ * 节点卡片据此在底部画一条进度条。
+ */
+export const CANVAS_BUSY: InjectionKey<Record<string, CanvasBusyState>> = Symbol('canvas-busy')

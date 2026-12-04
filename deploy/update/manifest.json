@@ -1,5 +1,5 @@
 {
-  "version": "2.2.137",
-  "notes": "离开画布恢复推送：由后端按内容指纹判断，有改动才推、没改动不白增版本",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.137.zip"
+  "version": "2.2.138",
+  "notes": "提取音频、关键帧截取、视频截取、音频截取增加进度条（节点卡片 + 截取浮条）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.138.zip"
 }
