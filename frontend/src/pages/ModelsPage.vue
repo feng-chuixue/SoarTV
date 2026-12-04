@@ -1582,7 +1582,13 @@ async function saveModel() {
       modelVisible.value = false
       editingModelId.value = null
       ElMessage.success('已保存')
-      reload()
+      await reload()
+      // 弹窗里的列表读的是 editingChannel.models 快照：不替换成刚拉下来的渠道，
+      // 改完名字会一直显示旧值（看起来像没刷新）
+      const fresh = channels.value.find((item) => item.id === editingChannel.value?.id)
+      if (fresh) {
+        editingChannel.value = fresh
+      }
     } catch (e) {
       ElMessage.error(apiErrorMessage(e))
     }

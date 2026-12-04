@@ -1,5 +1,5 @@
 {
-  "version": "2.2.157",
-  "notes": "修复编辑模型保存时误报「请填写模型标识」",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.157.zip"
+  "version": "2.2.158",
+  "notes": "编辑模型保存后选择模型列表立即刷新（重新取渠道数据）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.158.zip"
 }
