@@ -1,5 +1,5 @@
 {
-  "version": "2.2.153",
-  "notes": "视频时长不再硬夹 15 秒：选 30 秒就提交 30 秒（范围由模型档位面板控制）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.153.zip"
+  "version": "2.2.154",
+  "notes": "模型档位查询改为插件目录优先并缓存索引，插件模型不再因聚创网关慢/失败回退 15 秒",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.154.zip"
 }

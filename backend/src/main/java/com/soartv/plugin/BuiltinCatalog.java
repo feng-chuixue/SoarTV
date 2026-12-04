@@ -106,6 +106,15 @@ public class BuiltinCatalog {
         }
     }
 
+    /** 插件是否带了某个附属资源（不读内容、不打日志，用于批量扫描）。 */
+    public boolean hasResource(String pluginId, String file) {
+        Builtin item = byId.get(pluginId);
+        if (item == null || !ALLOWED_RESOURCES.contains(file)) {
+            return false;
+        }
+        return new ClassPathResource("plugins/builtin/" + item.dir() + "/" + file).exists();
+    }
+
     /** 读取一份完整 manifest；资源缺失时返回 MissingNode。 */
     /** 插件声明的模型目录实时地址（清单里的 modelCatalogUrl），没有就返回 null。 */
     public String modelCatalogUrl(String pluginId) {

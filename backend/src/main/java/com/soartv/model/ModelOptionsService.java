@@ -51,15 +51,19 @@ public class ModelOptionsService {
         if (key.isEmpty()) {
             return empty;
         }
+        // 插件模型（IOOAI 等）先查插件目录：聚创网关慢/不可达时不能连带把档位拖成空
+        ModelDtos.ModelOptions pluginOptions = pluginOptions(key, cap);
+        if (pluginOptions != null) {
+            return pluginOptions;
+        }
         JsonNode catalog = catalog();
         if (catalog == null) {
             return empty;
         }
         JsonNode model = findModel(catalog, key);
         if (model == null || !model.has("param_schema")) {
-            // 聚创目录里没有：看是不是插件模型（IOOAI 等），用插件目录里的时长档位
-            ModelDtos.ModelOptions pluginOptions = pluginOptions(key, cap);
-            return pluginOptions != null ? pluginOptions : empty;
+            // 开头已经查过插件目录，走到这里说明聚创和插件目录都没有这个模型
+            return empty;
         }
         JsonNode schema = model.path("param_schema");
         List<ModelDtos.OptionItem> ratios = optionsOf(schema, "aspect_ratio", "size", "resolution");

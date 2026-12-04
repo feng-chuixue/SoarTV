@@ -67,6 +67,10 @@ public class PluginService {
             .connectTimeout(Duration.ofSeconds(5))
             .build();
     private final java.util.Map<String, CachedCatalog> catalogCache = new ConcurrentHashMap<>();
+    /** 模型名 → 插件目录条目：参数面板/估价按名字找模型时不再每次遍历全部插件。 */
+    private volatile java.util.Map<String, PluginModelItem> modelIndex;
+    private volatile long modelIndexAt;
+    private static final long MODEL_INDEX_TTL_MILLIS = 5 * 60_000L;
 
     private record CachedCatalog(List<PluginModelItem> items, long fetchedAt) {
     }
@@ -439,20 +443,42 @@ public class PluginService {
         return out;
     }
 
-    /** 在所有插件的模型目录里按模型名找一条（画布参数面板要拿时长档位）。 */
+    /** 在所有插件的模型目录里按模型名找一条（画布参数面板要拿档位，估价要拿价格）。 */
     public List<PluginModelItem> findModelCatalogItem(String modelKey) {
         if (modelKey == null || modelKey.isBlank()) {
             return List.of();
         }
-        for (BuiltinCatalog.Builtin item : builtins.items()) {
-            for (PluginModelItem model : modelCatalog(item.id(), null)) {
-                if (modelKey.equals(model.id()) || modelKey.equals(model.name())
-                        || modelKey.equals(model.displayName())) {
-                    return List.of(model);
+        java.util.Map<String, PluginModelItem> index = modelIndex();
+        PluginModelItem item = index.get(modelKey);
+        return item == null ? List.of() : List.of(item);
+    }
+
+    /** 插件模型索引：只扫带 models.json 的插件，5 分钟重建一次（目录本身另有缓存）。 */
+    private java.util.Map<String, PluginModelItem> modelIndex() {
+        long now = System.currentTimeMillis();
+        java.util.Map<String, PluginModelItem> index = modelIndex;
+        if (index != null && now - modelIndexAt < MODEL_INDEX_TTL_MILLIS) {
+            return index;
+        }
+        synchronized (this) {
+            if (modelIndex != null && now - modelIndexAt < MODEL_INDEX_TTL_MILLIS) {
+                return modelIndex;
+            }
+            java.util.Map<String, PluginModelItem> fresh = new java.util.HashMap<>();
+            for (BuiltinCatalog.Builtin item : builtins.items()) {
+                if (!builtins.hasResource(item.id(), "models.json")) {
+                    continue;
+                }
+                for (PluginModelItem model : modelCatalog(item.id(), null)) {
+                    fresh.putIfAbsent(model.id(), model);
+                    fresh.putIfAbsent(model.name(), model);
+                    fresh.putIfAbsent(model.displayName(), model);
                 }
             }
+            modelIndex = fresh;
+            modelIndexAt = now;
+            return fresh;
         }
-        return List.of();
     }
 
     /** 插件自带的接口类型目录：文档里的每种调用方式与对应 provider。 */
