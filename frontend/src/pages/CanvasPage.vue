@@ -329,7 +329,7 @@
             v-if="isCollabProject"
             type="button"
             class="tb-btn"
-            title="云端历史版本：每次保存自动备份，保留最近 20 版，可恢复到某一版"
+            title="云端历史版本：每次保存自动备份，保留最近 200 版，可恢复到某一版"
             @click="openVersions"
           >
             <el-icon :size="13"><Refresh /></el-icon> 版本
@@ -667,7 +667,7 @@
       destroy-on-close
     >
       <p class="ver-hint">
-        这个画布每次保存后会自动备份一版到云端，保留最近 20 版。恢复会用选中的版本覆盖当前画布，
+        这个画布每次保存后会自动备份一版到云端，保留最近 200 版。恢复会用选中的版本覆盖当前画布，
         覆盖前会先把当前内容备份一版，选错了还能再找回。
       </p>
       <div v-if="syncStatus" class="ver-sync">
@@ -692,11 +692,27 @@
         >
           <span class="ver-no">第 {{ item.version }} 版</span>
           <span class="ver-meta">{{ item.nodeCount }} 个节点 · {{ formatBytes(item.byteSize) }}</span>
+          <span class="ver-by" :title="item.uploadedByName || ''">
+            {{ item.uploadedByName || (item.uploadedBy ? '协作者 #' + item.uploadedBy : '') }}
+          </span>
           <span class="ver-time">{{ formatVersionTime(item.createdAt) }}</span>
         </button>
         <p v-if="!versionsLoading && versions.length === 0" class="ver-empty">
           还没有历史版本。画布保存后会自动备份，稍等几秒再打开。
         </p>
+      </div>
+      <div v-if="versionTotal > VERSION_PAGE_SIZE" class="ver-pager">
+        <span class="ver-pager-tip">共 {{ versionTotal }} 版，每页 {{ VERSION_PAGE_SIZE }} 版</span>
+        <el-pagination
+          layout="prev, pager, next"
+          :total="versionTotal"
+          :page-size="VERSION_PAGE_SIZE"
+          :current-page="versionPage"
+          :pager-count="5"
+          :disabled="versionsLoading"
+          small
+          @current-change="onVersionPageChange"
+        />
       </div>
       <template #footer>
         <div class="ver-foot">
@@ -941,11 +957,14 @@ import { useGraphHistory } from '@/composables/useGraphHistory'
 import { exportCanvasZip } from '@/utils/canvasFile'
 import { compilePromptReferences } from '@/utils/referenceCompile'
 import { CanvasCollab, type CollabNodeState, type CollabOp, type CollabPeer, type CollabStatus } from '@/utils/collab'
+import { graphFingerprint } from '@/utils/fingerprint'
 import { useAuthStore } from '@/stores/auth'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
+/** 当前登录用户 id：用于区分「自己保存」的 saved 广播，避免自己触发自己的补存。 */
+const currentUserId = computed(() => Number(auth.user?.id ?? 0))
 const { screenToFlowCoordinate, fitView, zoomIn, zoomOut, setViewport, getViewport, setCenter, updateNode, findNode: findGraphNode } =
   useVueFlow()
 
@@ -998,11 +1017,19 @@ const canvasVersion = ref(0)
 const canvasCloudId = ref<number | null>(null)
 /** 拉库版本已被别人推进：暂停自动保存，等用户决定重新载入还是覆盖 */
 const saveConflict = ref(false)
+/**
+ * 云端已经写库、前端却没能刷新（load 失败）：暂停保存。
+ * 否则会拿「旧内存 + 新版本号」覆盖云端，且后端不会报 409。
+ */
+const needsReload = ref(false)
 /** 导出压缩包（含素材）时禁用按钮，避免重复点击 */
 const exporting = ref(false)
 const saveLabel = computed(() => {
   if (!canEdit.value) {
     return '只读'
+  }
+  if (needsReload.value) {
+    return '请刷新页面同步云端'
   }
   if (saveState.value === 'conflict') {
     return '有冲突，已暂停保存'
@@ -1837,10 +1864,12 @@ onBeforeUnmount(() => {
         }
         const sameBase = libraryVersion != null && libraryVersion === canvasVersion.value
         if (saveState.value === 'dirty' && sameBase) {
+          // save() 内部就是同步推云，成功才落库；这里不再额外 cloudPush 一次
           await save()
         }
         if (isCollabProject.value) {
-          await desktopApi.cloudPush(canvasId.value)
+          // 离开画布：检查有没有未推改动，有才推（后端按内容指纹判断，没改动不会白增版本）
+          await desktopApi.cloudSyncIfChanged(canvasId.value)
         }
       } catch {
         // 离开时推送失败：后台定时扫描/下次保存会补
@@ -1868,6 +1897,12 @@ onBeforeUnmount(() => {
   }
   if (viewportSaveTimer) {
     clearTimeout(viewportSaveTimer)
+  }
+  // 保存重试定时器必须清：否则离开画布后闭包仍持有 nodes/edges，
+  // 每 3 秒继续发一次 save 请求（只有刷新整页才停）。
+  if (saveRetryTimer) {
+    clearTimeout(saveRetryTimer)
+    saveRetryTimer = null
   }
   pollTimers.forEach((timer) => clearTimeout(timer))
   pollTimers.clear()
@@ -1984,6 +2019,10 @@ async function load() {
   loading.value = true
   selectedIds.value = []
   closeCanvasMenu()
+  // 切画布 / 整图重载前先断开旧协同并丢掉待发差异：否则 nodes 被替换后 60ms 的
+  // flush 会拿旧画布的基线把新画布整图算成一串 node.add/remove，广播进旧画布房间
+  // （局域网成员、同浏览器标签页会直接应用 → 跨画布污染）。stopCollab 内部已清 flushTimer。
+  stopCollab()
   // 上一张画布排着的防抖保存必须掐掉：否则切换画布后的第一枪会把新画布的
   // 视口/节点写成旧画布那一刻的状态
   if (viewportSaveTimer) {
@@ -1994,6 +2033,7 @@ async function load() {
     clearTimeout(saveTimer)
     saveTimer = null
   }
+  let loaded = true
   try {
     // 必须先把模型缓存清掉再铺节点：节点挂载时会立刻请求模型，
     // 晚一步清空会把已经回来的结果 wipe 掉，卡片就一直显示「未配置模型」。
@@ -2014,6 +2054,9 @@ async function load() {
     canvasVersion.value = detail.canvas.version ?? 0
     canvasCloudId.value = detail.canvas.cloudCanvasId ?? null
     saveConflict.value = false
+    // 新画布刚从库里读出来：清掉上一张画布残留的「未保存」状态，
+    // 否则 autoCloudAlign 会因为 saveState=dirty 直接跳过、进入时不先拉云端
+    saveState.value = 'saved'
     nodes.value = detail.nodes.map(toFlowNode)
     edges.value = detail.edges.map(toFlowEdge)
     // 老节点可能没有 mediaSize，异步探测产物真实比例后再校正一次节点高度。
@@ -2088,6 +2131,7 @@ async function load() {
     await autoCloudAlign()
     openProgress.percent = 95
   } catch (e) {
+    loaded = false
     notifyError(apiErrorMessage(e))
   } finally {
     loading.value = false
@@ -2108,6 +2152,10 @@ async function load() {
   await applyEntryPreset()
   // 图铺好了再接协同：避免把「刚载入的整图」当成一批新增 op 广播出去
   startCollab()
+  if (loaded) {
+    needsReload.value = false
+  }
+  return loaded
 }
 
 /**
@@ -2464,6 +2512,25 @@ function scheduleCollabFlush() {
   }, 60)
 }
 
+/** 节点还没到时先收到的 patch：等 node.add 到达后合并重放，不能直接丢。 */
+const pendingPatches = new Map<string, Extract<CollabOp, { k: 'node.patch' }>>()
+
+function mergePendingPatch(
+  previous: Extract<CollabOp, { k: 'node.patch' }> | undefined,
+  next: Extract<CollabOp, { k: 'node.patch' }>
+): Extract<CollabOp, { k: 'node.patch' }> {
+  if (!previous) {
+    return next
+  }
+  return {
+    k: 'node.patch',
+    id: next.id,
+    pos: next.pos ?? previous.pos,
+    size: next.size ?? previous.size,
+    data: { ...(previous.data ?? {}), ...(next.data ?? {}) }
+  }
+}
+
 function applyRemoteOp(op: CollabOp) {
   switch (op.k) {
     case 'node.add': {
@@ -2471,9 +2538,18 @@ function applyRemoteOp(op: CollabOp) {
         return
       }
       nodes.value.push(toFlowNode(op.node as CanvasNodeDto))
+      // 之前因节点不存在被暂存的补丁，现在可以应用了
+      const patch = pendingPatches.get(op.id)
+      if (patch) {
+        pendingPatches.delete(op.id)
+        applyRemoteOp(patch)
+      }
       break
     }
     case 'node.remove': {
+      pendingPatches.delete(op.id)
+      // 节点删了就把上云去重记录一起清掉，否则节点反复删建时这个 Map 只增不减
+      publishRequestedAt.delete(op.id)
       nodes.value = nodes.value.filter((node) => node.id !== op.id)
       edges.value = edges.value.filter((edge) => edge.source !== op.id && edge.target !== op.id)
       break
@@ -2481,6 +2557,9 @@ function applyRemoteOp(op: CollabOp) {
     case 'node.patch': {
       const node = nodes.value.find((item) => item.id === op.id)
       if (!node) {
+        // patch 先于 node.add 到达（重连补发从中间开始 / 乱序）：暂存，等 add 到达再重放。
+        // 直接 return 会让这个节点永久停在旧位置/旧字段。
+        pendingPatches.set(op.id, mergePendingPatch(pendingPatches.get(op.id), op))
         return
       }
       if (op.pos) {
@@ -2619,11 +2698,16 @@ function startCollab() {
       if (!version) {
         return
       }
-      // 别人保存成功：跟上版本号，否则自己下次保存会被判成冲突。
-      // 不要按 nodeCount 自动重拉整图：这里 load() 读的是【自己的本地库】，
-      // 对方的修改并不在里面；重拉只会把本地已应用的删除/修改回退成旧图，
-      // 接着自己再保存一次，就把别人刚删掉的节点又写回去了。
-      canvasVersion.value = Math.max(canvasVersion.value, version)
+      // 不再把别人广播的版本号写进本机的 canvasVersion。
+      // version 是「保存方本机库的写库次数」，两台机器独立计数、不可比；
+      // 以前这里 Math.max 抬高它，结果是对方一保存，本机下一次保存必然 409
+      // 「画布已被其他成员修改」。版本基准只由本机 save 的返回值/load 维护，
+      // 内容是否真的不同交给下面的 checkCloudPull 按内容指纹判断。
+      // 服务端把 saved 广播给全房间（含发送者本人）。不判断 by 的话，自己保存成功后
+      // 只要状态还是 dirty 就会再 save() 一次，与去抖/重试叠加成连环保存。
+      if (by && by === currentUserId.value) {
+        return
+      }
       if (saveConflict.value) {
         // 冲突其实是「两侧都在改」：对方的快照已包含转发过去的 op，
         // 用新版本号再存一次，把本地这份也落库，然后回到正常状态
@@ -2635,38 +2719,62 @@ function startCollab() {
       if (saveState.value === 'dirty') {
         // 自己有没存完的改动：趁版本号是新的，补一次保存
         void save()
+        return
+      }
+      if (isCollabProject.value && !saveConflict.value) {
+        // 别人刚保存：云端内容可能与本地不同，立刻按内容指纹对齐一次（不整图重拉）
+        void checkCloudPull()
+      }
+    },
+    onPeerJoined: () => {
+      // 有人进房：先把本地未保存的改动落库推云，别让对方拉到的还是旧数据
+      if (saveState.value === 'dirty' && canEdit.value) {
+        void save()
       }
     },
     onJoined: () => {
-      // 重连成功：把断线期间攒下的差异补发出去。
-      // 这里不能 rebuildBaseline——那会把当前状态当成已同步，差异就没了。
-      scheduleCollabFlush()
-      // 首次进房不重复对齐（load() 之后已经调过 autoCloudAlign）；重连才补一次：
-      // 断线期间对方可能出了产物、终态事件也可能丢了，靠云端快照收敛回来。
-      // 本地有未保存改动或处于冲突态时不动，免得 load() 把正在编辑的内容冲掉。
-      if (!joinedOnce) {
+      // op 在线（进房 / 重连）的固定顺序：**先拉云端最新，再把本地差异补发出去**。
+      // 反过来（先 flush 后拉取）会把断线期间的本地旧内容当成"要同步的改动"推上去，
+      // 盖掉云端别人的修改；这里不能 rebuildBaseline（那会把当前状态当成已同步，差异就没了）。
+      const first = !joinedOnce
+      if (first) {
         joinedOnce = true
-        // 首次进房也对比一次云端版本：后加入/刚打开的成员先把云端最新补齐，再吃实时 op。
-        // 与 load 里的对齐互为兜底（版本相等时不做任何事）。
-        void checkCloudPull()
-        return
       }
-      if (isCollabProject.value && saveState.value === 'saved' && !saveConflict.value) {
-        cloudAlignDone = false
-        void autoCloudAlign()
-      }
+      void (async () => {
+        try {
+          if (first) {
+            // 首次进房对比一次云端：后加入/刚打开的成员先把云端最新补齐，再吃实时 op。
+            await checkCloudPull()
+          } else if (isCollabProject.value && saveState.value === 'saved' && !saveConflict.value) {
+            // 重连：断线期间对方可能出了产物、终态事件也可能丢了，靠云端快照收敛回来。
+            // 本地有未保存改动或处于冲突态时不动，免得 load() 把正在编辑的内容冲掉。
+            cloudAlignDone = false
+            await autoCloudAlign()
+          }
+        } finally {
+          scheduleCollabFlush()
+        }
+      })()
     },
     onResync: () => {
-      // 离线太久补不齐：本地干净就直接重新拉一遍；本地还有没保存的改动时先落库，
-      // 版本对不上会走冲突条，把「谁覆盖谁」交给用户决定，而不是默默把别人的改动冲掉
+      // 服务端历史补不齐（离线太久 / 服务端重启导致 seq 回退）：重新对齐。
+      // 注意 load() 读的是【本地库】，里面没有断线期间丢失的远端 op；协同画布必须先把
+      // 云端最新快照拉下来，否则「重新拉整图」拉回来的还是缺 op 的旧图。
       if (saveConflict.value) {
         return
       }
-      if (saveState.value === 'saved') {
-        void load()
+      if (saveState.value === 'dirty' && canEdit.value) {
+        // 本地还有没保存的改动：先落库（版本对不上会走冲突条，交给用户决定）
+        void save()
         return
       }
-      void save()
+      void (async () => {
+        if (isCollabProject.value) {
+          cloudAlignDone = false
+          await autoCloudAlign()
+        }
+        await load()
+      })()
     },
     onEvicted: (message) => {
       ElMessage.error(message)
@@ -2685,6 +2793,7 @@ function stopCollab() {
   peers.value = []
   collabStatus.value = 'offline'
   collabCanvasId = 0
+  pendingPatches.clear()
   if (flushTimer) {
     clearTimeout(flushTimer)
     flushTimer = null
@@ -2759,9 +2868,47 @@ function touch() {
   saveTimer = setTimeout(save, 900)
 }
 
+/** 保存进行中：避免去抖、onSaved、重试三条路径同时发 PUT 互相覆盖。 */
+let saving = false
+/** 云端拉取期间被挡下的保存：拉取结束后补发（只保留一个待执行） */
+let alignSaveTimer: ReturnType<typeof setTimeout> | null = null
+
 /**
- * 保存整图。默认带 baseVersion 走乐观锁。
- * force=true 时丢掉版本比对，明确用本地这份覆盖服务端（用户手动确认过的场景）。
+ * 409 后自动修复：用本地库最新版本重试一次保存。
+ *
+ * <p>单人也会 409：本地库版本会被后台路径（云端对齐、桥接连上时的先拉后推、融合写库）
+ * 悄悄推进，而前端的 canvasVersion 只在保存/加载时更新，跟不上就 CAS 失败。
+ * 这时不需要让用户在「载入最新 / 覆盖保存」之间做选择：重试时带上库里的真实版本，
+ * 后端推送前会先融合云端分叉——不同节点并集保留，同节点有基线时留「云端版」副本。
+ *
+ * <p>只有重试仍冲突（云端在保存期间又被别人推进）才弹冲突条。
+ */
+let autoMergeDepth = 0
+async function retryAfterConflict(): Promise<boolean> {
+  if (autoMergeDepth > 0) {
+    return false
+  }
+  autoMergeDepth += 1
+  try {
+    const detail = await canvasApi.detail(canvasId.value)
+    const latest = detail?.canvas?.version
+    if (typeof latest !== 'number' || latest <= 0) {
+      return false
+    }
+    canvasVersion.value = latest
+    await save()
+    // 重试成功就静默完成：不弹提示，避免和「正常保存」产生两套手感
+    return !saveConflict.value
+  } catch {
+    return false
+  } finally {
+    autoMergeDepth -= 1
+  }
+}
+
+/**
+ * 保存整图。默认带 baseVersion 走乐观锁（服务端 CAS，别人先保存会 409）。
+ * force=true 时丢掉版本比对，明确用本地这份覆盖服务端（用户手动确认过「覆盖保存」）。
  */
 async function save(force = false) {
   if (!hydrated) {
@@ -2771,32 +2918,78 @@ async function save(force = false) {
     saveState.value = 'saved'
     return
   }
+  if (needsReload.value) {
+    // 云端已写库但本地没刷新：这时保存会拿旧图 + 新版本号覆盖云端（后端不会报 409）
+    saveState.value = 'dirty'
+    return
+  }
+  if (cloudAlignRunning) {
+    // 正在「先拉云端」：这时保存等于拿拉取前的旧内容去推，等拉取结束再存（不丢改动）
+    if (!alignSaveTimer) {
+      alignSaveTimer = setTimeout(() => {
+        alignSaveTimer = null
+        void save(force)
+      }, 600)
+    }
+    saveState.value = 'dirty'
+    return
+  }
+  if (saving) {
+    return
+  }
+  saving = true
   saveState.value = 'saving'
   try {
-    // 不做版本冲突校验：在线时内容已经由 op 实时同步，保存永远以本机当前整图为准，
-    // 每次改动都落成一版（云端版本号由服务端 latest+1 生成，不区分你我版本）。
-    const result = await canvasApi.saveGraph(canvasId.value, {
+    const payload: { nodes: CanvasNodeDto[]; edges: ReturnType<typeof serializeEdges>; viewport: string; baseVersion?: number } = {
       nodes: serializeNodes(),
       edges: serializeEdges(),
       viewport: JSON.stringify(getViewport())
-    })
+    }
+    // 只有「覆盖保存」才不带 baseVersion；日常保存必须带，否则后端走无校验分支，
+    // 任何一方丢过 op 都会用落后整图静默覆盖对方。
+    if (!force && canvasVersion.value > 0) {
+      payload.baseVersion = canvasVersion.value
+    }
+    const result = await canvasApi.saveGraph(canvasId.value, payload)
     canvasVersion.value = result?.version ?? canvasVersion.value + 1
     saveConflict.value = false
     saveState.value = 'saved'
+    saveRetryCount = 0
   } catch (e) {
+    if (apiErrorStatus(e) === 409) {
+      // 版本基准落后（别人先保存 / 后台对齐推进了本地库）：先用库里的真实版本自动重试一次，
+      // 后端会先融合再推，单人或不改同一节点时不需要打扰用户。
+      saving = false
+      if (await retryAfterConflict()) {
+        return
+      }
+      // 重试仍冲突（保存期间云端又被推进）：停下来交给用户决定
+      saveConflict.value = true
+      saveState.value = 'conflict'
+      return
+    }
     // 网络/服务端异常：后台静默重试，不弹提示打断操作
     console.warn('保存失败，稍后自动重试', e)
     saveState.value = 'dirty'
     scheduleSaveRetry()
+  } finally {
+    saving = false
   }
 }
 
-/** 保存失败后的静默重试（3 秒一次，直到成功或用户继续编辑触发正常保存）。 */
+/** 保存失败后的静默重试（3 秒一次，最多 20 次，避免云端长时间不可达时无限打请求）。 */
 let saveRetryTimer: ReturnType<typeof setTimeout> | null = null
+let saveRetryCount = 0
 function scheduleSaveRetry() {
   if (saveRetryTimer) {
     clearTimeout(saveRetryTimer)
   }
+  if (saveRetryCount >= 20) {
+    saveRetryCount = 0
+    notifyError('保存失败：本地改动还在，请检查网络/云端连接后手动保存一次')
+    return
+  }
+  saveRetryCount += 1
   saveRetryTimer = setTimeout(() => {
     saveRetryTimer = null
     void save(true)
@@ -2829,6 +3022,22 @@ function setResync(phase: string, percent: number) {
   resyncProgress.percent = percent
 }
 
+/**
+ * 云端有没有「真实不同」的内容。
+ *
+ * 判据是规范化内容指纹（后端的 contentDiffers），不是版本号：对齐 / 融合 / 恢复都会抬
+ * 版本号，内容却可能一字未变。本地自己还有未推上去的改动（localDirty）时先不整图覆盖本地，
+ * 交给推送 / 融合收敛。只有老后端没有这些字段时才退回版本号比较（兼容用）。
+ */
+function cloudHasRealChanges(status: any): boolean {
+  if (typeof status?.contentDiffers === 'boolean') {
+    return status.contentDiffers && status.localDirty !== true
+  }
+  const cloudLatest = status?.cloudLatest ?? null
+  const localBase = status?.localBase ?? 0
+  return cloudLatest != null && cloudLatest > localBase
+}
+
 /** 每次打开画布自动对齐一次，避免重复触发。 */
 let cloudAlignRunning = false
 let cloudAlignDone = false
@@ -2842,11 +3051,12 @@ async function checkCloudPull() {
   if (typeof document !== 'undefined' && document.hidden) {
     return
   }
+  // 与 autoCloudAlign 共用同一个「对齐中」标志：否则首次进房 checkCloudPull 与
+  // load() 里的 autoCloudAlign 会并发拉取并写库，结果取决于竞态。
+  cloudAlignRunning = true
   try {
     const status = await desktopApi.cloudSyncStatus(canvasId.value)
-    const cloudLatest = status.cloudLatest ?? null
-    const localBase = status.localBase ?? 0
-    if (cloudLatest == null || cloudLatest <= localBase) {
+    if (!cloudHasRealChanges(status)) {
       return
     }
     // 本地版本落后于云端：直接拉取最新覆盖本地（云端权威），再刷新画布
@@ -2855,10 +3065,20 @@ async function checkCloudPull() {
     openProgress.phase = '拉取云端更新'
     openProgress.percent = 30
     try {
+      const before = graphFingerprint(serializeNodes(), serializeEdges())
       await desktopApi.cloudMergeSnapshot(canvasId.value)
+      if (graphFingerprint(serializeNodes(), serializeEdges()) !== before) {
+        // 拉取期间用户编辑过：不能再用云端整图覆盖内存（后端已写库，保存时会走冲突流程）
+        return
+      }
       openProgress.phase = '刷新画布'
       openProgress.percent = 85
-      await load()
+      const reloaded = await load()
+      if (!reloaded) {
+        needsReload.value = true
+        notifyError('云端已拉取，但刷新画布失败：请刷新页面后再继续编辑')
+        return
+      }
       openProgress.percent = 100
       openProgress.phase = '完成'
     } finally {
@@ -2868,6 +3088,8 @@ async function checkCloudPull() {
     }
   } catch {
     // 云端暂不可达：下一轮再试
+  } finally {
+    cloudAlignRunning = false
   }
 }
 
@@ -2881,20 +3103,32 @@ async function autoCloudAlign() {
   if (cloudAlignDone || cloudAlignRunning || !isCollabProject.value) {
     return
   }
+  if (saveState.value !== 'saved' || saveConflict.value) {
+    // 本地有未保存改动或冲突：先不动，免得云端整图覆盖正在编辑的内容
+    cloudAlignDone = false
+    return
+  }
   cloudAlignRunning = true
+  let aligned = true
   try {
     // 进入画布先对比云端版本与本地版本：只有云端更新才拉取，避免本地新内容被旧云端覆盖
     const status = await desktopApi.cloudSyncStatus(canvasId.value)
-    const cloudLatest = status.cloudLatest ?? null
-    const localBase = status.localBase ?? 0
-    if (cloudLatest == null || cloudLatest <= localBase) {
+    if (!cloudHasRealChanges(status)) {
       cloudAlignDone = true
       return
     }
     openProgress.active = true
     openProgress.phase = '拉取云端更新'
     openProgress.percent = 40
+    const before = graphFingerprint(serializeNodes(), serializeEdges())
     const r = await desktopApi.cloudMergeSnapshot(canvasId.value)
+    if (graphFingerprint(serializeNodes(), serializeEdges()) !== before) {
+      // 拉取期间用户编辑过：保留本地改动，不覆盖内存，也不推进前端版本基准
+      cloudAlignDone = false
+      aligned = false
+      ElMessage.warning('云端有更新，但拉取期间你有新的编辑：已保留本地改动，保存时会提示处理')
+      return
+    }
     openProgress.phase = '刷新画布'
     openProgress.percent = 85
     cloudAlignDone = true
@@ -2902,18 +3136,38 @@ async function autoCloudAlign() {
     if (typeof r.localVersion === 'number') {
       canvasVersion.value = r.localVersion
     }
-    if (r.addedNodes || r.addedEdges || r.fixedNodes) {
-      await load()
+    // 云端是权威：无论有没有新增都重读一次本地，避免「拉取完成但画布还是旧的」
+    const reloaded = await load()
+    if (!reloaded) {
+      // 后端已写库、前端还是旧图：禁止继续保存，否则会旧图 + 新版本号覆盖云端
+      needsReload.value = true
+      aligned = false
+      notifyError('云端已拉取，但刷新画布失败：请刷新页面后再继续编辑')
+      return
+    }
+    // 明确告诉用户这次拉取到底做了什么（之前静默，节点没变化时用户以为拉取失败了）
+    const parts: string[] = []
+    if (r.addedNodes) parts.push(`补入 ${r.addedNodes} 个节点`)
+    if (r.addedEdges) parts.push(`补入 ${r.addedEdges} 条连线`)
+    if (r.removedNodes) parts.push(`按云端移除 ${r.removedNodes} 个节点`)
+    if (r.skippedDeleted) parts.push(`按删除记录跳过 ${r.skippedDeleted} 个`)
+    if (parts.length) {
+      ElMessage.success(`云端对齐完成：${parts.join('、')}`)
+    } else {
+      ElMessage.info(`云端已是最新（第 ${r.cloudVersion ?? '—'} 版），本地内容没有需要补的`)
     }
   } catch (e) {
     // 云端不可达/对齐失败：明确提示原因，别让用户以为画布是空的
+    aligned = false
     cloudAlignDone = true
     notifyError(`云端对齐失败：${apiErrorMessage(e)}`)
   } finally {
     cloudAlignRunning = false
     if (openProgress.active) {
       openProgress.percent = 100
-      openProgress.phase = '完成'
+      // 失败时不能还写「完成」：之前 user 看到进度到 100% 以为拉取成功，
+      // 实际后端因为推送 duplicate 整单失败，画布什么都没变。
+      openProgress.phase = aligned ? '完成' : '云端对齐失败'
       setTimeout(() => {
         if (openProgress.percent >= 100) {
           openProgress.active = false
@@ -4600,8 +4854,10 @@ function buildParams(data: CanvasNodeData) {
     referenceMode: data.referenceMode || 'all',
     // 带类型提交：后端据此把素材分进 images / videos / audios，
     // 否则视频会被当成「参考图」发给上游，直接被判格式不支持。
+    // 没有地址的引用不是素材（云端没返回 / 节点产物被清空），直接删掉，不提交给模型；
+    // 有地址但取不到文件的情况不在这里删——后端提交前会校验并阻断，列表里保持原样。
     references: (data.references ?? [])
-      .filter((item) => !!item?.url)
+      .filter((item) => !!String(item?.url ?? '').trim())
       .map((item) => ({ id: item.id, url: item.url, type: item.type, name: item.name }))
   }
   switch (data.type) {
@@ -4637,6 +4893,22 @@ function buildParams(data: CanvasNodeData) {
   }
 }
 
+/**
+ * 没有地址的引用不是素材（云端素材没返回、节点产物被清空）：生成前直接从参考列表删掉。
+ * 有地址但取不到文件的情况不在这里处理——那种要保留在列表里，由后端提交前校验并阻断。
+ */
+function dropReferencesWithoutUrl(node: Node) {
+  const refs = node.data.references
+  if (!Array.isArray(refs) || !refs.length) {
+    return
+  }
+  const kept = refs.filter((item) => !!String(item?.url ?? '').trim())
+  if (kept.length !== refs.length) {
+    node.data.references = kept
+    touch()
+  }
+}
+
 /** 把上游「生成配置」「技能」节点合并进来，让连线真正影响生成参数。 */
 function collectContext(nodeId: string) {
   const node = findNode(nodeId)!
@@ -4661,14 +4933,16 @@ function collectContext(nodeId: string) {
   // 只收「直接连线」的素材：递归上游会把上游节点的自己的参考素材也带进来
   // （例如 32-2 → 32-2-尾帧视频 → 生成节点，32-2 本身没连过来却被算成参考视频）。
   if (['IMAGE', 'VIDEO', 'AUDIO'].includes(node.data.type)) {
+    // 没有地址的媒体节点（产物被清空 / 云端还没同步回来）不算参考素材：跳过，
+    // 不从列表里硬塞一条空项，也不因为它挡住整次生成。
     const linked = directUpstreamNodes(nodeId)
       .filter((item) => ['IMAGE', 'VIDEO', 'AUDIO'].includes(item.data.type) && item.data.url)
       .map((item) => ({ url: item.data.url as string, type: item.data.type, name: item.data.title || '' }))
     if (linked.length) {
       const merged = new Map<string, { url: string; type?: string; name?: string }>()
-      for (const item of (params.references as Array<{ url: string; type?: string; name?: string }>) ?? []) {
+      for (const item of (params.references as Array<{ url?: string; type?: string; name?: string }>) ?? []) {
         if (item?.url) {
-          merged.set(item.url, item)
+          merged.set(item.url, item as { url: string; type?: string; name?: string })
         }
       }
       for (const item of linked) {
@@ -4681,14 +4955,21 @@ function collectContext(nodeId: string) {
   }
   // 参考素材编译（对齐 BeefTV）：@ 引用换成「图片1 / 音频2」编号，并在提示词前
   // 补一段【参考素材对照】，模型按编号认素材，改名/同名/顺序变化都不会串。
+  // 提交前只拦「有地址但地址本身不可用」（例如 blob: 这种前端临时地址）：
+  // 有地址却取不到文件（本地缺失 / 云端 404）由后端提交前校验并阻断，列表保持原样。
+  const refs = (params.references as Array<{ url?: string; name?: string; type?: string }> | undefined) ?? []
+  const badScheme = refs.find((item) => {
+    const url = String(item?.url ?? '').trim()
+    return !!url && !/^(https?:\/\/|data:|\/files\/|\/uploads\/)/i.test(url)
+  })
+  if (badScheme) {
+    throw new Error(`参考素材「${badScheme.name || '未命名素材'}」的地址不可用（${String(badScheme.url).trim()}）：已阻止生成，请重新上传或更换素材`)
+  }
   let prompt = promptParts.join('\n')
   if (Array.isArray(params.references)) {
-    const compiled = compilePromptReferences(prompt, params.references as Array<{
-      id?: string
-      url: string
-      type?: string
-      name?: string
-    }>)
+    const refs = params.references as Array<{ id?: string; url: string; type?: string; name?: string }>
+    rescueMentionedReferences(prompt, refs)
+    const compiled = compilePromptReferences(prompt, refs)
     if (compiled.errors.length) {
       throw new Error(compiled.errors[0])
     }
@@ -4706,6 +4987,37 @@ function collectContext(nodeId: string) {
  * 让事件循环走一圈：节点遮罩上的流程文字改完要先渲染出来，再往下走下一步。
  * 120ms 对几十秒的视频生成可以忽略，但足够让人看清「提取资产 → 核对字段」。
  */
+/**
+ * 生成前自动补齐：提示词里 @ 了、但不在本次参考里的素材。
+ *
+ * <p>@ 的 token 是历史文本，参考素材条可能被协同同步/手动移除改过，两者会对不上；
+ * 素材只要还在画布节点或资产库里，就按 url 找回来补进参考，避免整次生成被
+ * 「引用已失效」卡住。真的找不到的素材仍然交给编译报错（不静默丢引用）。
+ */
+function rescueMentionedReferences(
+  prompt: string,
+  refs: Array<{ id?: string; url: string; type?: string; name?: string }>
+) {
+  const known = new Set(refs.map((item) => String(item.url ?? '').trim()).filter(Boolean))
+  const tokenRe = /@\[ref:([^\]]+)\]/g
+  let match: RegExpExecArray | null
+  while ((match = tokenRe.exec(prompt))) {
+    const url = match[1].trim()
+    if (!url || known.has(url)) {
+      continue
+    }
+    const node = nodes.value.find((n) => String(n.data?.url ?? '').trim() === url)
+    const asset = assets.value.find((a) => String(a.url ?? '').trim() === url)
+    if (!node && !asset) {
+      continue
+    }
+    const type = node ? String(node.data.type ?? '') : String(asset?.type ?? '')
+    const name = node ? String(node.data.title ?? '') : String(asset?.name ?? '')
+    refs.push({ url, type: type || undefined, name: name || undefined })
+    known.add(url)
+  }
+}
+
 function yieldToPaint() {
   return new Promise((resolve) => setTimeout(resolve, 120))
 }
@@ -4735,6 +5047,8 @@ async function generate(nodeId: string) {
   // 参考素材编译失败（引用指向已删除/已移除的素材）要挡住生成，别把错误引用发出去
   let context: ReturnType<typeof collectContext>
   try {
+    // 先删掉没有地址的引用（不是素材），再从节点/连线提取这次要提交的资产
+    dropReferencesWithoutUrl(node)
     context = collectContext(nodeId)
   } catch (e) {
     ElMessage.warning(apiErrorMessage(e) || '参考素材有问题，先调整后再生成')
@@ -6212,6 +6526,10 @@ const versionsLoading = ref(false)
 const versions = ref<CanvasVersionBrief[]>([])
 const pickedVersion = ref<number | null>(null)
 const restoring = ref(false)
+/** 历史版本列表分页：云端默认保留最近 200 版，一页 10 版往回翻。 */
+const VERSION_PAGE_SIZE = 10
+const versionPage = ref(1)
+const versionTotal = ref(0)
 /** 云端同步状态：云端最新 / 本地基础，用来提示已同步 / 云端有更新 / 分叉 */
 const syncStatus = ref<{
   cloudLatest?: number | null
@@ -6222,6 +6540,12 @@ const syncStatus = ref<{
   cloudOnly?: number
   localOnly?: number
   diverged?: boolean
+  /** 云端最新一版与本地内容的规范化指纹是否不同（真实改动判据，不依赖版本号） */
+  contentDiffers?: boolean
+  /** 本地是否有还没推上去的改动 */
+  localDirty?: boolean
+  localFingerprint?: string | null
+  cloudFingerprint?: string | null
   cloudError?: string | null
 } | null>(null)
 const syncBusy = ref(false)
@@ -6261,15 +6585,54 @@ async function openVersions() {
   versionsOpen.value = true
   pickedVersion.value = null
   versions.value = []
+  versionTotal.value = 0
+  versionPage.value = 1
   versionsLoading.value = true
   loadSyncStatus()
   try {
-    versions.value = await desktopApi.cloudCanvasVersions(canvasId.value)
-  } catch (e) {
-    notifyError(apiErrorMessage(e))
+    await loadVersionPage(1)
   } finally {
     versionsLoading.value = false
   }
+}
+
+/**
+ * 取某一页历史版本。
+ *
+ * <p>分页接口是后加的：老后端没有 /versions/page，调用会 404，
+ * 这里回退到一次取最近 20 版并当作单页展示，避免升级不同步时版本面板直接空白。
+ */
+async function loadVersionPage(page: number) {
+  versionsLoading.value = true
+  try {
+    const result = await desktopApi.cloudCanvasVersionsPage(
+      canvasId.value,
+      Math.max(1, page),
+      VERSION_PAGE_SIZE
+    )
+    versions.value = result.records ?? []
+    versionTotal.value = result.total ?? versions.value.length
+    versionPage.value = result.page ?? page
+  } catch (e) {
+    try {
+      const list = await desktopApi.cloudCanvasVersions(canvasId.value)
+      versions.value = list ?? []
+      versionTotal.value = versions.value.length
+      versionPage.value = 1
+    } catch (fallbackError) {
+      notifyError(apiErrorMessage(fallbackError))
+      versions.value = []
+      versionTotal.value = 0
+    }
+    console.warn('分页读取云端历史版本失败，已回退整页读取', e)
+  } finally {
+    versionsLoading.value = false
+  }
+}
+
+function onVersionPageChange(page: number) {
+  pickedVersion.value = null
+  void loadVersionPage(page)
 }
 
 
@@ -8743,25 +9106,29 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   object-fit: contain;
 }
 
-/* 视频点开放大后要真的「大」：按视口宽度铺满（上限 1280），竖屏再靠 max-height 收 */
+/* 视频按自身尺寸显示（不放大、不铺满固定 1280），超出视口时按比例收缩 */
 .np-stage video {
-  width: min(92vw, 1280px);
+  width: auto;
+  max-width: 92vw;
+  max-height: 76vh;
   border-radius: 10px;
   background: #000;
 }
 
 .np-stage audio {
-  width: 100%;
-  padding: 28px;
+  width: 560px;
+  max-width: 86vw;
+  padding: 20px;
 }
 
-/* 图片预览：容器定高，图片绝对居中，靠 transform 缩放与拖动 */
+/* 图片预览：容器跟随图片尺寸（受视口约束），靠 transform 缩放与拖动 */
 .np-stage.zoomable {
   position: relative;
   display: flex;
   width: fit-content;
-  max-width: 100%;
-  height: 76vh;
+  max-width: 92vw;
+  height: auto;
+  max-height: 76vh;
   align-items: center;
   justify-content: center;
   overflow: hidden;
@@ -8782,8 +9149,9 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
 .np-stage.zoomable img {
   display: block;
   width: auto;
-  height: 100%;
+  height: auto;
   max-width: 92vw;
+  max-height: 76vh;
   object-fit: contain;
   transform-origin: center center;
   user-select: none;
@@ -9022,6 +9390,15 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   color: var(--cv-muted, #9aa0ad);
 }
 
+.ver-by {
+  flex: none;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--cv-muted, #9aa0ad);
+}
+
 .ver-time {
   flex: none;
   color: var(--cv-muted, #9aa0ad);
@@ -9033,6 +9410,21 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   color: var(--cv-muted, #9aa0ad);
   font-size: 12.5px;
   text-align: center;
+}
+
+.ver-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--cv-divider, rgba(17, 24, 39, 0.08));
+}
+
+.ver-pager-tip {
+  color: var(--cv-muted, #9aa0ad);
+  font-size: 12px;
 }
 
 .ver-foot {

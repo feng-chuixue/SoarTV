@@ -706,7 +706,12 @@ public class CloudBindController {
             // 初始化拉取不做冲突检测：baseVersion 传 null，也不推云
             projectService.saveGraph(project.getUserId(), canvasId,
                     new ProjectDtos.SaveGraphRequest(nodes, edges, viewport, null), false);
-            log.info("已从云端拉取画布 {}：{} 个节点", canvasId, nodes.size());
+            // 拉完立刻对齐基线：版本号 + 内容指纹 + 节点级基线。
+            // 少了这一步，新成员第一次保存会走「无基线融合」，并让冲突判断把所有云端节点
+            // 都算成「被改过」，409 自动合并永远判成交叉。
+            syncService.alignAfterPull(canvasId, snapshot.path("version").asInt(0));
+            log.info("已从云端拉取画布 {}：{} 个节点，基线对齐到云端 version={}",
+                    canvasId, nodes.size(), snapshot.path("version").asInt(0));
             return true;
         } catch (Exception ex) {
             log.warn("云端快照写入本地失败 canvasId={}: {}", canvasId, ex.getMessage());
@@ -719,7 +724,7 @@ public class CloudBindController {
     public record RestoreVersionRequest(Integer version) {
     }
 
-    /** 协同画布的云端历史版本（最近 20 版，按新到旧，不含快照正文）。 */
+    /** 协同画布的云端历史版本（最近 20 版，兼容旧前端，按新到旧，不含快照正文）。 */
     @GetMapping("/canvases/{canvasId}/versions")
     public ApiResponse<JsonNode> canvasVersions(@PathVariable Long canvasId) {
         long userId = SecurityUtils.currentUserId();
@@ -730,9 +735,89 @@ public class CloudBindController {
         }
         try {
             JsonNode list = client.listSnapshots(cloudCanvasId, 20);
-            return ApiResponse.ok(list == null || list.isNull() ? objectMapper.createArrayNode() : list);
+            JsonNode records = list == null || list.isNull() ? objectMapper.createArrayNode() : list;
+            fillUploaderNames(records, cloudProjectIdOf(canvas));
+            return ApiResponse.ok(records);
         } catch (Exception ex) {
             throw new BizException(ErrorCode.BAD_REQUEST, "读取云端历史版本失败: " + ex.getMessage());
+        }
+    }
+
+    /**
+     * 协同画布的云端历史版本（分页，第 1 页最新）。
+     *
+     * <p>版本面板要往回翻更早的快照（找回被覆盖的节点），固定只取 20 版不够用；
+     * 这里按页取，返回 { records, total, page, size }。
+     */
+    @GetMapping("/canvases/{canvasId}/versions/page")
+    public ApiResponse<JsonNode> canvasVersionsPage(@PathVariable Long canvasId,
+                                                    @RequestParam(defaultValue = "1") int page,
+                                                    @RequestParam(defaultValue = "10") int size) {
+        long userId = SecurityUtils.currentUserId();
+        Canvas canvas = projectService.requireCanvas(userId, canvasId, ProjectService.ROLE_VIEWER);
+        Long cloudCanvasId = canvas.getCloudCanvasId();
+        if (cloudCanvasId == null) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "这张画布没有绑定云端，没有历史版本");
+        }
+        try {
+            JsonNode data = client.listSnapshotsPage(cloudCanvasId, Math.max(1, page), Math.max(1, size));
+            JsonNode result = data == null || data.isNull() ? objectMapper.createObjectNode() : data;
+            fillUploaderNames(result.path("records"), cloudProjectIdOf(canvas));
+            return ApiResponse.ok(result);
+        } catch (Exception ex) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "读取云端历史版本失败: " + ex.getMessage());
+        }
+    }
+
+    /** 画布所属项目的云端项目 id；未绑定返回 null。 */
+    private Long cloudProjectIdOf(Canvas canvas) {
+        if (canvas == null || canvas.getProjectId() == null) {
+            return null;
+        }
+        Project project = projectMapper.selectById(canvas.getProjectId());
+        return project == null ? null : project.getCloudProjectId();
+    }
+
+    /** 云端成员 userId → 显示名（昵称优先，其次用户名）。读不到就返回空表，前端回退显示 id。 */
+    private Map<Long, String> cloudMemberNames(Long cloudProjectId) {
+        Map<Long, String> names = new HashMap<>();
+        if (cloudProjectId == null || cloudProjectId <= 0) {
+            return names;
+        }
+        try {
+            JsonNode members = client.projectMembers(cloudProjectId);
+            if (members != null && members.isArray()) {
+                for (JsonNode member : members) {
+                    long id = member.path("userId").asLong(0);
+                    String nickname = member.path("nickname").asText("");
+                    String username = member.path("username").asText("");
+                    String display = !nickname.isBlank() ? nickname : username;
+                    if (id > 0 && !display.isBlank()) {
+                        names.put(id, display);
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // 读不到成员列表就只显示 id
+        }
+        return names;
+    }
+
+    /** 给版本列表补上操作人名字（uploadedByName）。 */
+    private void fillUploaderNames(JsonNode records, Long cloudProjectId) {
+        if (records == null || !records.isArray()) {
+            return;
+        }
+        Map<Long, String> names = cloudMemberNames(cloudProjectId);
+        for (JsonNode item : records) {
+            if (!(item instanceof com.fasterxml.jackson.databind.node.ObjectNode row)) {
+                continue;
+            }
+            long uploader = row.path("uploadedBy").asLong(0);
+            if (uploader > 0) {
+                String name = names.get(uploader);
+                row.put("uploadedByName", name != null ? name : ("协作者 #" + uploader));
+            }
         }
     }
 
@@ -757,6 +842,18 @@ public class CloudBindController {
                 out.put("cloudLatestAt", latest.path("createdAt").asText(null));
                 out.put("cloudLatestBy", latest.path("uploadedBy").asLong());
                 out.put("cloudNodeCount", latest.path("nodeCount").asInt());
+                // 内容判据：版本号只用来显示「第几版」，有没有真实改动只看规范化内容指纹。
+                // contentDiffers=false 时前端不该拉取，哪怕云端版本号更大。
+                String localFingerprint = syncService.localContentFingerprint(canvasId);
+                String cloudFingerprint = SnapshotFingerprint.ofSnapshot(objectMapper, latest);
+                boolean contentDiffers = localFingerprint != null && cloudFingerprint != null
+                        && !localFingerprint.equals(cloudFingerprint);
+                out.put("localFingerprint", localFingerprint);
+                out.put("cloudFingerprint", cloudFingerprint);
+                out.put("contentDiffers", contentDiffers);
+                // 本地是否有「还没推上去」的真实改动（整图指纹 ≠ 上次推送成功的指纹）
+                out.put("localDirty", localFingerprint != null
+                        && !localFingerprint.equals(canvas.getContentHash()));
                 // 分叉判断：比较云端快照与本地节点 key 集合，两边都各有对方没有的内容 = 分叉
                 try {
                     JsonNode payloadNode = latest.path("payload");
@@ -769,6 +866,44 @@ public class CloudBindController {
                             cloudKeys.add(key);
                         }
                     }
+                    // 云端相对「上次同步基线」改过的节点 key：前端 409 时用它判断
+                    // 「两边改的是不是同一批节点」，不相交就自动合并，相交才提示冲突。
+                    // 只传 key、不传指纹：跨机器/跨语言比较指纹不可靠，key 是最小公约数。
+                    java.util.Map<String, String> baseNodeFps = new java.util.HashMap<>();
+                    if (canvas.getSyncBase() != null && !canvas.getSyncBase().isBlank()) {
+                        try {
+                            objectMapper.readTree(canvas.getSyncBase()).fields().forEachRemaining(entry -> {
+                                if (entry.getValue().isTextual()) {
+                                    baseNodeFps.put(entry.getKey(), entry.getValue().asText());
+                                }
+                            });
+                        } catch (Exception ignored) {
+                            // 基线解析失败：按「没有基线」处理，交集会偏保守
+                        }
+                    }
+                    java.util.List<String> cloudChangedNodeKeys = new java.util.ArrayList<>();
+                    if (!baseNodeFps.isEmpty()) {
+                        for (JsonNode n : payload.path("nodes")) {
+                            String key = n.path("key").asText(null);
+                            if (key == null || key.isBlank()) {
+                                continue;
+                            }
+                            String fingerprint = SnapshotFingerprint.ofNode(objectMapper, n);
+                            String baseFingerprint = baseNodeFps.get(key);
+                            if (fingerprint != null && (baseFingerprint == null || !baseFingerprint.equals(fingerprint))) {
+                                cloudChangedNodeKeys.add(key); // 云端新增或改过
+                            }
+                        }
+                        for (String key : baseNodeFps.keySet()) {
+                            if (!cloudKeys.contains(key)) {
+                                cloudChangedNodeKeys.add(key); // 云端删掉了
+                            }
+                        }
+                    }
+                    // 基线为空（老数据 / 刚承接还没对齐）时返回空列表：
+                    // 不能把所有云端节点都算成「改过」，否则 409 自动合并永远判成交叉、
+                    // 每次都弹「画布已被其他成员修改」。内容安全由后端融合（无基线云端优先）兜底。
+                    out.put("cloudChangedNodeKeys", cloudChangedNodeKeys);
                     java.util.Set<String> localKeys = new java.util.HashSet<>();
                     for (ProjectDtos.NodeView n : local.nodes()) {
                         if (n.key() != null) {
@@ -795,6 +930,23 @@ public class CloudBindController {
     }
 
     /** 覆盖推送：把本地整图推成云端最新（用户确认「以本地为准」时用，会更新本地基础版本）。 */
+    /**
+     * 离开画布时的兜底推送：只有本地内容相对上次成功推送真的变了才推。
+     * 与 /push（手动强制覆盖）区分：这个不会在没改动时白增云端版本。
+     */
+    @PostMapping("/canvases/{canvasId}/sync-if-changed")
+    public ApiResponse<Map<String, Object>> syncIfChanged(@PathVariable Long canvasId) {
+        long userId = SecurityUtils.currentUserId();
+        Canvas canvas = projectService.requireCanvas(userId, canvasId, ProjectService.ROLE_EDITOR);
+        if (canvas.getCloudCanvasId() == null) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "这张画布没有绑定云端");
+        }
+        syncService.pushNowSyncIfChanged(canvasId);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("synced", true);
+        return ApiResponse.ok(out);
+    }
+
     @PostMapping("/canvases/{canvasId}/push")
     public ApiResponse<Map<String, Object>> push(@PathVariable Long canvasId) {
         long userId = SecurityUtils.currentUserId();
@@ -945,17 +1097,12 @@ public class CloudBindController {
     }
 
     /**
-     * 云端对齐：把云端最新快照和本地画布按节点 key 合并，再推一版回云端。
-     *
-     * <p>跨网络的协作者各自有本地库，实时同步靠桥接 op；op 丢过之后两边就会出现
-     * 「一边有、一边没有」的节点。这个接口取并集：本地已有的保留（含未推上去的编辑），
-     * 云端独有的补进来，合并结果写回本地并推回云端，两端收敛。
-     */
-    /**
      * 云端权威对齐：以云端最新快照为准，整图覆盖本地。
      *
-     * <p>本地只是云端的一份副本：打开画布时自动执行，把本机与云端拉齐；
-     * 云端没有的快照/空快照会被拒绝，避免再被异常版本清空。
+     * <p>本地只是云端的一份副本：打开画布时自动执行，把本机与云端拉齐。
+     * 空快照一定拒绝；云端节点更少时，只有「云端版本确实比本地基础版本新」才允许覆盖——
+     * 那是对方删过节点，必须跟着删，否则删除永远传不过来。
+     * 覆盖前还要剔掉本地墓碑里的 key，避免把本机刚删的节点又补回来。
      */
     @PostMapping("/canvases/{canvasId}/merge-snapshot")
     public ApiResponse<Map<String, Object>> mergeCloudSnapshot(@PathVariable Long canvasId) {
@@ -996,6 +1143,53 @@ public class CloudBindController {
             throw new BizException(ErrorCode.BAD_REQUEST, "云端快照节点解析失败: " + ex.getMessage());
         }
         ProjectDtos.CanvasDetail local = projectService.getCanvas(userId, canvasId);
+        // 覆盖前先记下云端这一版有多少内容，用来给前端报「真正补进来多少 / 被墓碑挡掉多少」：
+        // 之前这里直接报覆盖后的总数，用户看到「补入 181 个节点」但画布没变化，完全无法判断拉取到底做了什么。
+        int cloudNodesInSnapshot = nodes.size();
+        int cloudEdgesInSnapshot = edges.size();
+        // 本地已删的节点/连线（墓碑）：云端版本里可能还留着（删除还没推上去），
+        // 覆盖前先剔掉，否则「删掉 → 云端对齐 → 又回来」。被删节点两端的连线一并剔除。
+        // 只用「比云端这一版更新」的墓碑：删除早于快照的旧墓碑不能再删云端节点，
+        // 否则一端旧墓碑会把另一端恢复/新建的节点删掉，两端来回覆盖、版本膨胀。
+        java.time.LocalDateTime snapshotAt = syncService.snapshotTime(latest);
+        java.util.Set<String> deletedNodes =
+                syncService.activeTombstones(canvasId, CanvasTombstoneService.KIND_NODE, snapshotAt);
+        java.util.Set<String> deletedEdges =
+                syncService.activeTombstones(canvasId, CanvasTombstoneService.KIND_EDGE, snapshotAt);
+        if (!deletedNodes.isEmpty()) {
+            nodes = nodes.stream().filter(node -> !deletedNodes.contains(node.key())).toList();
+            edges = edges.stream()
+                    .filter(edge -> !deletedNodes.contains(edge.source()) && !deletedNodes.contains(edge.target()))
+                    .toList();
+        }
+        if (!deletedEdges.isEmpty()) {
+            edges = edges.stream().filter(edge -> !deletedEdges.contains(edge.key())).toList();
+        }
+        int skippedDeleted = (cloudNodesInSnapshot - nodes.size()) + (cloudEdgesInSnapshot - edges.size());
+        // 内容判据先行：云端最新一版与本地内容的规范化指纹一致时，什么都不用写——
+        // 既不覆盖本地、也不 bump 本地版本，只把「本地基础版本」对齐到云端。
+        // 版本号更大不代表内容不同（对齐/融合/恢复都会抬版本号），拿版本号判会白写库、白抬版本。
+        String cloudFingerprint = SnapshotFingerprint.of(objectMapper, payload);
+        String localFingerprint = syncService.localContentFingerprint(canvasId);
+        if (localFingerprint != null && localFingerprint.equals(cloudFingerprint)) {
+            int sameVersion = latest.path("version").asInt(0);
+            // 只记内容基线，不推进 cloudVersion：判据误判时保留「下次保存再融合」的机会
+            syncService.alignContentBaseline(canvasId);
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("mode", "identical");
+            out.put("cloudVersion", sameVersion);
+            out.put("localVersion", canvas.getVersion());
+            out.put("nodeCount", local.nodes().size());
+            out.put("addedNodes", 0);
+            out.put("addedEdges", 0);
+            out.put("removedNodes", 0);
+            out.put("fixedNodes", 0);
+            out.put("skippedDeleted", skippedDeleted);
+            out.put("needsPublisher", 0);
+            out.put("assetsQueued", 0);
+            log.info("云端最新版与本地内容一致，跳过覆盖 canvas={} version={}", canvasId, sameVersion);
+            return ApiResponse.ok(out);
+        }
         // 防误清空：云端最新版是空图、本地还有节点时拒绝覆盖（历史事故：0 节点快照清空了画布）
         if (nodes.isEmpty() && !local.nodes().isEmpty()) {
             throw new BizException(ErrorCode.BAD_REQUEST, "云端最新快照为空，拒绝用它覆盖本地画布（可能是异常版本）");
@@ -1019,8 +1213,31 @@ public class CloudBindController {
             throw new BizException(ErrorCode.BAD_REQUEST, "云端快照视口解析失败: " + ex.getMessage());
         }
         try {
+            // 真正新增 / 被覆盖掉的节点与连线（按本地已有 key 对比），前端据此提示拉取结果
+            java.util.Set<String> localNodeKeys = new java.util.HashSet<>();
+            for (ProjectDtos.NodeView node : local.nodes()) {
+                if (node.key() != null) {
+                    localNodeKeys.add(node.key());
+                }
+            }
+            java.util.Set<String> localEdgeKeys = new java.util.HashSet<>();
+            for (ProjectDtos.EdgeView edge : local.edges()) {
+                if (edge.key() != null) {
+                    localEdgeKeys.add(edge.key());
+                }
+            }
+            int addedNodes = (int) nodes.stream().filter(node -> !localNodeKeys.contains(node.key())).count();
+            int addedEdges = (int) edges.stream().filter(edge -> !localEdgeKeys.contains(edge.key())).count();
+            java.util.Set<String> cloudNodeKeys = new java.util.HashSet<>();
+            for (ProjectDtos.NodeView node : nodes) {
+                cloudNodeKeys.add(node.key());
+            }
+            int removedNodes = (int) localNodeKeys.stream().filter(key -> !cloudNodeKeys.contains(key)).count();
             int version = projectService.saveGraph(userId, canvasId,
                     new ProjectDtos.SaveGraphRequest(nodes, edges, viewport, null), false);
+            // 合并云端墓碑：拉取只搬节点/连线，不搬墓碑的话两端指纹永远不同，
+            // 会每隔几分钟互相推一版（版本膨胀），必须先并集收敛。
+            syncService.mergeCloudTombstones(canvasId, payload);
             // 拉取后把「本地基础版本」记成云端这版：下次保存推云时云端最新与它一致才接受
             canvas.setCloudVersion(latest.path("version").asInt(0));
             canvasMapper.updateById(canvas);
@@ -1029,14 +1246,16 @@ public class CloudBindController {
             out.put("cloudVersion", latest.path("version").asInt(0));
             out.put("localVersion", version);
             out.put("nodeCount", nodes.size());
-            out.put("addedNodes", nodes.size());
-            out.put("addedEdges", edges.size());
+            out.put("addedNodes", addedNodes);
+            out.put("addedEdges", addedEdges);
+            out.put("removedNodes", removedNodes);
             out.put("fixedNodes", 0);
-            out.put("skippedDeleted", 0);
+            out.put("skippedDeleted", skippedDeleted);
             out.put("needsPublisher", 0);
             out.put("assetsQueued", scheduleCloudAssetWarmup(userId, nodes));
-            log.info("画布 {} 已按云端权威快照覆盖：{} 节点 / {} 连线（云端 version={}）",
-                    canvasId, nodes.size(), edges.size(), latest.path("version").asInt(0));
+            log.info("画布 {} 已按云端权威快照覆盖：{} 节点 / {} 连线（新增 {} 节点、{} 连线；云端 version={}；墓碑挡掉 {}）",
+                    canvasId, nodes.size(), edges.size(), addedNodes, addedEdges, latest.path("version").asInt(0),
+                    skippedDeleted);
             return ApiResponse.ok(out);
         } catch (BizException ex) {
             throw ex;
@@ -1366,17 +1585,17 @@ public class CloudBindController {
             }
             if (!pairs.isEmpty()) {
                 bridgeService.startAll(pairs);
-                // 连接云端后主动推一次本地快照：把本机当前内容作为一次同步起点。
-                // 走条件推送（baseVersion 校验），云端有别人更新版本时会自动拒绝、不会覆盖。
+                // 进入协同（op 在线）时固定「先拉云端、再推本地」：启动恢复不能先推，
+                // 否则断线期间别人推到云端的内容会被本机的旧整图盖掉。
+                // 放后台执行：拉取走 HTTP，不能卡住应用启动。
                 for (long[] pair : pairs) {
                     try {
-                        // 只有本地自上次推送后有改动才推：连接/启动不能无脑推进云端版本
-                        syncService.pushIfChanged(pair[0]);
+                        syncService.pullThenPushAsync(pair[0]);
                     } catch (Exception ignored) {
-                        // 单张画布推送失败不影响其它画布
+                        // 单张画布失败不影响其它画布
                     }
                 }
-                log.info("启动时恢复云桥接 {} 张画布，并主动推送本地快照", pairs.size());
+                log.info("启动时恢复云桥接 {} 张画布，按「先拉后推」对齐", pairs.size());
             }
         } catch (Exception ex) {
             log.warn("启动恢复云桥接失败: {}", ex.getMessage());

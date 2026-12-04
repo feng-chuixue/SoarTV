@@ -59,7 +59,9 @@ export const authApi = {
     unwrap<SessionView>(http.post('/auth/register', { username, password, nickname })),
   refresh: () => unwrap<SessionView>(http.post('/auth/refresh')),
   logout: () => http.post('/auth/logout'),
-  me: () => unwrap<UserView>(http.get('/auth/me'))
+  me: () => unwrap<UserView>(http.get('/auth/me')),
+  /** 个人中心：改昵称。留空传空串表示恢复成用户名。 */
+  updateProfile: (nickname: string) => unwrap<UserView>(http.put('/auth/profile', { nickname }))
 }
 
 export const projectApi = {
@@ -220,6 +222,8 @@ export const desktopApi = {
     unwrap<{
       addedNodes: number
       addedEdges: number
+      /** 云端这一版与本地相比少掉的节点数（云端删过的内容，拉取后会从本地移除） */
+      removedNodes?: number
       fixedNodes: number
       localNodes: number
       localVersion: number
@@ -249,12 +253,22 @@ export const desktopApi = {
       cloudOnly?: number
       localOnly?: number
       diverged?: boolean
+      /** 云端相对上次同步基线改过的节点 key，409 时判断「两边改的是不是同一批节点」 */
+      cloudChangedNodeKeys?: string[]
       cloudError?: string | null
     }>(http.get(`/cloud/canvases/${canvasId}/sync-status`)),
   cloudPush: (canvasId: number) =>
     unwrap<{ pushed: boolean; localBase?: number }>(http.post(`/cloud/canvases/${canvasId}/push`)),
+  /** 离开画布时调用：只有本地有未推改动才真正推云（后端按内容指纹判断）。 */
+  cloudSyncIfChanged: (canvasId: number) =>
+    unwrap<{ synced: boolean }>(http.post(`/cloud/canvases/${canvasId}/sync-if-changed`)),
   cloudCanvasVersions: (canvasId: number) =>
     unwrap<CanvasVersionBrief[]>(http.get(`/cloud/canvases/${canvasId}/versions`)),
+  /** 协同画布：云端历史版本分页（第 1 页最新，按版本号倒序）。 */
+  cloudCanvasVersionsPage: (canvasId: number, page: number, size: number) =>
+    unwrap<{ records: CanvasVersionBrief[]; total: number; page: number; size: number }>(
+      http.get(`/cloud/canvases/${canvasId}/versions/page`, { params: { page, size } })
+    ),
   /** 协同画布：把云端某一版写回本地画布（覆盖当前内容）。 */
   cloudRestoreCanvas: (canvasId: number, version: number) =>
     unwrap<{ version: number; restoredVersion: number; nodeCount: number }>(
