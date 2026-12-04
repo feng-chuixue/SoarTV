@@ -496,9 +496,8 @@ const channelTab = computed(() => ({
 
 const groupTabs = computed(() => [
   channelTab.value,
-  // 内置接口不再作为列表展示（用户要的是「一个渠道一个插件」），
-  // 需要查看协议明细走右上角「接口格式目录」
-  ...groupMeta.filter((g) => g.key !== 'builtin').map((g) => ({
+  // 内置接口也列出来：用户要求能在插件页看到（例如 IOOAI），不再只靠「接口格式目录」
+  ...groupMeta.map((g) => ({
     key: g.key,
     label: g.label,
     count: plugins.value.filter((p) => p.group === g.key).length

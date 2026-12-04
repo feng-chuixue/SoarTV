@@ -1,5 +1,5 @@
 {
-  "version": "2.2.145",
-  "notes": "IOOAI 插件加入接口协议预置（IOOAI Video / IOOAI Image），模型渠道可直接选择",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.145.zip"
+  "version": "2.2.146",
+  "notes": "模型渠道的「接口协议」放开内置接口（IOOAI 可选）；插件中心恢复「内置接口」分组展示",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.146.zip"
 }

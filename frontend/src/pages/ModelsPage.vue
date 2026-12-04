@@ -634,11 +634,15 @@ const BUILTIN_AGREEMENTS = computed(() => {
 /** 接口协议 = 两个内置 + 聚创 + 插件中心里已安装并启用的插件（装了就必须能选到）。 */
 const INTERFACE_AGREEMENTS = computed(() => {
   const installed = channelPlugins.value
-    .filter((item) => item.enabled && item.group === 'interface')
+    .filter((item) => item.enabled
+      && (item.group === 'interface'
+        // 内置插件也提供接口协议：带服务商预设的内置插件（如 IOOAI）此前被过滤掉，
+        // 导致模型渠道的「接口协议」里根本选不到它
+        || (item.group === 'builtin' && (item.presetCount ?? 0) > 0)))
     .map((item) => ({
       value: item.pluginId,
       label: item.name,
-      hint: `已安装插件 · ${(item.capabilities ?? []).join('/') || '多模态'}`
+      hint: `${item.group === 'builtin' ? '内置接口' : '已安装插件'} · ${(item.capabilities ?? []).join('/') || '多模态'}`
     }))
   const existing = new Set(BUILTIN_AGREEMENTS.value.map((item) => item.value))
   return [...BUILTIN_AGREEMENTS.value, ...installed.filter((item) => !existing.has(item.value))]
