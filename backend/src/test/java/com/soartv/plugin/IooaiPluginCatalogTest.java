@@ -5,6 +5,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -51,6 +54,33 @@ class IooaiPluginCatalogTest {
         JsonNode image = providers.get(1);
         assertEquals("iooai-image", image.path("id").asText());
         assertEquals("/v1/images/generations", image.path("create").path("path").asText());
+    }
+
+    @Test
+    void referenceArraysCarryUrlsNotNulls() {
+        // 回归：参考素材解析结果是 {url,type,name,order}，没有 value 字段。
+        // 之前这里写成 {"$ref":"media.value"}，提交给上游的是 [null, null...]，
+        // 上游就会报 Reference preparation failed before video submission。
+        BuiltinCatalog catalog = new BuiltinCatalog(mapper);
+        JsonNode body = catalog.manifest("iooai").path("contributes").path("providers").path(0)
+                .path("create").path("body");
+        PluginExpression expr = new PluginExpression(mapper);
+
+        Map<String, Object> media = new LinkedHashMap<>();
+        media.put("url", "https://cdn.example.com/a.png");
+        media.put("type", "image");
+        media.put("order", 0);
+        Map<String, Object> request = new LinkedHashMap<>();
+        request.put("model", "m");
+        request.put("prompt", "p");
+        request.put("images", List.of(media));
+        request.put("videos", List.of());
+        request.put("audios", List.of());
+        Map<String, Object> env = Map.of("request", request);
+
+        assertEquals(List.of("https://cdn.example.com/a.png"), expr.eval(body.get("images"), env));
+        assertEquals(PluginExpression.OMIT, expr.eval(body.get("videos"), env));
+        assertEquals(PluginExpression.OMIT, expr.eval(body.get("audios"), env));
     }
 
     @Test

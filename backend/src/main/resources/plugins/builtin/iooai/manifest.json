@@ -142,7 +142,7 @@
                   },
                   "as": "media",
                   "in": {
-                    "$ref": "media.value"
+                    "$ref": "media.url"
                   }
                 }
               }
@@ -157,7 +157,7 @@
                   },
                   "as": "media",
                   "in": {
-                    "$ref": "media.value"
+                    "$ref": "media.url"
                   }
                 }
               }
@@ -172,7 +172,7 @@
                   },
                   "as": "media",
                   "in": {
-                    "$ref": "media.value"
+                    "$ref": "media.url"
                   }
                 }
               }

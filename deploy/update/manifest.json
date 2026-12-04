@@ -1,5 +1,5 @@
 {
-  "version": "2.2.148",
-  "notes": "IOOAI 模型与价格改为实时读取源站（5 分钟缓存+刷新按钮，失败回退快照）；插件详情展示模型与价格",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.148.zip"
+  "version": "2.2.149",
+  "notes": "IOOAI 参考素材字段映射改为显式 url 并加回归测试（参数与文档核对一致）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.149.zip"
 }
