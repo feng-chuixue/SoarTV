@@ -2,6 +2,7 @@ package com.soartv.plugin;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.soartv.model.ModelOptionsService;
+import com.soartv.plugin.PluginService;
 import com.soartv.plugin.PluginDtos.ProviderDef;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.client.RestClient;
@@ -19,7 +20,7 @@ class PluginRuntimeReferenceSplitTest {
     private PluginRuntime runtime() {
         ObjectMapper mapper = new ObjectMapper();
         return new PluginRuntime(new PluginExpression(mapper), mapper,
-                new ModelOptionsService(RestClient.create()));
+                new ModelOptionsService(RestClient.create(), org.mockito.Mockito.mock(PluginService.class)));
     }
 
     private ProviderDef emptyDef() {

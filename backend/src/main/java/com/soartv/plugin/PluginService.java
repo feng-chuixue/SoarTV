@@ -401,7 +401,42 @@ public class PluginService {
                 node.path("price").asText(""),
                 priceText,
                 node.path("billing").asText(""),
-                priceRange);
+                priceRange,
+                durationValues(node));
+    }
+
+    /** 时长档位：源站是 seconds_allowed，内置快照是 seconds，两种都认。 */
+    private List<String> durationValues(JsonNode node) {
+        JsonNode list = node.path("seconds_allowed");
+        if (!list.isArray() || list.isEmpty()) {
+            list = node.path("seconds");
+        }
+        List<String> out = new ArrayList<>();
+        if (list.isArray()) {
+            for (JsonNode item : list) {
+                String value = item.isNumber() ? String.valueOf(item.asInt()) : item.asText("");
+                if (!value.isBlank() && !out.contains(value)) {
+                    out.add(value);
+                }
+            }
+        }
+        return out;
+    }
+
+    /** 在所有插件的模型目录里按模型名找一条（画布参数面板要拿时长档位）。 */
+    public List<PluginModelItem> findModelCatalogItem(String modelKey) {
+        if (modelKey == null || modelKey.isBlank()) {
+            return List.of();
+        }
+        for (BuiltinCatalog.Builtin item : builtins.items()) {
+            for (PluginModelItem model : modelCatalog(item.id(), null)) {
+                if (modelKey.equals(model.id()) || modelKey.equals(model.name())
+                        || modelKey.equals(model.displayName())) {
+                    return List.of(model);
+                }
+            }
+        }
+        return List.of();
     }
 
     /** 插件自带的接口类型目录：文档里的每种调用方式与对应 provider。 */

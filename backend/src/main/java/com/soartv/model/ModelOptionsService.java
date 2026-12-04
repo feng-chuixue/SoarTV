@@ -2,6 +2,8 @@ package com.soartv.model;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.soartv.plugin.ChannelUrl;
+import com.soartv.plugin.PluginDtos;
+import com.soartv.plugin.PluginService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -29,13 +31,16 @@ public class ModelOptionsService {
     private static final long CACHE_TTL_MS = 30 * 60 * 1000L;
 
     private final RestClient restClient;
+    /** 插件模型（如 IOOAI）的时长档位来自插件模型目录，不经过聚创网关。 */
+    private final PluginService pluginService;
     private volatile JsonNode cachedCatalog;
     private volatile long cachedAt;
     /** 目录刷新中标记：刷新放后台，生成请求只读缓存，绝不被网络拖住。 */
     private final AtomicBoolean refreshing = new AtomicBoolean(false);
 
-    public ModelOptionsService(RestClient restClient) {
+    public ModelOptionsService(RestClient restClient, PluginService pluginService) {
         this.restClient = restClient;
+        this.pluginService = pluginService;
     }
 
     public ModelDtos.ModelOptions options(String modelKey, String capability) {
@@ -52,7 +57,9 @@ public class ModelOptionsService {
         }
         JsonNode model = findModel(catalog, key);
         if (model == null || !model.has("param_schema")) {
-            return empty;
+            // 聚创目录里没有：看是不是插件模型（IOOAI 等），用插件目录里的时长档位
+            ModelDtos.ModelOptions pluginOptions = pluginDurationOptions(key, cap);
+            return pluginOptions != null ? pluginOptions : empty;
         }
         JsonNode schema = model.path("param_schema");
         List<ModelDtos.OptionItem> ratios = optionsOf(schema, "aspect_ratio", "size", "resolution");
@@ -67,6 +74,29 @@ public class ModelOptionsService {
         List<String> capabilities = stringList(model.path("capabilities"));
         return new ModelDtos.ModelOptions(key, "provider", ratios, qualities, durations,
                 modes, maxImages, capabilities);
+    }
+
+    /** 插件模型目录里声明的时长档位（秒）。找不到就返回 null，让调用方回退空档位。 */
+    private ModelDtos.ModelOptions pluginDurationOptions(String modelKey, String capability) {
+        try {
+            List<PluginDtos.PluginModelItem> found = pluginService.findModelCatalogItem(modelKey);
+            if (found.isEmpty()) {
+                return null;
+            }
+            List<String> seconds = found.get(0).durations();
+            if (seconds.isEmpty()) {
+                return null;
+            }
+            List<ModelDtos.OptionItem> durations = new ArrayList<>();
+            for (String value : seconds) {
+                durations.add(new ModelDtos.OptionItem(value, value + "s", false, null));
+            }
+            return new ModelDtos.ModelOptions(modelKey, "provider", List.of(), List.of(), durations,
+                    List.of(), null, List.of(capability));
+        } catch (Exception ex) {
+            log.info("读取插件模型时长档位失败 model={} err={}", modelKey, ex.getMessage());
+            return null;
+        }
     }
 
     /**

@@ -1,5 +1,5 @@
 {
-  "version": "2.2.149",
-  "notes": "IOOAI 参考素材字段映射改为显式 url 并加回归测试（参数与文档核对一致）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.149.zip"
+  "version": "2.2.150",
+  "notes": "插件模型（IOOAI）时长滑块按源站秒数档位显示，不再固定 15s 上限",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.150.zip"
 }
