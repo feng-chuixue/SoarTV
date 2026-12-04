@@ -58,7 +58,7 @@ public class ModelOptionsService {
         JsonNode model = findModel(catalog, key);
         if (model == null || !model.has("param_schema")) {
             // 聚创目录里没有：看是不是插件模型（IOOAI 等），用插件目录里的时长档位
-            ModelDtos.ModelOptions pluginOptions = pluginDurationOptions(key, cap);
+            ModelDtos.ModelOptions pluginOptions = pluginOptions(key, cap);
             return pluginOptions != null ? pluginOptions : empty;
         }
         JsonNode schema = model.path("param_schema");
@@ -76,25 +76,39 @@ public class ModelOptionsService {
                 modes, maxImages, capabilities);
     }
 
-    /** 插件模型目录里声明的时长档位（秒）。找不到就返回 null，让调用方回退空档位。 */
-    private ModelDtos.ModelOptions pluginDurationOptions(String modelKey, String capability) {
+    /**
+     * 插件模型目录里声明的档位（比例 / 分辨率 / 时长）。找不到就返回 null，让前端回退通用档位。
+     *
+     * <p>必须按模型给档位：例如「特价X-Sd-2.5 480p」只支持 480p，回退到通用档位就会带着 720p
+     * 提交，上游直接 400「supports 480p」。
+     */
+    private ModelDtos.ModelOptions pluginOptions(String modelKey, String capability) {
         try {
             List<PluginDtos.PluginModelItem> found = pluginService.findModelCatalogItem(modelKey);
             if (found.isEmpty()) {
                 return null;
             }
-            List<String> seconds = found.get(0).durations();
-            if (seconds.isEmpty()) {
-                return null;
+            PluginDtos.PluginModelItem model = found.get(0);
+            List<ModelDtos.OptionItem> ratios = new ArrayList<>();
+            for (String value : model.ratios()) {
+                ratios.add(new ModelDtos.OptionItem(value, value, false, null));
+            }
+            List<ModelDtos.OptionItem> qualities = new ArrayList<>();
+            for (String value : model.resolutions()) {
+                String upper = value.toUpperCase(Locale.ROOT);
+                qualities.add(new ModelDtos.OptionItem(upper, upper, false, null));
             }
             List<ModelDtos.OptionItem> durations = new ArrayList<>();
-            for (String value : seconds) {
+            for (String value : model.durations()) {
                 durations.add(new ModelDtos.OptionItem(value, value + "s", false, null));
             }
-            return new ModelDtos.ModelOptions(modelKey, "provider", List.of(), List.of(), durations,
+            if (ratios.isEmpty() && qualities.isEmpty() && durations.isEmpty()) {
+                return null;
+            }
+            return new ModelDtos.ModelOptions(modelKey, "provider", ratios, qualities, durations,
                     List.of(), null, List.of(capability));
         } catch (Exception ex) {
-            log.info("读取插件模型时长档位失败 model={} err={}", modelKey, ex.getMessage());
+            log.info("读取插件模型档位失败 model={} err={}", modelKey, ex.getMessage());
             return null;
         }
     }

@@ -76,7 +76,9 @@ public final class PluginDtos {
                                   /** 实时/快照价格：单价、中文说明、计费方式（per_call/per_second）、区间 */
                                   String price, String priceText, String billing, String priceRange,
                                   /** 该模型支持的时长档位（秒，字符串；空 = 未声明） */
-                                  List<String> durations) {
+                                  List<String> durations,
+                                  /** 该模型支持的比例与分辨率档位（空 = 未声明，前端回退通用档位） */
+                                  List<String> ratios, List<String> resolutions) {
     }
 
     /** 插件自带的接口类型目录条目：文档 ID + provider ID + 请求路径 + 轮询路径。 */

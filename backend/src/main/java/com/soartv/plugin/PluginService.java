@@ -402,7 +402,23 @@ public class PluginService {
                 priceText,
                 node.path("billing").asText(""),
                 priceRange,
-                durationValues(node));
+                durationValues(node),
+                stringValues(node.path("ratios")),
+                stringValues(node.path("resolutions")));
+    }
+
+    /** 字符串数组字段（ratios / resolutions 等）。 */
+    private List<String> stringValues(JsonNode node) {
+        List<String> out = new ArrayList<>();
+        if (node != null && node.isArray()) {
+            for (JsonNode item : node) {
+                String value = item.asText("");
+                if (!value.isBlank() && !out.contains(value)) {
+                    out.add(value);
+                }
+            }
+        }
+        return out;
     }
 
     /** 时长档位：源站是 seconds_allowed，内置快照是 seconds，两种都认。 */
