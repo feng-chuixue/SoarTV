@@ -598,7 +598,8 @@ public class ProjectService {
         // 再当成一次新版本推上去，云端版本号被无意义抬高、历史版本被挤掉。
         CloudSyncService sync = cloudSyncProvider.getIfAvailable();
         if (pushCloud && sync != null) {
-            sync.pushNowSync(canvasId);
+            // 只推「内容真的变了」的保存：只改视口/状态这类无内容变化的保存不再白增云端版本
+            sync.pushNowSyncIfChanged(canvasId);
         }
         // 推云前的云端分叉融合会在同一个事务里再写一次库（并 bump 一次版本）。
         // 如果这里仍返回第一次 bump 的 nextVersion，前端的版本基准就比库落后 1，

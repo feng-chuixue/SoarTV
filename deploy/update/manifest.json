@@ -1,5 +1,5 @@
 {
-  "version": "2.2.135",
-  "notes": "离开画布不再无条件推云：没改动不再白增云端版本，撤销改动后的兜底交给后台扫描",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.135.zip"
+  "version": "2.2.136",
+  "notes": "保存路径也按内容指纹决定是否推云：只改视口/状态不再白增云端版本，真正有改动才推",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.136.zip"
 }
