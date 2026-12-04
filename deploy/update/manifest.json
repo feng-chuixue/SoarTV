@@ -1,5 +1,5 @@
 {
-  "version": "2.2.158",
-  "notes": "编辑模型保存后选择模型列表立即刷新（重新取渠道数据）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.158.zip"
+  "version": "2.2.159",
+  "notes": "卡住的生成任务自动续查：每 2 分钟按上游任务号兜底恢复",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.159.zip"
 }
