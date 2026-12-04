@@ -1,5 +1,5 @@
 {
-  "version": "2.2.146",
-  "notes": "模型渠道的「接口协议」放开内置接口（IOOAI 可选）；插件中心恢复「内置接口」分组展示",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.146.zip"
+  "version": "2.2.147",
+  "notes": "IOOAI、聚创引擎这类自带模型目录的插件归到「接口插件」分组展示，不再算「内置接口」",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.147.zip"
 }

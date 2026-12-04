@@ -546,7 +546,11 @@ public class PluginService {
         }
         String group;
         if (isBuiltin(row)) {
-            group = isEnabled(row) ? PluginDtos.GROUP_BUILTIN : PluginDtos.GROUP_INTERFACE;
+            // 带模型目录的内置插件（IOOAI、聚创引擎这类「随应用自带的服务商插件」）
+            // 归到「接口插件」分组，而不是「内置接口」：后者指 OpenAI/Gemini 这类协议，
+            // 前者是有自己的模型、价格、API Key 的整包插件。
+            boolean carriesCatalog = !builtins.resource(row.getPluginId(), "models.json").isMissingNode();
+            group = (isEnabled(row) && !carriesCatalog) ? PluginDtos.GROUP_BUILTIN : PluginDtos.GROUP_INTERFACE;
         } else {
             group = hasProviders ? PluginDtos.GROUP_INTERFACE : PluginDtos.GROUP_APP;
         }
