@@ -27,6 +27,14 @@
           </template>
         </el-table-column>
         <el-table-column prop="modelKey" label="模型" min-width="150" show-overflow-tooltip />
+        <el-table-column label="所属" min-width="210">
+          <template #default="{ row }">
+            <div class="owner-cell">
+              <span class="owner-project">{{ row.projectName || '—' }}</span>
+              <span class="owner-sub">{{ row.canvasName || '—' }} · {{ row.nodeTitle || '—' }}</span>
+            </div>
+          </template>
+        </el-table-column>
         <el-table-column label="提示词" min-width="240">
           <template #default="{ row }">
             <span class="prompt">{{ row.prompt || '（无）' }}</span>
@@ -326,6 +334,22 @@ function formatTime(value: string) {
   justify-content: flex-end;
   margin-top: 10px;
   font-size: 12px;
+}
+
+.owner-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.35;
+}
+
+.owner-project {
+  font-size: 12.5px;
+}
+
+.owner-sub {
+  font-size: 11.5px;
+  color: var(--muted, #9aa0aa);
 }
 
 .op-row {

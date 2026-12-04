@@ -265,6 +265,10 @@ export interface JobView {
   remote?: boolean
   /** true = 保存了上游任务号，任务中断后可以「查询结果」续上 */
   hasRemoteTaskId?: boolean
+  /** 所属项目 / 画布 / 节点标题（任务中心展示来源） */
+  projectName?: string | null
+  canvasName?: string | null
+  nodeTitle?: string | null
 }
 
 export interface AdminStats {

@@ -45,6 +45,7 @@
             <el-icon v-else :size="15"><component :is="capabilityIcon(job.capability)" /></el-icon>
           </div>
           <div class="info">
+            <p v-if="job.nodeTitle" class="node-name">{{ job.nodeTitle }}</p>
             <p class="prompt">{{ job.prompt || '（无提示词）' }}</p>
             <p class="meta">
               <span class="st" :class="statusKey(job.status)">{{ statusLabel(job.status) }}</span>
@@ -408,5 +409,13 @@ onBeforeUnmount(() => {
   margin: 8px;
   color: var(--cv-faint);
   font-size: 11px;
+}
+.node-name {
+  margin-bottom: 2px;
+  font-size: 11px;
+  color: #9fb4ff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

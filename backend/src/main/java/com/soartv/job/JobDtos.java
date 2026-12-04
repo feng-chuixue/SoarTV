@@ -33,6 +33,8 @@ public final class JobDtos {
                           /** true = 协作者在对方机器发起，本机只镜像展示（不可取消） */
                           boolean remote,
                           /** true = 保存了上游任务号，任务中断后可以「查询结果」续上 */
-                          boolean hasRemoteTaskId) {
+                          boolean hasRemoteTaskId,
+                          /** 所属项目 / 画布 / 节点标题：任务中心按这个展示来源 */
+                          String projectName, String canvasName, String nodeTitle) {
     }
 }

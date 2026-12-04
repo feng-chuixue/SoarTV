@@ -6708,7 +6708,14 @@ function openHistory() {
 function loadJobs() {
   jobApi
     .list({ canvasId: canvasId.value, page: 1, size: 50 })
-    .then((result) => (canvasJobs.value = result.records))
+    .then((result) => {
+      // 胶囊里每条任务带上节点名，避免只看到提示词不知道是哪一镜
+      const titles = new Map(nodes.value.map((node) => [node.id, String(node.data?.title ?? '')]))
+      canvasJobs.value = result.records.map((job) => ({
+        ...job,
+        nodeTitle: titles.get(job.nodeKey ?? '') || undefined
+      }))
+    })
     .catch((e) => notifyError(apiErrorMessage(e)))
 }
 

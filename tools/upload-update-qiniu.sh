@@ -62,5 +62,12 @@ d['url']=url
 json.dump(d, open(p,'w'), ensure_ascii=False, indent=2)
 print('manifest url ->', url)
 PY
-echo "==> 下载检查：$(curl -s -o /dev/null -w '%{http_code} %{size_download}' -m 60 "$base/${key}")"
+local_size=$(wc -c < "$zip" | tr -d ' ')
+remote_check=$(curl -s -o /dev/null -w '%{http_code} %{size_download}' -m 120 "$base/${key}")
+remote_size=$(echo "$remote_check" | awk '{print $2}')
+echo "==> 下载检查：${remote_check}（本地 ${local_size} 字节）"
+if [ "$remote_size" != "$local_size" ]; then
+  echo "上传不完整：远端 ${remote_size} 字节，本地 ${local_size} 字节；请重跑本脚本" >&2
+  exit 1
+fi
 echo "下一步：git add deploy/update/manifest.json && git commit && git push"

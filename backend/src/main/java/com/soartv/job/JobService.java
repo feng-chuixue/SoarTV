@@ -20,8 +20,12 @@ import com.soartv.plugin.PluginProtocolResolver;
 import com.soartv.plugin.PluginService;
 import com.soartv.project.NodeStateService;
 import com.soartv.project.ProjectService;
+import com.soartv.project.entity.Canvas;
 import com.soartv.project.entity.CanvasNode;
+import com.soartv.project.entity.Project;
+import com.soartv.project.mapper.CanvasMapper;
 import com.soartv.project.mapper.CanvasNodeMapper;
+import com.soartv.project.mapper.ProjectMapper;
 import com.soartv.skill.SkillService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -52,6 +56,9 @@ public class JobService {
     private final PluginParamGuard paramGuard;
     /** 启动收尾要检查节点上有没有产物、以及把结果补写回节点。 */
     private final CanvasNodeMapper nodeMapper;
+    /** 任务中心展示「所属项目 / 画布」。 */
+    private final CanvasMapper canvasMapper;
+    private final ProjectMapper projectMapper;
     /** 启动续查跑在后台串行线程：不要把上游网络请求压在应用启动事件里。 */
     private final java.util.concurrent.ExecutorService recoverExecutor =
             java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
@@ -64,7 +71,8 @@ public class JobService {
                       NodeStateService nodeStateService, AssetService assetService, JobExecutor jobExecutor,
                       SkillService skillService, ObjectMapper objectMapper, ProjectService projectService,
                       PluginProtocolResolver pluginResolver, PluginService pluginService,
-                      PluginParamGuard paramGuard, CanvasNodeMapper nodeMapper) {
+                      PluginParamGuard paramGuard, CanvasNodeMapper nodeMapper,
+                      CanvasMapper canvasMapper, ProjectMapper projectMapper) {
         this.jobMapper = jobMapper;
         this.channelMapper = channelMapper;
         this.entryMapper = entryMapper;
@@ -78,6 +86,8 @@ public class JobService {
         this.pluginService = pluginService;
         this.paramGuard = paramGuard;
         this.nodeMapper = nodeMapper;
+        this.canvasMapper = canvasMapper;
+        this.projectMapper = projectMapper;
     }
 
     /** 「重启打断」的固定文案：只用于收尾，不覆盖真正的渠道错误。 */
@@ -122,6 +132,7 @@ public class JobService {
         }
         int recovered = 0;
         int failed = 0;
+        int discarded = 0;
         List<GenerationJob> resumable = new java.util.ArrayList<>();
         for (GenerationJob job : stale) {
             if (hasResult(job) || nodeHasMedia(job)) {
@@ -133,6 +144,10 @@ public class JobService {
                 jobMapper.updateById(job);
                 restoreNode(job);
                 recovered++;
+            } else if (neverStarted(job)) {
+                // 执行器还没取到就重启了：它从没提交给模型，不该在任务中心留下一条失败记录
+                discardNeverStarted(job);
+                discarded++;
             } else if (canResume(job) && resumable.size() < RECOVER_RESUME_LIMIT) {
                 // 有上游任务号：先标成「可续查」，后台拿任务号去问上游，完成就自动恢复
                 job.setStatus("FAILED");
@@ -155,8 +170,33 @@ public class JobService {
             long jobId = job.getId();
             recoverExecutor.execute(() -> resumeInterruptedJob(jobId));
         }
-        log.info("启动收尾：恢复已完成任务 {} 个、标失败 {} 个（原本 QUEUED/RUNNING），其中 {} 个将后台续查",
-                recovered, failed, resumable.size());
+        log.info("启动收尾：恢复已完成任务 {} 个、标失败 {} 个、删除未开始 {} 个（原本 QUEUED/RUNNING），其中 {} 个将后台续查",
+                recovered, failed, discarded, resumable.size());
+    }
+
+    /** 从未开始执行：执行器没取到（started_at 为空），没有产物、也没有上游任务号。 */
+    private boolean neverStarted(GenerationJob job) {
+        return "QUEUED".equals(job.getStatus()) && job.getStartedAt() == null
+                && !hasResult(job)
+                && !nodeHasMedia(job)
+                && (job.getRemoteTaskId() == null || job.getRemoteTaskId().isBlank());
+    }
+
+    /** 未开始的任务：删掉记录，把节点从「生成中」恢复成空闲。 */
+    private void discardNeverStarted(GenerationJob job) {
+        try {
+            if (job.getCanvasId() != null && job.getNodeKey() != null) {
+                Map<String, Object> extra = new java.util.LinkedHashMap<>();
+                extra.put("error", "");
+                extra.put("jobId", null);
+                extra.put("progress", 0);
+                nodeStateService.update(job.getCanvasId(), job.getNodeKey(), "IDLE", extra, job.getUserId());
+            }
+            jobMapper.deleteById(job.getId());
+            log.info("启动收尾：删除未开始的任务 #{}（从未提交给模型）", job.getId());
+        } catch (Exception ex) {
+            log.warn("删除未开始任务失败 jobId={}: {}", job.getId(), ex.getMessage());
+        }
     }
 
     /** 视频任务且保存过上游任务号，才能续查（插件/内置视频都走 requery）。 */
@@ -513,14 +553,35 @@ public class JobService {
     JobDtos.JobView toView(GenerationJob job) {
         // 镜像任务没有本地资产行，产物地址由 node 事件带过来存在 remote_url
         String assetUrl = job.getRemoteUrl();
+        String projectName = null;
+        String canvasName = null;
+        String nodeTitle = null;
+        CanvasNode node = null;
+        if (job.getCanvasId() != null && job.getNodeKey() != null) {
+            node = nodeMapper.selectOne(new LambdaQueryWrapper<CanvasNode>()
+                    .eq(CanvasNode::getCanvasId, job.getCanvasId())
+                    .eq(CanvasNode::getNodeKey, job.getNodeKey())
+                    .last("limit 1"));
+        }
+        if (job.getProjectId() != null) {
+            Project project = projectMapper.selectById(job.getProjectId());
+            projectName = project == null ? null : project.getName();
+        }
+        if (job.getCanvasId() != null) {
+            Canvas canvas = canvasMapper.selectById(job.getCanvasId());
+            canvasName = canvas == null ? null : canvas.getName();
+        }
+        if (node != null && node.getData() != null) {
+            try {
+                nodeTitle = objectMapper.readTree(node.getData()).path("title").asText(null);
+            } catch (Exception ignored) {
+                // 节点数据解析失败就不展示节点名
+            }
+        }
         if (job.getRemote() != null && job.getRemote() == 1
                 && job.getCanvasId() != null && job.getNodeKey() != null) {
             // 对方把素材上云后，本机画布节点的 url 会更新成云端地址；镜像行只在收到事件时
             // 写一次 remote_url、不会跟着变，所以这里以节点当前地址为准（能播就播）。
-            CanvasNode node = nodeMapper.selectOne(new LambdaQueryWrapper<CanvasNode>()
-                    .eq(CanvasNode::getCanvasId, job.getCanvasId())
-                    .eq(CanvasNode::getNodeKey, job.getNodeKey())
-                    .last("limit 1"));
             if (node != null && node.getData() != null) {
                 try {
                     String nodeUrl = objectMapper.readTree(node.getData()).path("url").asText("");
@@ -542,7 +603,8 @@ public class JobService {
                 job.getErrorMessage(), job.getNodeKey(), job.getProjectId(), job.getCanvasId(),
                 job.getCreatedAt(), job.getFinishedAt(),
                 job.getRemote() != null && job.getRemote() == 1,
-                job.getRemoteTaskId() != null && !job.getRemoteTaskId().isBlank());
+                job.getRemoteTaskId() != null && !job.getRemoteTaskId().isBlank(),
+                projectName, canvasName, nodeTitle);
     }
 
     /** 套用技能时把技能指令放在任务描述之前，让模型先读方法再执行。 */
