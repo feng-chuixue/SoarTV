@@ -64,12 +64,13 @@
               <template v-else>
                 <button v-if="row.status === 'FAILED'" class="btn-ghost small" @click="showError(row)">原因</button>
                 <button
-                  v-if="row.status === 'FAILED' && row.capability === 'VIDEO' && row.hasRemoteTaskId"
+                  v-if="row.status === 'FAILED' && row.capability === 'VIDEO'"
                   class="btn-ghost small"
                   :disabled="requerying === row.id"
-                  @click="requery(row)"
+                  :title="row.hasRemoteTaskId ? '按保存的上游任务号重新查询结果' : '没有保存上游任务号，只能在画布上重新生成'"
+                  @click="row.hasRemoteTaskId ? requery(row) : regenerateHint(row)"
                 >
-                  {{ requerying === row.id ? '查询中…' : '查询结果' }}
+                  {{ requerying === row.id ? '查询中…' : (row.hasRemoteTaskId ? '查询结果' : '重新生成') }}
                 </button>
                 <button v-if="row.status === 'SUCCEEDED'" class="btn-ghost small" @click="playResult(row)">
                   {{ row.resultAssetUrl ? playLabel(row) : '打开画布' }}
@@ -241,6 +242,16 @@ function playLabel(job: JobView) {
     return '试听'
   }
   return '预览'
+}
+
+/** 没有上游任务号的失败任务无法续查：跳回画布让用户重新生成（任务中心没有生成上下文）。 */
+function regenerateHint(job: JobView) {
+  if (job.canvasId) {
+    ElMessage.info('这条任务没有保存上游任务号，无法续查；已回到画布，请重新生成')
+    openCanvas(job)
+    return
+  }
+  ElMessage.info('这条任务没有保存上游任务号，请在画布上重新生成')
 }
 
 function playResult(job: JobView) {

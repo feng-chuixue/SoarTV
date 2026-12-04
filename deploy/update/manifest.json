@@ -1,5 +1,5 @@
 {
-  "version": "2.2.141",
-  "notes": "任务中心「查询结果」只对有上游任务号的任务显示，避免误点无任务号任务看到误导提示",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.141.zip"
+  "version": "2.2.142",
+  "notes": "失败任务恢复操作按钮：有上游任务号显示「查询结果」，没有的显示「重新生成」并跳回画布",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.142.zip"
 }
