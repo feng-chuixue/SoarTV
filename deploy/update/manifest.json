@@ -1,5 +1,5 @@
 {
-  "version": "2.2.134",
-  "notes": "修复并发保存/任务状态更新时的数据库锁超时（服务器开小差）：H2 锁等待调大、云端推送超时缩短、状态/视口只写必要列",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.134.zip"
+  "version": "2.2.135",
+  "notes": "离开画布不再无条件推云：没改动不再白增云端版本，撤销改动后的兜底交给后台扫描",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.135.zip"
 }
