@@ -293,7 +293,14 @@
             "message"
           ],
           "resultEphemeral": true
-        }
+        },
+        "presets": [
+          {
+            "id": "iooai",
+            "label": "IOOAI Video",
+            "baseUrl": "https://api.iooai.cn"
+          }
+        ]
       },
       {
         "id": "iooai-image",
@@ -439,7 +446,14 @@
             "error.message",
             "message"
           ]
-        }
+        },
+        "presets": [
+          {
+            "id": "iooai-image",
+            "label": "IOOAI Image",
+            "baseUrl": "https://api.iooai.cn"
+          }
+        ]
       }
     ]
   }

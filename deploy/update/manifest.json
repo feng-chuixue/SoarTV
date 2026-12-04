@@ -1,5 +1,5 @@
 {
-  "version": "2.2.144",
-  "notes": "生成前按文件名找回 @ 引用的素材（上云后 url 从 /files/ 变 https 也能匹配），并把提示词里的旧 token 换成新地址",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.144.zip"
+  "version": "2.2.145",
+  "notes": "IOOAI 插件加入接口协议预置（IOOAI Video / IOOAI Image），模型渠道可直接选择",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.145.zip"
 }

@@ -925,7 +925,7 @@
         "capabilities": [
           "video"
         ],
-        "presets": 0,
+        "presets": 1,
         "create": "POST /v1/videos",
         "authType": "bearer",
         "baseUrl": "https://api.iooai.cn"
@@ -936,7 +936,7 @@
         "capabilities": [
           "image"
         ],
-        "presets": 0,
+        "presets": 1,
         "create": "POST /v1/images/generations",
         "authType": "bearer",
         "baseUrl": "https://api.iooai.cn"
@@ -946,7 +946,7 @@
       "video",
       "image"
     ],
-    "presets": 0,
+    "presets": 2,
     "hasDocumentation": true,
     "permissions": [
       "generation.run",
