@@ -1,5 +1,5 @@
 {
-  "version": "2.2.152",
-  "notes": "插件模型估价改用模型目录报价：按次模型不再被按秒粗估成 36 元（如 720p 6.5 元/次）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.152.zip"
+  "version": "2.2.153",
+  "notes": "视频时长不再硬夹 15 秒：选 30 秒就提交 30 秒（范围由模型档位面板控制）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.153.zip"
 }
