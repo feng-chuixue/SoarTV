@@ -4,6 +4,8 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.soartv.common.CryptoService;
 import com.soartv.plugin.ChannelUrl;
+import com.soartv.plugin.PluginDtos;
+import com.soartv.plugin.PluginService;
 import com.soartv.model.entity.ModelChannel;
 import com.soartv.model.entity.ModelEntry;
 import com.soartv.model.mapper.ModelChannelMapper;
@@ -38,13 +40,16 @@ public class EstimateService {
     private final ModelChannelMapper channelMapper;
     private final CryptoService cryptoService;
     private final RestClient restClient;
+    /** IOOAI 这类插件模型：价格直接读插件模型目录（实时源站），不再用本地粗估。 */
+    private final PluginService pluginService;
 
     public EstimateService(ModelEntryMapper entryMapper, ModelChannelMapper channelMapper,
-                           CryptoService cryptoService, RestClient restClient) {
+                           CryptoService cryptoService, RestClient restClient, PluginService pluginService) {
         this.entryMapper = entryMapper;
         this.channelMapper = channelMapper;
         this.cryptoService = cryptoService;
         this.restClient = restClient;
+        this.pluginService = pluginService;
     }
 
     public ModelDtos.EstimateResult estimate(Long userId, ModelDtos.EstimateRequest req) {
@@ -87,7 +92,38 @@ public class EstimateService {
                 }
             }
         }
+        // 插件模型（IOOAI 等）：价格按插件模型目录的按次/按秒报价算，避免本地粗估把
+        // 6.5 元/次算成 1.2 元/秒 × 30s = 36 元。
+        ModelDtos.EstimateResult pluginEstimate = pluginCatalogEstimate(key, params);
+        if (pluginEstimate != null) {
+            return pluginEstimate;
+        }
         return local(capability, key, params, channel == null ? "未找到模型所属渠道，按配置估算" : "该渠道不提供实时估价，按配置估算");
+    }
+
+    /** 插件模型目录报价：per_call = 单价 × 数量；per_second = 单价 × 秒数 × 数量。 */
+    private ModelDtos.EstimateResult pluginCatalogEstimate(String modelKey, Map<String, Object> params) {
+        try {
+            List<PluginDtos.PluginModelItem> found = pluginService.findModelCatalogItem(modelKey);
+            if (found.isEmpty()) {
+                return null;
+            }
+            PluginDtos.PluginModelItem item = found.get(0);
+            double price = doubleOf(item.price(), 0);
+            if (price <= 0) {
+                return null;
+            }
+            int count = Math.max(1, intOf(params.get("count"), 1));
+            boolean perSecond = "per_second".equalsIgnoreCase(item.billing());
+            double amount = perSecond
+                    ? price * Math.max(1, doubleOf(params.get("duration"), 5)) * count
+                    : price * count;
+            return new ModelDtos.EstimateResult(round(amount), "插件模型价格", "plugin",
+                    "按插件模型目录报价（" + (perSecond ? "按秒" : "按次") + "）");
+        } catch (Exception ex) {
+            log.info("插件模型估价失败 model={} err={}", modelKey, ex.getMessage());
+            return null;
+        }
     }
 
     /** 服务商要求的形状：参数放顶层，同时带一份 params 信封，网关会按端点需要取用。 */

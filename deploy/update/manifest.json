@@ -1,5 +1,5 @@
 {
-  "version": "2.2.151",
-  "notes": "插件模型的比例/清晰度档位按源站配置显示（480p 模型不再默认带 720p 提交）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.151.zip"
+  "version": "2.2.152",
+  "notes": "插件模型估价改用模型目录报价：按次模型不再被按秒粗估成 36 元（如 720p 6.5 元/次）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.152.zip"
 }
