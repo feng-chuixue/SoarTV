@@ -456,5 +456,6 @@
         ]
       }
     ]
-  }
+  },
+  "modelCatalogUrl": "https://buy.iooai.cn/models.json"
 }

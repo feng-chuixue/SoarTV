@@ -107,6 +107,12 @@ public class BuiltinCatalog {
     }
 
     /** 读取一份完整 manifest；资源缺失时返回 MissingNode。 */
+    /** 插件声明的模型目录实时地址（清单里的 modelCatalogUrl），没有就返回 null。 */
+    public String modelCatalogUrl(String pluginId) {
+        String url = manifest(pluginId).path("modelCatalogUrl").asText("");
+        return url.isBlank() ? null : url;
+    }
+
     public JsonNode manifest(String id) {
         return manifests.computeIfAbsent(id, key -> {
             Builtin item = byId.get(key);

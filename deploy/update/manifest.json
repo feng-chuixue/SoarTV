@@ -1,5 +1,5 @@
 {
-  "version": "2.2.147",
-  "notes": "IOOAI、聚创引擎这类自带模型目录的插件归到「接口插件」分组展示，不再算「内置接口」",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.147.zip"
+  "version": "2.2.148",
+  "notes": "IOOAI 模型与价格改为实时读取源站（5 分钟缓存+刷新按钮，失败回退快照）；插件详情展示模型与价格",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.148.zip"
 }

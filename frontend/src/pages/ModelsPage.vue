@@ -655,6 +655,8 @@ const TOKENGO_PLUGIN = 'tokengo-engine'
 /** 选中聚创合作伙伴，或地址指向其网关时，「读取模型」走插件自带的公开模型目录。 */
 const isTokengoChannel = computed(() => selectedVendor.value === 'tokengo'
   || /tokengo\.love|token6688\.com/i.test(channelForm.baseUrl))
+/** IOOAI 也走插件目录：模型与价格实时从源站拉（源站上下线/调价不用等发版）。 */
+const isIooaiChannel = computed(() => advForm.pluginId === 'iooai')
 
 const vendorGroups = computed(() => [
   { key: 'partner', label: '合作伙伴', items: PARTNER_VENDORS },
@@ -1106,8 +1108,9 @@ async function readCatalog(silent = false) {
   try {
     // 聚创的 /v1/models 需要密钥，但 /v1/logical-models 是公开目录且带能力与接口类型，
     // 快照随「聚创引擎」插件发布；走插件目录可以免密钥列出全部图片 / 视频模型。
-    const rows = isTokengoChannel.value
-      ? (await pluginApi.models(TOKENGO_PLUGIN)).map((item) => ({
+    const pluginCatalogId = isIooaiChannel.value ? 'iooai' : (isTokengoChannel.value ? TOKENGO_PLUGIN : '')
+    const rows = pluginCatalogId
+      ? (await pluginApi.models(pluginCatalogId, undefined, isIooaiChannel.value)).map((item) => ({
           id: item.id,
           displayName: item.name,
           capability: item.capability,
@@ -1131,8 +1134,8 @@ async function readCatalog(silent = false) {
     if (!silent) {
       const images = rows.filter((item) => item.capability === 'IMAGE').length
       const videos = rows.filter((item) => item.capability === 'VIDEO').length
-      ElMessage.success(isTokengoChannel.value
-        ? `聚创插件目录：${rows.length} 个模型（图片 ${images} / 视频 ${videos}）`
+      ElMessage.success(pluginCatalogId
+        ? `${isIooaiChannel.value ? 'IOOAI' : '聚创'}插件目录：${rows.length} 个模型（图片 ${images} / 视频 ${videos}）`
         : `读取到 ${rows.length} 个模型`)
     }
   } catch (e) {

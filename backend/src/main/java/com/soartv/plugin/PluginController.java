@@ -68,8 +68,9 @@ public class PluginController {
     /** 插件自带的模型目录：按能力筛出模型 ID、显示名与推荐接口类型。 */
     @GetMapping("/{pluginId}/models")
     public ApiResponse<List<PluginModelItem>> models(@PathVariable String pluginId,
-                                                     @RequestParam(required = false) String capability) {
-        return ApiResponse.ok(plugins.modelCatalog(pluginId, capability));
+                                                     @RequestParam(required = false) String capability,
+                                                     @RequestParam(defaultValue = "false") boolean refresh) {
+        return ApiResponse.ok(plugins.modelCatalog(pluginId, capability, refresh));
     }
 
     /** 插件自带的接口类型目录：文档里的调用方式与对应 provider。 */

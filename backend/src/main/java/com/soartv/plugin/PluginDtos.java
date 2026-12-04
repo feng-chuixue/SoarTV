@@ -72,7 +72,9 @@ public final class PluginDtos {
     /** 插件自带的模型目录条目：模型 ID + 能力 + 该模型适用的接口类型。 */
     public record PluginModelItem(String id, String name, String displayName, String provider,
                                   String providerName, String capability, String interfaceType,
-                                  List<String> alternates, List<String> params, boolean featured) {
+                                  List<String> alternates, List<String> params, boolean featured,
+                                  /** 实时/快照价格：单价、中文说明、计费方式（per_call/per_second）、区间 */
+                                  String price, String priceText, String billing, String priceRange) {
     }
 
     /** 插件自带的接口类型目录条目：文档 ID + provider ID + 请求路径 + 轮询路径。 */

@@ -309,8 +309,8 @@ export const pluginApi = {
     unwrap<PluginProtocolView[]>(http.get('/plugins/catalog', { params: { capability } })),
   presets: () => unwrap<PluginPresetView[]>(http.get('/plugins/presets')),
   /** 插件自带的模型目录快照（聚创等服务商的公开模型清单）。 */
-  models: (pluginId = 'tokengo-engine', capability?: string) =>
-    unwrap<PluginModelItem[]>(http.get(`/plugins/${pluginId}/models`, { params: { capability } })),
+  models: (pluginId = 'tokengo-engine', capability?: string, refresh = false) =>
+    unwrap<PluginModelItem[]>(http.get(`/plugins/${pluginId}/models`, { params: { capability, refresh } })),
   interfaces: (pluginId = 'tokengo-engine') =>
     unwrap<PluginInterfaceItem[]>(http.get(`/plugins/${pluginId}/interfaces`)),
   detail: (pluginId: string) => unwrap<PluginDetail>(http.get(`/plugins/${pluginId}`)),

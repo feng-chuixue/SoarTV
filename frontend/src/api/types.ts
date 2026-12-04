@@ -346,6 +346,11 @@ export interface PluginModelItem {
   alternates: string[]
   params: string[]
   featured: boolean
+  /** 实时/快照价格：单价、中文说明、计费方式（per_call/per_second）、区间 */
+  price?: string
+  priceText?: string
+  billing?: string
+  priceRange?: string
 }
 
 /** 插件自带接口类型目录：文档里的调用方式与对应 provider。 */

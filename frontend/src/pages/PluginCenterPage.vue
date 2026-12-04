@@ -235,6 +235,24 @@
           <p class="muted">启停范围：当前用户 · 信任依据：{{ detail.plugin.builtin ? (detail.plugin.overridden ? '随应用发布 + 本地覆盖' : '随应用发布') : '用户自行安装' }}</p>
         </div>
 
+        <div v-if="detail.plugin.providerIds.length" class="detail-block">
+          <div class="model-head">
+            <strong>模型与价格</strong>
+            <span class="muted">{{ modelItems.length }} 个模型 · {{ modelSource === 'live' ? '实时读取源站' : '内置快照' }}</span>
+            <button class="btn-ghost sm" :disabled="modelLoading" @click="loadModelCatalog(detail.plugin.pluginId, true)">
+              {{ modelLoading ? '刷新中…' : '刷新' }}
+            </button>
+          </div>
+          <div class="model-list">
+            <div v-for="m in modelItems.slice(0, 60)" :key="m.id" class="model-row">
+              <span class="m-name">{{ m.displayName || m.name }}</span>
+              <span class="cap-tag" :class="m.capability.toLowerCase()">{{ capLabel(m.capability) }}</span>
+              <span class="m-price">{{ m.priceText || (m.price ? `${m.price} 元` : '—') }}</span>
+            </div>
+            <p v-if="!modelItems.length" class="muted">没有读到模型目录（源站不可达时回退内置快照）。</p>
+          </div>
+        </div>
+
         <details class="doc-block" open>
           <summary>使用说明</summary>
           <pre class="doc">{{ detail.documentation || '这个插件没有附带使用说明。' }}</pre>
@@ -357,6 +375,7 @@ import { apiErrorMessage } from '@/api/http'
 import type {
   PluginConfigField,
   PluginDetail,
+  PluginModelItem,
   PluginPresetView,
   PluginProtocolView,
   PluginTryResult,
@@ -666,6 +685,25 @@ async function doInstall() {
 /* ---------- 详情与离线试跑 ---------- */
 const detailOpen = ref(false)
 const detail = ref<PluginDetail | null>(null)
+/** 详情里的模型目录：优先实时拉源站（价格实时），失败回退内置快照。 */
+const modelItems = ref<PluginModelItem[]>([])
+const modelLoading = ref(false)
+const modelSource = ref<'live' | 'snapshot' | ''>('')
+
+async function loadModelCatalog(pluginId: string, refresh: boolean) {
+  if (!pluginId || modelLoading.value) {
+    return
+  }
+  modelLoading.value = true
+  try {
+    modelItems.value = await pluginApi.models(pluginId, undefined, refresh)
+    modelSource.value = refresh ? 'live' : modelSource.value
+  } catch (e) {
+    ElMessage.warning('读取模型目录失败：' + err(e))
+  } finally {
+    modelLoading.value = false
+  }
+}
 const detailProtocols = computed(() => protocols.value.filter((p) =>
   detail.value?.plugin.providerIds.includes(p.value) ||
   detail.value?.plugin.pluginId === p.pluginId))
@@ -679,6 +717,12 @@ const tryForm = reactive({
 async function openDetail(item: PluginView) {
   try {
     detail.value = await pluginApi.detail(item.pluginId)
+    modelItems.value = []
+    modelSource.value = ''
+    if (item.providerIds.length) {
+      // 打开详情就实时拉一次模型目录（IOOAI 的价格来自源站，5 分钟缓存）
+      loadModelCatalog(item.pluginId, true)
+    }
     tryResult.value = null
     const first = detailProtocols.value[0]
     tryForm.protocol = first?.value ?? item.providerIds[0] ?? ''
@@ -1009,4 +1053,51 @@ async function copyPreset(preset: PluginPresetView) {
 .preset-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .preset-chip { height: 26px; padding: 0 10px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2); color: var(--text); font-size: 11px; cursor: pointer; }
 .preset-chip:hover { border-color: var(--accent); }
+.model-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.model-head > strong {
+  flex: 0 0 auto;
+}
+
+.model-head > .muted {
+  flex: 1;
+  font-size: 12px;
+}
+
+.model-list {
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.08));
+  border-radius: 8px;
+}
+
+.model-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line, rgba(255, 255, 255, 0.06));
+  font-size: 12.5px;
+}
+
+.model-row:last-child {
+  border-bottom: none;
+}
+
+.m-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.m-price {
+  flex: 0 0 auto;
+  color: #d6ff3f;
+}
 </style>

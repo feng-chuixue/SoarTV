@@ -27,7 +27,13 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -55,6 +61,15 @@ public class PluginService {
 
     private final PluginRegistryMapper mapper;
     private final BuiltinCatalog builtins;
+    /** 实时模型目录缓存：源站价格随时会变，只缓存 5 分钟，refresh=true 时强制重拉。 */
+    private static final long CATALOG_TTL_MILLIS = 5 * 60_000L;
+    private static final HttpClient CATALOG_CLIENT = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(5))
+            .build();
+    private final java.util.Map<String, CachedCatalog> catalogCache = new ConcurrentHashMap<>();
+
+    private record CachedCatalog(List<PluginModelItem> items, long fetchedAt) {
+    }
     private final ObjectMapper json;
 
     public PluginService(PluginRegistryMapper mapper, BuiltinCatalog builtins, ObjectMapper json) {
@@ -288,27 +303,105 @@ public class PluginService {
      * 模型向导「读取模型」据此列出模型、能力与每个模型适用的接口类型。
      */
     public List<PluginModelItem> modelCatalog(String pluginId, String capability) {
-        JsonNode root = builtins.resource(pluginId, "models.json");
-        String wanted = capability == null || capability.isBlank() ? "" : capability.toUpperCase(Locale.ROOT);
-        List<PluginModelItem> out = new ArrayList<>();
-        for (JsonNode node : root.path("models")) {
-            String cap = node.path("capability").asText("TEXT").toUpperCase(Locale.ROOT);
-            if (!wanted.isEmpty() && !wanted.equals(cap)) {
-                continue;
+        return modelCatalog(pluginId, capability, false);
+    }
+
+    /**
+     * 插件模型目录。清单里声明了 {@code modelCatalogUrl} 的插件（如 IOOAI）优先**实时**拉源站：
+     * 价格、模型上下线都以源站为准；拉取失败回退上次成功结果，再回退内置快照。
+     *
+     * @param refresh true = 忽略 5 分钟缓存，强制重拉
+     */
+    public List<PluginModelItem> modelCatalog(String pluginId, String capability, boolean refresh) {
+        List<PluginModelItem> items = null;
+        String url = builtins.modelCatalogUrl(pluginId);
+        if (url != null) {
+            CachedCatalog cached = catalogCache.get(pluginId);
+            long now = System.currentTimeMillis();
+            if (!refresh && cached != null && now - cached.fetchedAt() < CATALOG_TTL_MILLIS) {
+                items = cached.items();
+            } else {
+                List<PluginModelItem> fetched = fetchModelCatalog(pluginId, url);
+                if (fetched != null) {
+                    items = fetched;
+                    catalogCache.put(pluginId, new CachedCatalog(fetched, now));
+                } else if (cached != null) {
+                    items = cached.items();
+                }
             }
-            out.add(new PluginModelItem(
-                    node.path("id").asText(""),
-                    node.path("name").asText(""),
-                    node.path("displayName").asText(""),
-                    node.path("provider").asText(""),
-                    node.path("providerName").asText(""),
-                    cap,
-                    node.path("interfaceType").asText(""),
-                    strings(node.path("alternates")),
-                    strings(node.path("params")),
-                    node.path("featured").asBoolean(false)));
         }
-        return out;
+        if (items == null) {
+            items = new ArrayList<>();
+            for (JsonNode node : builtins.resource(pluginId, "models.json").path("models")) {
+                items.add(toModelItem(node, pluginId));
+            }
+        }
+        String wanted = capability == null || capability.isBlank() ? "" : capability.toUpperCase(Locale.ROOT);
+        if (wanted.isEmpty()) {
+            return items;
+        }
+        List<PluginModelItem> filtered = new ArrayList<>();
+        for (PluginModelItem item : items) {
+            if (wanted.equals(item.capability())) {
+                filtered.add(item);
+            }
+        }
+        return filtered;
+    }
+
+    /** 从源站拉模型目录（超时 10 秒）；失败返回 null，由调用方回退缓存/快照。 */
+    private List<PluginModelItem> fetchModelCatalog(String pluginId, String url) {
+        try {
+            HttpRequest request = HttpRequest.newBuilder(URI.create(url))
+                    .timeout(Duration.ofSeconds(10))
+                    .header("Accept", "application/json")
+                    .GET().build();
+            HttpResponse<String> response = CATALOG_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() != 200) {
+                log.warn("实时模型目录返回 {}：{}", response.statusCode(), url);
+                return null;
+            }
+            JsonNode root = json.readTree(response.body());
+            List<PluginModelItem> out = new ArrayList<>();
+            for (JsonNode node : root.path("models")) {
+                out.add(toModelItem(node, pluginId));
+            }
+            return out;
+        } catch (Exception ex) {
+            log.warn("实时模型目录拉取失败 {}：{}", url, ex.getMessage());
+            return null;
+        }
+    }
+
+    /** 统一映射：内置快照与源站结构略有差异（capability/kind、priceText/price_text）。 */
+    private PluginModelItem toModelItem(JsonNode node, String pluginId) {
+        String cap = node.path("capability").asText("").toUpperCase(Locale.ROOT);
+        if (cap.isEmpty()) {
+            String kind = node.path("kind").asText("").toLowerCase(Locale.ROOT);
+            cap = "image".equals(kind) ? "IMAGE" : "video".equals(kind) ? "VIDEO" : "TEXT";
+        }
+        String interfaceType = node.path("interfaceType").asText("");
+        if (interfaceType.isBlank()) {
+            String endpoint = node.path("endpoint").asText("");
+            interfaceType = endpoint.contains("/images/") ? pluginId + "-image" : pluginId;
+        }
+        String priceText = node.path("priceText").asText(node.path("price_text").asText(""));
+        String priceRange = node.path("priceRange").asText(node.path("price_range").asText(""));
+        return new PluginModelItem(
+                node.path("id").asText(node.path("name").asText("")),
+                node.path("name").asText(""),
+                node.path("displayName").asText(node.path("name").asText("")),
+                node.path("provider").asText(pluginId),
+                node.path("providerName").asText(pluginId),
+                cap,
+                interfaceType,
+                strings(node.path("alternates")),
+                strings(node.path("params")),
+                node.path("featured").asBoolean(false),
+                node.path("price").asText(""),
+                priceText,
+                node.path("billing").asText(""),
+                priceRange);
     }
 
     /** 插件自带的接口类型目录：文档里的每种调用方式与对应 provider。 */
