@@ -1,5 +1,5 @@
 {
-  "version": "2.2.131",
-  "notes": "云端历史版本列表显示操作人（云端成员昵称/用户名）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.131.zip"
+  "version": "2.2.132",
+  "notes": "新增 IOOAI 插件：视频/图片生成，模型目录含时长、比例、分辨率、价格与专属字段",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.132.zip"
 }

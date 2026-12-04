@@ -911,6 +911,50 @@
     "configFields": 1
   },
   {
+    "dir": "iooai",
+    "id": "iooai",
+    "name": "IOOAI",
+    "version": "1.0.0",
+    "author": "影策 / Open AI Canvas contributors",
+    "description": "IOOAI 视频 / 图片生成协议插件（New API 网关）。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "iooai",
+        "label": "IOOAI Video",
+        "capabilities": [
+          "video"
+        ],
+        "presets": 0,
+        "create": "POST /v1/videos",
+        "authType": "bearer",
+        "baseUrl": "https://api.iooai.cn"
+      },
+      {
+        "id": "iooai-image",
+        "label": "IOOAI Image",
+        "capabilities": [
+          "image"
+        ],
+        "presets": 0,
+        "create": "POST /v1/images/generations",
+        "authType": "bearer",
+        "baseUrl": "https://api.iooai.cn"
+      }
+    ],
+    "capabilities": [
+      "video",
+      "image"
+    ],
+    "presets": 0,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
     "dir": "kling-image",
     "id": "kling-image",
     "name": "Kling Image",

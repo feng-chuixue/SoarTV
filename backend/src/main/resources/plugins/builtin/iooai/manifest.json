@@ -1,0 +1,446 @@
+{
+  "apiVersion": "beeftv.plugin/v2",
+  "id": "iooai",
+  "name": "IOOAI",
+  "version": "1.0.0",
+  "author": "影策 / Open AI Canvas contributors",
+  "description": "IOOAI 视频 / 图片生成协议插件（New API 网关，视频统一 /v1/videos 任务接口）。",
+  "documentation": "# IOOAI\n\nIOOAI 统一视频 / 图片生成接口（New API 网关）。所有视频模型共用同一套任务接口：\n`POST /v1/videos` 提交 → `GET /v1/videos/{id}` 轮询 → `status=completed` 后读取 `output_url` 下载。\n图片模型走同步接口 `POST /v1/images/generations`。\n\n- 文档：https://buy.iooai.cn/api-guide.html\n- 模型与价格原始清单：https://buy.iooai.cn/models.json\n- 接入地址：`https://api.iooai.cn`\n- 鉴权：`Authorization: Bearer <API Key>`\n\n## 通用字段\n\n| 字段 | 类型 | 说明 |\n| --- | --- | --- |\n| `model` | string | 上游模型名（见 `models.json`，例如 `seedance2.5 限时特惠`） |\n| `prompt` | string | 必填，上限随模型不同（4000–45000 字符） |\n| `seconds` | integer | 时长秒数，取值见各模型 `seconds_allowed`；不传用模型默认值 |\n| `ratio` | string | 画幅比例，取值见各模型 `ratios`；`auto` 表示由素材决定 |\n| `resolution` | string | 分辨率档位（720p / 1080p / 4k 等）；空表示由上游决定 |\n| `images` | string[] | 参考图片 HTTPS URL，数量见 `max_images` |\n| `videos` | string[] | 参考视频 HTTPS URL，数量见 `max_videos` |\n| `audios` | string[] | 参考音频 HTTPS URL，数量见 `max_audios` |\n| `documents` | string[] | 参考文档（UTF-8 TXT/MD）HTTPS URL，仅部分模型支持（`max_documents`） |\n| `files` | {name,url}[] | 用统一文件数组代替分类素材数组；不能与非空 images/videos/audios/documents 混用 |\n| `face_privacy` | boolean | 参考图人脸轻度加噪（部分模型） |\n| `seed` | integer | 随机种子（部分模型） |\n\n## 计费\n\n- `billing = per_call`：按条计费，价格见该模型 `price`，不随秒数变化；\n- `billing = per_second`：按秒计费，`price` 是每秒单价，实际扣费 = 单价 × 请求秒数，区间见 `priceRange`。\n\n每个模型的价格、时长白名单、比例、分辨率、素材上限、专属字段都写在 `models.json`\n（`price` / `priceText` / `priceRange` / `seconds_allowed` / `default_seconds` / `ratios` /\n`default_ratio` / `resolutions` / `max_images` / `max_videos` / `max_audios` / `max_documents` /\n`max_total` / `params`），模型向导与渠道配置直接读取该文件。\n\n## 素材与上传\n\n参考素材必须是公网 HTTPS 地址（带域名，不能是 IP / 内网）。\n本地文件可先调 `POST /v1/uploads`（multipart，字段 `file`）拿到 6 小时有效的临时链接，\n再填入 `images` / `videos` / `audios`。上传本身不计生成费用。\n\n## 状态与错误\n\n- 状态：`queued` / `in_progress` / `submission_uncertain` / `completed` / `failed`；\n- `completed` 但 `download_ready=false` 时视为仍在处理，插件会自动继续轮询；\n- HTTP 400 参数不符、401/403 key 无效或无权限、402 余额不足、429 限流、503 结果不确定；\n- `failed` 会自动退款；`output_url` 有有效期，宿主会立即下载持久化。\n\n## 注意\n\n本站不支持本地文件直传生成（`files` 也必须是 URL），素材需先上传或使用公网链接；\n提交结果不确定时不要重复提交，先用已有任务 id 查询。\n",
+  "permissions": [
+    "generation.run",
+    "media.read"
+  ],
+  "configuration": {
+    "fields": [
+      {
+        "name": "apiKey",
+        "type": "secret",
+        "label": "API Key",
+        "required": true
+      }
+    ]
+  },
+  "contributes": {
+    "providers": [
+      {
+        "id": "iooai",
+        "label": "IOOAI Video",
+        "capabilities": [
+          "video"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "https://api.iooai.cn",
+        "requiresPublicMediaUrls": true,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "model",
+            "description": "上游视频模型名，见 models.json。"
+          },
+          {
+            "name": "prompt",
+            "type": "string",
+            "required": true,
+            "mapping": "prompt",
+            "description": "视频提示词，上限随模型（4000–45000 字符）。"
+          },
+          {
+            "name": "images",
+            "type": "media[]",
+            "required": false,
+            "mapping": "images",
+            "description": "参考图片 HTTPS URL，数量见模型 max_images。"
+          },
+          {
+            "name": "videos",
+            "type": "media[]",
+            "required": false,
+            "mapping": "videos",
+            "description": "参考视频 HTTPS URL，数量见模型 max_videos。"
+          },
+          {
+            "name": "audios",
+            "type": "media[]",
+            "required": false,
+            "mapping": "audios",
+            "description": "参考音频 HTTPS URL，数量见模型 max_audios。"
+          },
+          {
+            "name": "duration",
+            "type": "integer",
+            "required": false,
+            "mapping": "seconds",
+            "description": "时长秒数，白名单见模型 seconds_allowed。"
+          },
+          {
+            "name": "aspectRatio",
+            "type": "string",
+            "required": false,
+            "mapping": "ratio",
+            "description": "画幅比例，见模型 ratios（auto 表示由素材决定）。"
+          },
+          {
+            "name": "resolution",
+            "type": "string",
+            "required": false,
+            "mapping": "resolution",
+            "description": "分辨率档位（720p/1080p/4k 等）。"
+          },
+          {
+            "name": "providerOptions",
+            "type": "object",
+            "required": false,
+            "mapping": "documents/files/face_privacy/seed",
+            "description": "IOOAI 专属字段：documents、files、face_privacy、seed。"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/v1/videos",
+          "contentType": "application/json",
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "prompt": {
+              "$ref": "request.prompt"
+            },
+            "seconds": {
+              "$omitEmpty": {
+                "$ref": "request.duration"
+              }
+            },
+            "ratio": {
+              "$omitEmpty": {
+                "$ref": "request.aspectRatio"
+              }
+            },
+            "resolution": {
+              "$omitEmpty": {
+                "$ref": "request.resolution"
+              }
+            },
+            "images": {
+              "$omitEmpty": {
+                "$map": {
+                  "from": {
+                    "$sortByOrder": {
+                      "$ref": "request.images"
+                    }
+                  },
+                  "as": "media",
+                  "in": {
+                    "$ref": "media.value"
+                  }
+                }
+              }
+            },
+            "videos": {
+              "$omitEmpty": {
+                "$map": {
+                  "from": {
+                    "$sortByOrder": {
+                      "$ref": "request.videos"
+                    }
+                  },
+                  "as": "media",
+                  "in": {
+                    "$ref": "media.value"
+                  }
+                }
+              }
+            },
+            "audios": {
+              "$omitEmpty": {
+                "$map": {
+                  "from": {
+                    "$sortByOrder": {
+                      "$ref": "request.audios"
+                    }
+                  },
+                  "as": "media",
+                  "in": {
+                    "$ref": "media.value"
+                  }
+                }
+              }
+            },
+            "documents": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.iooai.documents"
+              }
+            },
+            "files": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.iooai.files"
+              }
+            },
+            "face_privacy": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.iooai.face_privacy"
+              }
+            },
+            "seed": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.iooai.seed"
+              }
+            }
+          }
+        },
+        "poll": {
+          "method": "GET",
+          "path": "/v1/videos/{{taskId}}"
+        },
+        "response": {
+          "taskId": {
+            "$coalesce": [
+              {
+                "$ref": "response.id"
+              },
+              {
+                "$ref": "response.task_id"
+              },
+              {
+                "$ref": "response.data.id"
+              },
+              {
+                "$ref": "taskId"
+              }
+            ]
+          },
+          "status": {
+            "$if": {
+              "condition": {
+                "$and": [
+                  {
+                    "$eq": [
+                      {
+                        "$ref": "response.status"
+                      },
+                      "completed"
+                    ]
+                  },
+                  {
+                    "$eq": [
+                      {
+                        "$ref": "response.download_ready"
+                      },
+                      false
+                    ]
+                  }
+                ]
+              },
+              "then": "in_progress",
+              "else": {
+                "$coalesce": [
+                  {
+                    "$ref": "response.status"
+                  },
+                  {
+                    "$ref": "response.state"
+                  },
+                  "pending"
+                ]
+              }
+            }
+          },
+          "message": {
+            "$coalesce": [
+              {
+                "$ref": "response.error.message"
+              },
+              {
+                "$ref": "response.message"
+              }
+            ]
+          },
+          "videos": {
+            "$coalesce": [
+              {
+                "$ref": "response.output_url"
+              },
+              {
+                "$ref": "response.data.output_url"
+              },
+              {
+                "$ref": "response.video_url"
+              },
+              {
+                "$ref": "response.url"
+              },
+              {
+                "$ref": "response.data.url"
+              }
+            ]
+          },
+          "errorPaths": [
+            "error.code"
+          ],
+          "messagePaths": [
+            "error.message",
+            "message"
+          ],
+          "resultEphemeral": true
+        }
+      },
+      {
+        "id": "iooai-image",
+        "label": "IOOAI Image",
+        "capabilities": [
+          "image"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "https://api.iooai.cn",
+        "requiresPublicMediaUrls": true,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "model",
+            "description": "上游图片模型名，见 models.json。"
+          },
+          {
+            "name": "prompt",
+            "type": "string",
+            "required": true,
+            "mapping": "prompt",
+            "description": "图片提示词。"
+          },
+          {
+            "name": "imageCount",
+            "type": "integer",
+            "required": false,
+            "mapping": "n",
+            "description": "生成数量（模型固定 1 张时忽略）。"
+          },
+          {
+            "name": "aspectRatio",
+            "type": "string",
+            "required": false,
+            "mapping": "size",
+            "description": "画幅比例；也可用 providerOptions.iooai-image.size 传像素尺寸。"
+          },
+          {
+            "name": "quality",
+            "type": "string",
+            "required": false,
+            "mapping": "quality",
+            "description": "画质档位（low/medium/high/auto，部分模型）。"
+          },
+          {
+            "name": "providerOptions",
+            "type": "object",
+            "required": false,
+            "mapping": "size/n/quality/output_format/background",
+            "description": "IOOAI 图片专属字段。"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/v1/images/generations",
+          "contentType": "application/json",
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "prompt": {
+              "$ref": "request.prompt"
+            },
+            "size": {
+              "$omitEmpty": {
+                "$coalesce": [
+                  {
+                    "$ref": "request.providerOptions.iooai-image.size"
+                  },
+                  {
+                    "$ref": "request.aspectRatio"
+                  }
+                ]
+              }
+            },
+            "n": {
+              "$coalesce": [
+                {
+                  "$ref": "request.imageCount"
+                },
+                {
+                  "$literal": 1
+                }
+              ]
+            },
+            "quality": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.iooai-image.quality"
+              }
+            },
+            "output_format": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.iooai-image.output_format"
+              }
+            },
+            "background": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.iooai-image.background"
+              }
+            }
+          }
+        },
+        "response": {
+          "status": {
+            "$literal": "succeeded"
+          },
+          "images": {
+            "$map": {
+              "from": {
+                "$ref": "response.data"
+              },
+              "as": "item",
+              "in": {
+                "url": {
+                  "$omitEmpty": {
+                    "$ref": "item.url"
+                  }
+                },
+                "b64_json": {
+                  "$omitEmpty": {
+                    "$ref": "item.b64_json"
+                  }
+                }
+              }
+            }
+          },
+          "errorPaths": [
+            "error.code"
+          ],
+          "messagePaths": [
+            "error.message",
+            "message"
+          ]
+        }
+      }
+    ]
+  }
+}
