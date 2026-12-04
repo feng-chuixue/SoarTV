@@ -107,6 +107,11 @@ public class CloudSyncClient {
         public boolean stale() {
             return reason != null && reason.startsWith("stale:");
         }
+
+        /** 版本号已被占用（内容不同）：换一个更大的版本号重推即可。 */
+        public boolean duplicate() {
+            return "duplicate".equals(reason);
+        }
     }
 
     public boolean pushSnapshot(long cloudCanvasId, int version, String payload, int nodeCount) throws Exception {
@@ -141,6 +146,12 @@ public class CloudSyncClient {
     /** 云端历史版本列表（不含 payload），按新到旧。 */
     public JsonNode listSnapshots(long cloudCanvasId, int limit) throws Exception {
         return call("GET", "/api/cloud/canvas/" + cloudCanvasId + "/snapshots?limit=" + limit, null);
+    }
+
+    /** 云端历史版本分页列表（不含 payload），第 1 页是最新的一批。 */
+    public JsonNode listSnapshotsPage(long cloudCanvasId, int page, int size) throws Exception {
+        return call("GET", "/api/cloud/canvas/" + cloudCanvasId
+                + "/snapshots/page?page=" + Math.max(1, page) + "&size=" + Math.max(1, size), null);
     }
 
     /** 云端某一版快照（含 payload），用于恢复历史版本。 */
@@ -254,7 +265,9 @@ public class CloudSyncClient {
         String url = base.endsWith("/") ? base.substring(0, base.length() - 1) + path : base + path;
         HttpRequest.Builder builder = HttpRequest.newBuilder()
                 .uri(URI.create(url))
-                .timeout(Duration.ofSeconds(60))
+                // 保存路径在事务里同步推云，这个超时直接决定数据库写锁会被占多久：
+                // 60 秒太长，会把并发的保存/任务状态更新一起拖成锁超时。
+                .timeout(Duration.ofSeconds(30))
                 .header("Content-Type", "application/json");
         if (body != null) {
             builder.method(method, HttpRequest.BodyPublishers.ofString(body));

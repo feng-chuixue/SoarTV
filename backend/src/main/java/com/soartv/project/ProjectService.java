@@ -319,11 +319,6 @@ public class ProjectService {
     }
 
     /**
-     * 保存整图。返回保存后的版本号。
-     * baseVersion 非空时走乐观锁：版本对不上直接 409，绝不覆盖别人的改动。
-     */
-    @Transactional
-    /**
      * 同一个素材（assetId 相同）已经在服务端存了云端地址时，拒绝被本地路径覆盖。
      *
      * <p>各端协同保存都是整图覆盖，而别的机器手里仍是 /files/ 本机路径；
@@ -461,18 +456,17 @@ public class ProjectService {
         return out;
     }
 
-    /**
-     * 保存整图。云端权威：事务内同步推送到云端，推送失败抛异常回滚——「同步失败不保存」，
-     * 本地永远只是云端的一份副本。
-     */
-    @Transactional
     /** 只更新视口位置：不产生版本、不推云端快照（滑动/缩放不该被当成内容变更）。 */
     public void updateViewport(Long userId, Long canvasId, String viewport) {
-        Canvas canvas = requireCanvas(userId, canvasId, ROLE_EDITOR);
-        canvas.setViewport(viewport == null || viewport.isBlank() ? null : viewport);
-        canvasMapper.updateById(canvas);
+        requireCanvas(userId, canvasId, ROLE_EDITOR);
+        // 只写 viewport 一列：整行 updateById 会把并发保存刚写进去的 version/cloud_* 盖回旧值，
+        // 而且写整行更容易和保存事务撞锁。
+        canvasMapper.update(null, com.baomidou.mybatisplus.core.toolkit.Wrappers.<Canvas>lambdaUpdate()
+                .eq(Canvas::getId, canvasId)
+                .set(Canvas::getViewport, viewport == null || viewport.isBlank() ? null : viewport));
     }
 
+    @Transactional
     public int saveGraph(Long userId, Long canvasId, ProjectDtos.SaveGraphRequest req) {
         return saveGraph(userId, canvasId, req, true);
     }
@@ -481,7 +475,12 @@ public class ProjectService {
      * @param pushCloud 是否把这次保存同步推到云端。
      *                  普通保存是 true；「从云端拉取/恢复覆盖本地」是 false——
      *                  拉取本身不该再触发推云（否则会拿旧 base 撞上云端最新版本，误报冲突）。
+     *
+     * <p>事务必须开在这一层：推送失败要连同节点/连线/版本号/墓碑一起回滚，
+     * 保证本地不会出现「已落库、云端没有」的半张图（见 AGENTS.md 第 3 条）。
+     * 三参重载也标了注解：外部从 Controller 进来时由它开启事务，内部自调用沿用它。
      */
+    @Transactional
     public int saveGraph(Long userId, Long canvasId, ProjectDtos.SaveGraphRequest req, boolean pushCloud) {
         Canvas canvas = requireCanvas(userId, canvasId, ROLE_EDITOR);
         String viewport = req.viewport() == null || req.viewport().isBlank() ? null : req.viewport();
@@ -595,13 +594,21 @@ public class ProjectService {
         tombstoneService.clearDeleted(canvasId, CanvasTombstoneService.KIND_EDGE, incomingEdges);
 
         // 云端权威：先把本次保存同步推送到云端，成功才允许事务提交；失败抛异常回滚本地。
+        // 拉取/恢复（pushCloud=false）只写本地，绝不能反向推云：否则会把刚拉下来的内容
+        // 再当成一次新版本推上去，云端版本号被无意义抬高、历史版本被挤掉。
         CloudSyncService sync = cloudSyncProvider.getIfAvailable();
-        if (sync != null) {
+        if (pushCloud && sync != null) {
             sync.pushNowSync(canvasId);
         }
+        // 推云前的云端分叉融合会在同一个事务里再写一次库（并 bump 一次版本）。
+        // 如果这里仍返回第一次 bump 的 nextVersion，前端的版本基准就比库落后 1，
+        // 下一次保存必然 CAS 不匹配 —— 单人也照样弹「画布已被其他成员修改」。
+        // 因此以库里当前版本为准返回（融合没发生时它就等于 nextVersion）。
+        Integer currentVersion = canvasMapper.selectVersion(canvasId);
+        int finalVersion = currentVersion == null || currentVersion <= 0 ? nextVersion : currentVersion;
         // 同步推送已覆盖本次保存；这里的事件仍保留，用于本地未绑定云端时的一致性通知。
-        eventPublisher.publishEvent(new com.soartv.cloud.client.CanvasSavedEvent(canvasId, userId, nextVersion));
-        return nextVersion;
+        eventPublisher.publishEvent(new com.soartv.cloud.client.CanvasSavedEvent(canvasId, userId, finalVersion));
+        return finalVersion;
     }
 
     public Canvas requireCanvas(Long userId, Long canvasId) {

@@ -1,5 +1,5 @@
 {
-  "version": "2.2.133",
-  "notes": "生成前自动补齐提示词里 @ 了但不在参考里的素材（仍在画布/资产库中时），不再误报引用失效",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.133.zip"
+  "version": "2.2.134",
+  "notes": "修复并发保存/任务状态更新时的数据库锁超时（服务器开小差）：H2 锁等待调大、云端推送超时缩短、状态/视口只写必要列",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.134.zip"
 }

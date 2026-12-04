@@ -66,11 +66,15 @@ public class NodeStateService {
         if (node == null) {
             return;
         }
-        node.setStatus(status);
+        // 只写 status / data 两列：整行 updateById 会把并发保存刚写进去的标题、坐标、产物覆盖回旧值，
+        // 也是「任务状态更新和保存撞锁」的常见来源。
+        var update = com.baomidou.mybatisplus.core.toolkit.Wrappers.<CanvasNode>lambdaUpdate()
+                .eq(CanvasNode::getId, node.getId())
+                .set(CanvasNode::getStatus, status);
         if (extra != null && !extra.isEmpty()) {
-            node.setData(merge(node.getData(), extra));
+            update.set(CanvasNode::getData, merge(node.getData(), extra));
         }
-        nodeMapper.updateById(node);
+        nodeMapper.update(null, update);
         progressMarks.remove(canvasId + ":" + nodeKey);
         collabHub.publishNodeState(canvasId, nodeKey, status, null, extra, actorUserId);
         // 终态顺手把整图推到云端：跨机协作者重进画布时靠快照也能看到产物，

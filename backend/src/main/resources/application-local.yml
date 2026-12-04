@@ -19,6 +19,9 @@ spring:
     password: ""
     hikari:
       maximum-pool-size: 8
+      # H2 默认锁等待只有约 2 秒：保存事务里要做云端推送/融合（最长 30 秒），
+      # 期间并发的任务状态更新、视口保存会等锁超时报「服务器开小差了」。
+      connection-init-sql: SET LOCK_TIMEOUT 60000
   flyway:
     # MySQL 的迁移是方言写的，本地库用合并版脚本（结构等价，V1..V9 合成一份）
     locations: classpath:db/migration-h2
