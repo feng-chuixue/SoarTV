@@ -64,7 +64,7 @@
               <template v-else>
                 <button v-if="row.status === 'FAILED'" class="btn-ghost small" @click="showError(row)">原因</button>
                 <button
-                  v-if="row.status === 'FAILED' && row.capability === 'VIDEO'"
+                  v-if="row.status === 'FAILED' && row.capability === 'VIDEO' && row.hasRemoteTaskId"
                   class="btn-ghost small"
                   :disabled="requerying === row.id"
                   @click="requery(row)"
@@ -75,7 +75,7 @@
                   {{ row.resultAssetUrl ? playLabel(row) : '打开画布' }}
                 </button>
                 <button
-                  v-if="row.status === 'SUCCEEDED' && row.capability === 'VIDEO'"
+                  v-if="row.status === 'SUCCEEDED' && row.capability === 'VIDEO' && row.resultAssetId"
                   class="btn-ghost small"
                   :disabled="requerying === row.id"
                   title="把产物的地址重新写回画布节点"

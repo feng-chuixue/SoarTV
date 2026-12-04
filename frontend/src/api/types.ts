@@ -263,6 +263,8 @@ export interface JobView {
   finishedAt?: string | null
   /** true = 协作者在对方机器发起，本机只镜像展示（不可取消） */
   remote?: boolean
+  /** true = 保存了上游任务号，任务中断后可以「查询结果」续上 */
+  hasRemoteTaskId?: boolean
 }
 
 export interface AdminStats {
@@ -573,6 +575,8 @@ export interface CanvasVersionBrief {
   nodeCount: number
   byteSize: number
   uploadedBy?: number | null
+  /** 操作人显示名（云端成员昵称/用户名；拿不到时后端回退成「协作者 #id」） */
+  uploadedByName?: string | null
   createdAt?: string | null
 }
 

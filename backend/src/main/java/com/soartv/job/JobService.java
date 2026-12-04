@@ -541,7 +541,8 @@ public class JobService {
                 job.getChannelId(), job.getResultAssetId(), assetUrl, job.getResultText(),
                 job.getErrorMessage(), job.getNodeKey(), job.getProjectId(), job.getCanvasId(),
                 job.getCreatedAt(), job.getFinishedAt(),
-                job.getRemote() != null && job.getRemote() == 1);
+                job.getRemote() != null && job.getRemote() == 1,
+                job.getRemoteTaskId() != null && !job.getRemoteTaskId().isBlank());
     }
 
     /** 套用技能时把技能指令放在任务描述之前，让模型先读方法再执行。 */
