@@ -1,5 +1,5 @@
 {
-  "version": "2.2.154",
-  "notes": "模型档位查询改为插件目录优先并缓存索引，插件模型不再因聚创网关慢/失败回退 15 秒",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.154.zip"
+  "version": "2.2.155",
+  "notes": "修复后端提交前把视频时长夹成 15 秒：IOOAI 等 4~30 秒模型可按所选时长生成",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.155.zip"
 }

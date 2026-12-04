@@ -41,9 +41,11 @@ public class PluginParamGuard {
             "duration", "count", "imageCount", "voice", "format", "negativePrompt", "mode",
             "providerOptions", "pluginConfig", "generateAudio", "watermark", "promptEnhance");
 
-    /** 视频时长下界取 5：聚创 H3 实测提交 4 会被网关拒。 */
-    private static final int VIDEO_DURATION_MIN = 5;
-    private static final int VIDEO_DURATION_MAX = 15;
+    /**
+     * 首帧/首尾帧模式网关实测只允许 10 秒内；其他模型不设统一上限——
+     * IOOAI 这类模型支持 4~30 秒，统一夹 15 会把「选 30 秒」悄悄改成 15 秒。
+     */
+    private static final int FIRST_FRAME_DURATION_MAX = 10;
     private static final List<String> VIDEO_RESOLUTIONS = List.of("480p", "720p", "1080p");
     private static final List<String> COMMON_RATIOS = List.of(
             "1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9");
@@ -110,7 +112,7 @@ public class PluginParamGuard {
         // 参考模式（首帧/首尾帧）网关只允许 10 秒内，提交前就压住，别等上游报错
         String referenceMode = String.valueOf(source.get("referenceMode"));
         int durationCap = "first".equals(referenceMode) || "firstLast".equals(referenceMode)
-                ? 10 : VIDEO_DURATION_MAX;
+                ? FIRST_FRAME_DURATION_MAX : 0;
         List<String> resolutions = video
                 ? videoResolutions(def, schema) : List.of();
 
@@ -371,16 +373,16 @@ public class PluginParamGuard {
             return raw;
         }
         int before = value;
-        // 目录里 duration 常写「4~15 秒，部分线路支持到 30 秒」，enum 直接给到 30，
-        // 但实测多数线路超过 15 就 400。这里先按线路实测区间夹，再在区间内就近取合法档。
+        // 时长范围以模型为准：只有首帧/首尾帧才有 10 秒上限，其他模型交给
+        // 插件清单/模型目录与上游校验，不再统一夹 15（否则 IOOAI 的 30 秒模型永远只有 15 秒）。
         if (video) {
-            value = Math.min(durationCap, Math.max(VIDEO_DURATION_MIN, value));
+            value = durationCap > 0 ? Math.min(durationCap, Math.max(1, value)) : Math.max(1, value);
         }
         List<Integer> allowed = enumOf(schema, "duration").stream()
                 .map(this::asInt).filter(java.util.Objects::nonNull).distinct().toList();
         if (!allowed.isEmpty()) {
             List<Integer> usable = video
-                    ? allowed.stream().filter(v -> v >= VIDEO_DURATION_MIN && v <= durationCap).toList()
+                    ? allowed.stream().filter(v -> v >= 1 && (durationCap <= 0 || v <= durationCap)).toList()
                     : allowed;
             value = nearest(usable.isEmpty() ? allowed : usable, value);
         } else if (!video) {
