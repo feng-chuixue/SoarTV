@@ -4969,7 +4969,7 @@ function collectContext(nodeId: string) {
   let prompt = promptParts.join('\n')
   if (Array.isArray(params.references)) {
     const refs = params.references as Array<{ id?: string; url: string; type?: string; name?: string }>
-    rescueMentionedReferences(prompt, refs)
+    prompt = rescueMentionedReferences(prompt, refs)
     const compiled = compilePromptReferences(prompt, refs)
     if (compiled.errors.length) {
       throw new Error(compiled.errors[0])
@@ -4998,25 +4998,61 @@ function collectContext(nodeId: string) {
 function rescueMentionedReferences(
   prompt: string,
   refs: Array<{ id?: string; url: string; type?: string; name?: string }>
-) {
+): string {
   const known = new Set(refs.map((item) => String(item.url ?? '').trim()).filter(Boolean))
+  const fileName = (value: string) => {
+    const clean = value.split('?')[0].split('#')[0]
+    const parts = clean.split('/')
+    return (parts[parts.length - 1] || '').toLowerCase()
+  }
+  // token 里可能是素材上云前的 /files/... 路径，跟节点/资产现在的 https 地址不同；
+  // 只按 url 精确匹配会找不到，这里再按文件名兜一次（同一文件上云后文件名不变）。
+  const findMedia = (url: string) => {
+    const name = fileName(url)
+    const node = nodes.value.find((n) => {
+      const value = String(n.data?.url ?? '').trim()
+      return value === url || (name !== '' && fileName(value) === name)
+    })
+    if (node && node.data?.url) {
+      return {
+        url: String(node.data.url),
+        type: String(node.data.type ?? ''),
+        name: String(node.data.title ?? '')
+      }
+    }
+    const asset = assets.value.find((a) => {
+      const value = String(a.url ?? '').trim()
+      return value === url || (name !== '' && fileName(value) === name)
+    })
+    if (asset?.url) {
+      return { url: String(asset.url), type: String(asset.type ?? ''), name: String(asset.name ?? '') }
+    }
+    return null
+  }
+  let out = prompt
   const tokenRe = /@\[ref:([^\]]+)\]/g
   let match: RegExpExecArray | null
   while ((match = tokenRe.exec(prompt))) {
-    const url = match[1].trim()
-    if (!url || known.has(url)) {
+    const tokenUrl = match[1].trim()
+    if (!tokenUrl || known.has(tokenUrl)) {
       continue
     }
-    const node = nodes.value.find((n) => String(n.data?.url ?? '').trim() === url)
-    const asset = assets.value.find((a) => String(a.url ?? '').trim() === url)
-    if (!node && !asset) {
+    const found = findMedia(tokenUrl)
+    if (!found) {
       continue
     }
-    const type = node ? String(node.data.type ?? '') : String(asset?.type ?? '')
-    const name = node ? String(node.data.title ?? '') : String(asset?.name ?? '')
-    refs.push({ url, type: type || undefined, name: name || undefined })
-    known.add(url)
+    refs.push({
+      url: found.url,
+      type: found.type || undefined,
+      name: found.name || undefined
+    })
+    known.add(found.url)
+    // 旧 token 换成素材现在的地址，否则编译时按 token 找不到素材、又会被判失效
+    if (found.url !== tokenUrl) {
+      out = out.split(`@[ref:${tokenUrl}]`).join(`@[ref:${found.url}]`)
+    }
   }
+  return out
 }
 
 function yieldToPaint() {

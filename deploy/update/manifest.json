@@ -1,5 +1,5 @@
 {
-  "version": "2.2.143",
-  "notes": "任务中心显示所属项目/画布/节点；画布任务胶囊显示节点名；从未开始的任务不再留在任务中心",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.143.zip"
+  "version": "2.2.144",
+  "notes": "生成前按文件名找回 @ 引用的素材（上云后 url 从 /files/ 变 https 也能匹配），并把提示词里的旧 token 换成新地址",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.144.zip"
 }
