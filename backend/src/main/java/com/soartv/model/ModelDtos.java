@@ -41,6 +41,12 @@ public final class ModelDtos {
                               boolean isDefault, boolean hasApiKey, String keyPreview, List<ModelView> models) {
     }
 
+    /** 编辑已挂模型：只允许改展示名称与能力，模型标识（原名）不可改。 */
+    public record ModelUpdateRequest(
+            @Size(max = 160, message = "最多 160 个字符") String displayName,
+            String capability) {
+    }
+
     public record ModelRequest(
             @NotNull(message = "不能为空") Long channelId,
             @NotBlank(message = "不能为空") @Size(max = 160, message = "最多 160 个字符") String modelKey,

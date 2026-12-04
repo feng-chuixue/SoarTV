@@ -263,7 +263,7 @@
                 <input type="checkbox" :checked="selectedIds.includes(row.id)" @change="toggleModel(row.id, ($event.target as HTMLInputElement).checked)" />
                 <span class="wz-name">
                   <strong>{{ row.displayName || row.id }}<em v-if="row.featured" class="wz-star" title="文档对接时点名的模型">★</em></strong>
-                  <small v-if="row.displayName && row.displayName !== row.id">{{ row.id }}</small>
+                  <small v-if="row.displayName && row.displayName !== row.id">原名：{{ row.id }}</small>
                   <small v-if="row.interfaceType" class="wz-iface" :title="row.interfaceType">
                     接口类型：{{ pluginInterfaceLabel(row.interfaceType) }}<span v-if="row.providerName"> · {{ row.providerName }}</span>
                   </small>
@@ -292,6 +292,15 @@
                 <small class="wz-test" :class="{ pass: profileOf(row.id)?.tested }">
                   {{ profileOf(row.id)?.tested ? '测试通过' : '未测试' }}
                 </small>
+                <button
+                  v-if="editingChannel && modelIdOf(row.id)"
+                  type="button"
+                  class="wz-mini"
+                  title="编辑模型：展示名称 / 能力（模型标识是原名，不改）"
+                  @click.stop.prevent="openEditModel(row)"
+                >
+                  <el-icon :size="13"><EditPen /></el-icon>
+                </button>
                 <button
                   v-if="selectedIds.includes(row.id)"
                   type="button"
@@ -422,7 +431,7 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="modelVisible" title="添加模型" width="420px" append-to-body>
+    <el-dialog v-model="modelVisible" :title="editingModelId ? '编辑模型' : '添加模型'" width="420px" append-to-body>
       <el-form label-position="top">
         <el-form-item label="能力">
           <el-select v-model="modelForm.capability" style="width: 100%">
@@ -432,8 +441,8 @@
             <el-option label="音频 AUDIO" value="AUDIO" />
           </el-select>
         </el-form-item>
-        <el-form-item label="模型标识（请求时传给渠道的 model 字段）">
-          <el-input v-model="modelForm.modelKey" placeholder="gpt-4o-mini / dall-e-3" maxlength="160" />
+        <el-form-item label="模型标识（请求时传给渠道的 model 字段，原名不可改）">
+          <el-input v-model="modelForm.modelKey" placeholder="gpt-4o-mini / dall-e-3" maxlength="160" :disabled="!!editingModelId" />
         </el-form-item>
         <el-form-item label="展示名称（可选）">
           <el-input v-model="modelForm.displayName" maxlength="160" />
@@ -441,7 +450,7 @@
       </el-form>
       <template #footer>
         <button class="btn-ghost" @click="modelVisible = false">取消</button>
-        <button class="btn-primary" @click="saveModel">添加</button>
+        <button class="btn-primary" @click="saveModel">{{ editingModelId ? '保存' : '添加' }}</button>
       </template>
     </el-dialog>
 
@@ -451,7 +460,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowDown, CircleCheck, Close, Cpu, Delete, Key, Lock, Plus, Select, Setting, WarningFilled } from '@element-plus/icons-vue'
+import { ArrowDown, CircleCheck, Close, Cpu, Delete, EditPen, Key, Lock, Plus, Select, Setting, WarningFilled } from '@element-plus/icons-vue'
 import { modelApi, pluginApi, settingApi } from '@/api'
 import { apiErrorMessage } from '@/api/http'
 import type { ChannelView, ModelView, PluginInterfaceItem, PluginProtocolView, PluginPresetView, PluginView } from '@/api/types'
@@ -791,6 +800,8 @@ async function loadProtocols() {
 const modelVisible = ref(false)
 const modelChannelId = ref<number | null>(null)
 const modelForm = reactive({ capability: 'TEXT', modelKey: '', displayName: '' })
+/** 非空 = 正在编辑已挂模型（只改展示名称/能力，模型标识不动） */
+const editingModelId = ref<number | null>(null)
 
 /** 「目录接口格式」：只决定读模型目录走哪套协议，生成仍按模型级接口格式走插件。 */
 const CATALOG_FORMATS = [
@@ -1534,9 +1545,27 @@ async function removeChannel(channel: ChannelView) {
 
 function openModel(channel: ChannelView) {
   modelChannelId.value = channel.id
+  editingModelId.value = null
   modelForm.capability = 'TEXT'
   modelForm.modelKey = ''
   modelForm.displayName = ''
+  modelVisible.value = true
+}
+
+/** 已挂模型在 channel.models 里的数据库 id（目录行没有，不能编辑）。 */
+function modelIdOf(modelKey: string): number | null {
+  return editingChannel.value?.models?.find((model) => model.modelKey === modelKey)?.id ?? null
+}
+
+function openEditModel(row: CatalogRow) {
+  const id = modelIdOf(row.id)
+  if (!id) {
+    return
+  }
+  editingModelId.value = id
+  modelForm.modelKey = row.id
+  modelForm.displayName = row.displayName && row.displayName !== row.id ? row.displayName : ''
+  modelForm.capability = row.capability
   modelVisible.value = true
 }
 
@@ -1546,14 +1575,24 @@ async function saveModel() {
     return
   }
   try {
-    await modelApi.addModel({
-      channelId: modelChannelId.value,
-      modelKey: modelForm.modelKey.trim(),
-      displayName: modelForm.displayName.trim() || undefined,
-      capability: modelForm.capability
-    })
-    modelVisible.value = false
-    ElMessage.success('已添加')
+    if (editingModelId.value) {
+      await modelApi.updateModel(editingModelId.value, {
+        displayName: modelForm.displayName.trim() || undefined,
+        capability: modelForm.capability
+      })
+      modelVisible.value = false
+      ElMessage.success('已保存')
+    } else {
+      await modelApi.addModel({
+        channelId: modelChannelId.value,
+        modelKey: modelForm.modelKey.trim(),
+        displayName: modelForm.displayName.trim() || undefined,
+        capability: modelForm.capability
+      })
+      modelVisible.value = false
+      ElMessage.success('已添加')
+    }
+    editingModelId.value = null
     reload()
   } catch (e) {
     ElMessage.error(apiErrorMessage(e))

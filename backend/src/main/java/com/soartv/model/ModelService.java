@@ -155,6 +155,29 @@ public class ModelService {
         return toModelView(entry);
     }
 
+    /** 编辑已挂模型：改展示名称 / 能力，模型标识保持原文（上游请求用的就是它）。 */
+    @Transactional
+    public ModelDtos.ModelView updateModel(Long userId, Long modelId, ModelDtos.ModelUpdateRequest req) {
+        ModelEntry entry = entryMapper.selectById(modelId);
+        if (entry == null) {
+            throw BizException.notFound("模型");
+        }
+        requireChannel(userId, entry.getChannelId());
+        if (req.displayName() != null) {
+            String name = req.displayName().trim();
+            entry.setDisplayName(name.isEmpty() ? entry.getModelKey() : name);
+        }
+        if (req.capability() != null && !req.capability().isBlank()) {
+            String capability = req.capability().toUpperCase();
+            if (!CAPABILITIES.contains(capability)) {
+                throw BizException.badRequest("不支持的能力类型: " + req.capability());
+            }
+            entry.setCapability(capability);
+        }
+        entryMapper.updateById(entry);
+        return toModelView(entry);
+    }
+
     public void deleteModel(Long userId, Long modelId) {
         ModelEntry entry = entryMapper.selectById(modelId);
         if (entry == null) {

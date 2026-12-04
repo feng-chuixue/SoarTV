@@ -175,6 +175,9 @@ export const modelApi = {
   addModel: (payload: { channelId: number; modelKey: string; displayName?: string; capability: string }) =>
     unwrap<ModelView>(http.post('/models', payload)),
   removeModel: (id: number) => http.delete(`/models/${id}`),
+  /** 编辑已挂模型：只改展示名称/能力，模型标识（原名）不动 */
+  updateModel: (id: number, payload: { displayName?: string; capability?: string }) =>
+    unwrap<ModelView>(http.patch(`/models/${id}`, payload)),
   testChannel: (id: number) => unwrap<ChannelTestResult>(http.post(`/model-channels/${id}/test`)),
   setModelDefault: (id: number, isDefault: boolean) =>
     unwrap<ModelView>(http.patch(`/models/${id}/default`, { isDefault }))

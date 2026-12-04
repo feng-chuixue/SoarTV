@@ -1,5 +1,5 @@
 {
-  "version": "2.2.155",
-  "notes": "修复后端提交前把视频时长夹成 15 秒：IOOAI 等 4~30 秒模型可按所选时长生成",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.155.zip"
+  "version": "2.2.156",
+  "notes": "模型列表支持编辑展示名称/能力并显示原名；模型标识（上游原名）不可改",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.156.zip"
 }

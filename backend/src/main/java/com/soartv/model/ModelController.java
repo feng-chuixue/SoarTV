@@ -96,6 +96,12 @@ public class ModelController {
         return ApiResponse.ok(modelService.addModel(SecurityUtils.currentUserId(), req));
     }
 
+    @PatchMapping("/models/{id}")
+    public ApiResponse<ModelDtos.ModelView> updateModel(@PathVariable Long id,
+                                                        @Valid @RequestBody ModelDtos.ModelUpdateRequest req) {
+        return ApiResponse.ok(modelService.updateModel(SecurityUtils.currentUserId(), id, req));
+    }
+
     @DeleteMapping("/models/{id}")
     public ApiResponse<Void> deleteModel(@PathVariable Long id) {
         modelService.deleteModel(SecurityUtils.currentUserId(), id);
