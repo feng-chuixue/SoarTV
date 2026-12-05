@@ -1,5 +1,5 @@
 {
-  "version": "2.2.167",
-  "notes": "3D 导演台：按分镜文字自动摆机位（景别/角度/左右方位）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.167.zip"
+  "version": "2.2.168",
+  "notes": "3D 导演台入口从顶部工具栏移到节点工具（导演台），分镜节点自动带该节点分镜",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.168.zip"
 }

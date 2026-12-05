@@ -450,6 +450,7 @@ import {
   Camera,
   Close,
   CopyDocument,
+  Box,
   Crop,
   Delete,
   Download,
@@ -1263,6 +1264,8 @@ function onMenuCommand(kind: MenuKind, command: string | number | object) {
 const tools = computed<NodeTool[]>(() => {
   const list: NodeTool[] = []
   const hasMedia = !!props.data.url
+  // 导演台：所有节点都能打开（分镜节点自动用它的第一行分镜摆机位）
+  const stageTool: NodeTool = { id: 'stage3d', label: '导演台', icon: Box, run: () => actions.openStage3D(props.id) }
   const isClip = props.data.type === 'VIDEO' || props.data.type === 'AUDIO'
   // 左侧是查看与加工：信息 / 下载 / 音视频截取；「预览」按参考图放到右侧。
   if (hasMedia) {
@@ -1293,6 +1296,8 @@ const tools = computed<NodeTool[]>(() => {
   if (hasMedia) {
     list.push({ id: 'preview', label: '预览', icon: ZoomIn, run: () => actions.preview(props.id) })
   }
+  // 导演台放最后：有没有产物都能用
+  list.push(stageTool)
   return list
 })
 

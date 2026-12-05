@@ -214,6 +214,8 @@ export interface CanvasActions {
   preview: (nodeId: string) => void
   /** 查看节点信息（类型/尺寸/提示词/生成参数） */
   info: (nodeId: string) => void
+  /** 打开 3D 导演台，并以该节点的分镜作为机位参考 */
+  openStage3D: (nodeId: string) => void
   /** 从视频节点提取音轨，生成一个音频节点放到画布 */
   extractAudio: (nodeId: string) => void
   /** 从视频节点截取关键帧，生成一个图片节点放到画布 */

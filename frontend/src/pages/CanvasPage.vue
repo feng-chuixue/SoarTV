@@ -309,9 +309,6 @@
           <button type="button" class="tb-btn" :disabled="exporting" title="导出画布压缩包（canvas.json + 全部素材）" @click="exportCanvas">
             <el-icon :size="13"><Download /></el-icon> 导出
           </button>
-          <button type="button" class="tb-btn" title="3D 导演台：摆站位、调机位、截图进画布" @click="stage3dOpen = true">
-            <el-icon :size="13"><Aim /></el-icon> 3D
-          </button>
           <button
             type="button"
             class="tb-btn tb-collab"
@@ -351,7 +348,7 @@
         v-if="stage3dOpen"
         :canvas-id="canvasId"
         :storyboard="stage3dStoryboard"
-        @close="stage3dOpen = false"
+        @close="closeStage3D"
         @capture="insertStageCapture"
         @capture-video="insertStageVideo"
       />
@@ -5384,12 +5381,18 @@ function triggerUpload() {
   fileInput.value?.click()
 }
 
-/** 3D 导演台打开时带上的分镜：优先当前选中的分镜节点，其次画布上第一个分镜节点。 */
+function closeStage3D() {
+  stage3dOpen.value = false
+  stage3dNodeId.value = null
+}
+
+/** 3D 导演台打开时带上的分镜：优先打开来源节点，其次当前选中，最后画布上第一个分镜节点。 */
 const stage3dStoryboard = computed(() => {
+  const explicit = stage3dNodeId.value ? findNode(stage3dNodeId.value) : null
   const fromSelection = selectedIds.value
     .map((id) => findNode(id))
     .find((node) => node?.data?.shots?.length)
-  const node = fromSelection ?? nodes.value.find((item) => item.data?.shots?.length)
+  const node = (explicit?.data?.shots?.length ? explicit : null) ?? fromSelection ?? nodes.value.find((item) => item.data?.shots?.length)
   const shot = node?.data?.shots?.[0]
   if (!shot) {
     return null
@@ -6044,6 +6047,8 @@ async function extractFrameNode(nodeId: string, mode: 'CURRENT' | 'FIRST' | 'LAS
 const trimNodeId = ref<string | null>(null)
 /** 3D 导演台浮层 */
 const stage3dOpen = ref(false)
+/** 打开导演台的来源节点（分镜参考） */
+const stage3dNodeId = ref<string | null>(null)
 const trimming = ref(false)
 
 const trimNode = computed<Node | null>(() => {
@@ -7667,6 +7672,10 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   preview: openPreview,
   info: openInfo,
   extractAudio: extractAudioNode,
+  openStage3D: (nodeId: string) => {
+    stage3dNodeId.value = nodeId
+    stage3dOpen.value = true
+  },
   upscale: createUpscaleNode,
   startUpscale: runUpscale,
   upscaleModels: upscaleModelPool,
