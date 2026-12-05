@@ -1,5 +1,5 @@
 {
-  "version": "2.2.181",
-  "notes": "修复骨骼素模横躺：用完整 scene（保留 Z_UP 根旋转）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.181.zip"
+  "version": "2.2.182",
+  "notes": "3D 导演台：选中高亮按类型区分（角色绿/物体蓝/分组紫/模型橙）、面板显示类型、选中后可按住直接拖动",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.182.zip"
 }

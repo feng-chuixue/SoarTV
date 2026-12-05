@@ -137,7 +137,7 @@
         <div ref="host" class="d3-canvas" />
         <aside class="d3-right">
           <template v-if="selected">
-            <p class="d3-group">选中对象</p>
+            <p class="d3-group">选中：{{ selectedKindLabel }}</p>
             <label class="d3-color">
               颜色
               <input type="color" :value="selectedColor" @input="setColor" />
@@ -192,7 +192,7 @@
             <p class="d3-row">缩放 <span>{{ fmtVec(selected.scale) }}</span></p>
             <button type="button" :disabled="!selected" @click="removeSelected">删除</button>
           </template>
-          <p v-else class="d3-tip">点选场景里的对象查看/调整。</p>
+          <p v-else class="d3-tip">点选场景里的角色/物体查看/调整；选中后按住可直接拖动。</p>
         </aside>
       </div>
     </div>
@@ -246,6 +246,7 @@ const cameraRig = {
   target: new THREE.Vector3(0, 1, 0)
 }
 let cameraHelper: THREE.CameraHelper | null = null
+let selectionRing: THREE.Mesh | null = null
 let shotCamera: THREE.PerspectiveCamera | null = null
 let orbitCamera: THREE.PerspectiveCamera | null = null
 
@@ -288,6 +289,16 @@ const ROT_AXES: Record<'body' | 'torso' | 'head', Array<{ key: 'x' | 'y' | 'z'; 
 }
 
 const currentRot = ref<PersonRot>(defaultRot())
+
+/** 选中对象的类型标签：角色 / 物体 / 场景体块 / 分组 / 模型。 */
+const selectedKindLabel = computed(() => {
+  const kind = String(selected.value?.userData?.stage3d?.kind ?? '')
+  if (kind === 'person') return '角色'
+  if (kind === 'prop') return '场景体块'
+  if (kind === 'group') return '分组'
+  if (kind === 'model') return '模型'
+  return '物体'
+})
 
 /** 当前选中人物的姿势（不是人物则为空）。 */
 const selectedPose = computed(() => {
@@ -543,6 +554,16 @@ function init() {
   floor.userData.floor = true
   scene.add(floor)
 
+  // 选中高亮：贴地圆环，按类型换颜色（角色绿 / 物体蓝 / 分组紫 / 模型橙）
+  selectionRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.34, 0.44, 40),
+    new THREE.MeshBasicMaterial({ color: 0x3ddc97, transparent: true, opacity: 0.95, side: THREE.DoubleSide })
+  )
+  selectionRing.rotation.x = -Math.PI / 2
+  selectionRing.position.y = 0.02
+  selectionRing.visible = false
+  scene.add(selectionRing)
+
   // 机位辅助：一个照相机线框 + 视锥
   cameraHelper = new THREE.CameraHelper(shotCamera)
   scene.add(cameraHelper)
@@ -558,6 +579,7 @@ function init() {
 
   raycaster = new THREE.Raycaster()
   renderer.domElement.addEventListener('pointerdown', onPointerDown)
+  renderer.domElement.addEventListener('pointermove', onPointerMove)
   renderer.domElement.addEventListener('pointerup', onPointerUp)
 
   observer = new ResizeObserver(() => resize())
@@ -589,12 +611,74 @@ function resize() {
   }
 }
 
+let dragTarget: THREE.Object3D | null = null
+const dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
+const dragPoint = new THREE.Vector3()
+
+function pickObject(event: PointerEvent): THREE.Object3D | null {
+  if (!raycaster || !orbitCamera || !renderer) {
+    return null
+  }
+  const rect = renderer.domElement.getBoundingClientRect()
+  const pointer = new THREE.Vector2(
+    ((event.clientX - rect.left) / rect.width) * 2 - 1,
+    -((event.clientY - rect.top) / rect.height) * 2 + 1
+  )
+  raycaster.setFromCamera(pointer, orbitCamera)
+  const hits = raycaster.intersectObjects(objects, true)
+  return hits.map((item) => rootOf(item.object)).find((item) => item && objects.includes(item)) ?? null
+}
+
 function onPointerDown(event: PointerEvent) {
   pointerStart.x = event.clientX
   pointerStart.y = event.clientY
+  dragTarget = null
+  if ((transform as unknown as { dragging?: boolean } | null)?.dragging) {
+    return
+  }
+  const hit = pickObject(event)
+  if (hit && hit === selected.value) {
+    // 已选中的角色/物体：按住直接拖，沿地面移动
+    dragTarget = hit
+    if (orbit) {
+      orbit.enabled = false
+    }
+  }
+}
+
+function onPointerMove(event: PointerEvent) {
+  if (!dragTarget || !raycaster || !orbitCamera || !renderer) {
+    return
+  }
+  // 拖坐标轴时 TransformControls 自己接管，别再整体移动
+  if ((transform as unknown as { dragging?: boolean } | null)?.dragging) {
+    dragTarget = null
+    return
+  }
+  const rect = renderer.domElement.getBoundingClientRect()
+  const pointer = new THREE.Vector2(
+    ((event.clientX - rect.left) / rect.width) * 2 - 1,
+    -((event.clientY - rect.top) / rect.height) * 2 + 1
+  )
+  raycaster.setFromCamera(pointer, orbitCamera)
+  if (raycaster.ray.intersectPlane(dragPlane, dragPoint)) {
+    dragTarget.position.x = dragPoint.x
+    dragTarget.position.z = dragPoint.z
+    if (selectionRing) {
+      selectionRing.position.set(dragPoint.x, 0.02, dragPoint.z)
+    }
+  }
 }
 
 function onPointerUp(event: PointerEvent) {
+  if (dragTarget) {
+    dragTarget = null
+    if (orbit) {
+      orbit.enabled = true
+    }
+    bumpObjects()
+    return
+  }
   if (!raycaster || !orbitCamera || !scene) {
     return
   }
@@ -627,6 +711,17 @@ function rootOf(object: THREE.Object3D): THREE.Object3D | null {
 
 function select(object: THREE.Object3D | null) {
   selected.value = object
+  if (selectionRing) {
+    if (object) {
+      const kind = String(object.userData.stage3d?.kind ?? 'box')
+      const color = kind === 'person' ? 0x3ddc97 : kind === 'group' ? 0x8b5cf6 : kind === 'model' ? 0xff9f45 : 0x5b8fd6
+      ;(selectionRing.material as THREE.MeshBasicMaterial).color.setHex(color)
+      selectionRing.position.set(object.position.x, 0.02, object.position.z)
+      selectionRing.visible = true
+    } else {
+      selectionRing.visible = false
+    }
+  }
   if (!transform) {
     return
   }
@@ -1959,6 +2054,7 @@ onBeforeUnmount(() => {
   cancelAnimationFrame(animation)
   observer?.disconnect()
   renderer?.domElement.removeEventListener('pointerdown', onPointerDown)
+  renderer?.domElement.removeEventListener('pointermove', onPointerMove)
   renderer?.domElement.removeEventListener('pointerup', onPointerUp)
   transform?.dispose()
   orbit?.dispose()
