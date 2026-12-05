@@ -14,8 +14,14 @@ export interface Stage3DObjectData {
   url?: string
   /** 对象显示名（清单里用） */
   name?: string
-  /** 人体姿势：stand/sit/walk/arms/point/lean/crouch/lie */
+  /** 人体姿势预设 id */
   pose?: string
+  /** 人物相对调节（度）：身体、躯干、头部 */
+  rot?: {
+    body: { x: number; y: number; z: number }
+    torso: { x: number; y: number; z: number }
+    head: { x: number; y: number; z: number }
+  }
   hidden?: boolean
   color: string
   position: [number, number, number]

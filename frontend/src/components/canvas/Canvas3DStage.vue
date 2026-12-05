@@ -142,6 +142,37 @@
                   {{ item.label }}
                 </button>
               </div>
+
+              <p class="d3-group">身体</p>
+              <label v-for="item in ROT_AXES.body" :key="`body-${item.key}`" class="d3-slider">
+                <span>{{ item.label }}</span>
+                <input
+                  type="range" min="-90" max="90" step="1"
+                  :value="currentRot.body[item.key]"
+                  @input="setRot('body', item.key, $event)"
+                />
+                <em>{{ Math.round(currentRot.body[item.key]) }}</em>
+              </label>
+              <p class="d3-group">躯干</p>
+              <label v-for="item in ROT_AXES.torso" :key="`torso-${item.key}`" class="d3-slider">
+                <span>{{ item.label }}</span>
+                <input
+                  type="range" min="-90" max="90" step="1"
+                  :value="currentRot.torso[item.key]"
+                  @input="setRot('torso', item.key, $event)"
+                />
+                <em>{{ Math.round(currentRot.torso[item.key]) }}</em>
+              </label>
+              <p class="d3-group">头部</p>
+              <label v-for="item in ROT_AXES.head" :key="`head-${item.key}`" class="d3-slider">
+                <span>{{ item.label }}</span>
+                <input
+                  type="range" min="-90" max="90" step="1"
+                  :value="currentRot.head[item.key]"
+                  @input="setRot('head', item.key, $event)"
+                />
+                <em>{{ Math.round(currentRot.head[item.key]) }}</em>
+              </label>
             </template>
             <p class="d3-row">位置 <span>{{ fmtVec(selected.position) }}</span></p>
             <p class="d3-row">旋转 <span>{{ fmtVec(selected.rotation, true) }}</span></p>
@@ -156,7 +187,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js'
@@ -213,15 +244,36 @@ const modelInput = ref<HTMLInputElement | null>(null)
 const pointerStart = { x: 0, y: 0 }
 
 const POSES: Array<{ id: PersonPose; label: string }> = [
-  { id: 'stand', label: '站' },
-  { id: 'sit', label: '坐' },
-  { id: 'walk', label: '走' },
+  { id: 'stand', label: '站立' },
+  { id: 'tpose', label: 'T型' },
+  { id: 'walk', label: '行走' },
+  { id: 'run', label: '跑步' },
+  { id: 'sit', label: '坐姿' },
+  { id: 'crouch', label: '蹲下' },
+  { id: 'kneel', label: '单膝跪' },
+  { id: 'kneel2', label: '双膝跪' },
+  { id: 'hips', label: '叉腰' },
+  { id: 'lean', label: '倚靠' },
+  { id: 'bow', label: '鞠躬' },
+  { id: 'think', label: '思考' },
+  { id: 'fight', label: '格斗' },
+  { id: 'kick', label: '踢球' },
+  { id: 'throw', label: '投掷' },
+  { id: 'push', label: '推进' },
+  { id: 'wave', label: '招手' },
+  { id: 'reach', label: '伸手' },
   { id: 'arms', label: '抱臂' },
-  { id: 'point', label: '指向' },
-  { id: 'lean', label: '扶墙' },
-  { id: 'crouch', label: '蹲' },
+  { id: 'phone', label: '看手机' },
   { id: 'lie', label: '躺' }
 ]
+
+const ROT_AXES: Record<'body' | 'torso' | 'head', Array<{ key: 'x' | 'y' | 'z'; label: string }>> = {
+  body: [{ key: 'x', label: '前倾' }, { key: 'y', label: '转身' }, { key: 'z', label: '侧倾' }],
+  torso: [{ key: 'x', label: '前倾' }, { key: 'y', label: '扭转' }, { key: 'z', label: '侧倾' }],
+  head: [{ key: 'x', label: '点头' }, { key: 'y', label: '转头' }, { key: 'z', label: '歪头' }]
+}
+
+const currentRot = ref<PersonRot>(defaultRot())
 
 /** 当前选中人物的姿势（不是人物则为空）。 */
 const selectedPose = computed(() => {
@@ -240,7 +292,8 @@ function setPose(pose: PersonPose) {
     return
   }
   const replacement = createPerson(meta.gender === 'female' ? 'female' : 'male',
-    new THREE.Color(String(meta.color ?? '#8b8f98')).getHex(), pose)
+    new THREE.Color(String(meta.color ?? '#8b8f98')).getHex(), pose,
+    JSON.parse(JSON.stringify(meta.rot ?? defaultRot())) as PersonRot)
   replacement.position.copy(object.position)
   replacement.rotation.copy(object.rotation)
   replacement.scale.copy(object.scale)
@@ -256,6 +309,23 @@ function setPose(pose: PersonPose) {
   select(replacement)
   bumpObjects()
 }
+
+/** 滑块调节：实时叠加到人物，并写回场景数据。 */
+function setRot(part: 'body' | 'torso' | 'head', axis: 'x' | 'y' | 'z', event: Event) {
+  const value = Number((event.target as HTMLInputElement).value)
+  currentRot.value[part][axis] = value
+  const object = selected.value
+  if (object?.userData.stage3d?.kind === 'person') {
+    applyPersonRot(object, currentRot.value)
+    object.userData.stage3d.rot = JSON.parse(JSON.stringify(currentRot.value))
+    bumpObjects()
+  }
+}
+
+watch(selected, (object) => {
+  const rot = object?.userData?.stage3d?.rot as PersonRot | undefined
+  currentRot.value = rot ? (JSON.parse(JSON.stringify(rot)) as PersonRot) : defaultRot()
+})
 
 /** 对象清单（依赖 objectVersion 才会跟着增删/隐藏刷新）。 */
 const objectRows = computed(() => {
@@ -571,11 +641,33 @@ function material(color = 0x8b8f98) {
   return new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0.05 })
 }
 
-export type PersonPose = 'stand' | 'sit' | 'walk' | 'arms' | 'point' | 'lean' | 'crouch' | 'lie'
+export type PersonPose =
+  | 'stand' | 'tpose' | 'walk' | 'run' | 'sit' | 'crouch' | 'kneel' | 'kneel2'
+  | 'hips' | 'lean' | 'bow' | 'think' | 'fight' | 'kick' | 'throw' | 'push'
+  | 'wave' | 'reach' | 'arms' | 'phone' | 'lie'
 
-/** 人体素模：头 + 躯干 + 四肢，高度约 1.7m，正面朝 +Z；姿势在部件角度上表达。 */
-function createPerson(gender: 'male' | 'female', color: number, pose: PersonPose = 'stand') {
+/** 人物相对调节（度）：身体=整体，躯干、头=局部。 */
+export interface PersonRot {
+  body: { x: number; y: number; z: number }
+  torso: { x: number; y: number; z: number }
+  head: { x: number; y: number; z: number }
+}
+
+const DEG = Math.PI / 180
+
+function defaultRot(): PersonRot {
+  return {
+    body: { x: 0, y: 0, z: 0 },
+    torso: { x: 0, y: 0, z: 0 },
+    head: { x: 0, y: 0, z: 0 }
+  }
+}
+
+/** 人体素模：外层承担位置/朝向，内层 bodyGroup 承担身体姿势与调节，正面朝 +Z。 */
+function createPerson(gender: 'male' | 'female', color: number, pose: PersonPose = 'stand', rot?: PersonRot) {
   const group = new THREE.Group()
+  const bodyGroup = new THREE.Group()
+  group.add(bodyGroup)
   const body = material(color)
   const skin = material(0xc9a98f)
   const torsoHeight = gender === 'female' ? 0.58 : 0.62
@@ -583,14 +675,14 @@ function createPerson(gender: 'male' | 'female', color: number, pose: PersonPose
   head.position.y = 1.55
   const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, torsoHeight, 16), body)
   torso.position.y = 1.55 - 0.13 - torsoHeight / 2
-  group.add(head, torso)
+  bodyGroup.add(head, torso)
 
   const legTop = 1.55 - 0.13 - torsoHeight
   const legs: THREE.Mesh[] = []
   for (const x of [-0.09, 0.09]) {
     const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.06, legTop - 0.05, 12), body)
     leg.position.set(x, (legTop - 0.05) / 2 + 0.02, 0)
-    group.add(leg)
+    bodyGroup.add(leg)
     legs.push(leg)
   }
   const shoulderY = 1.55 - 0.13 - 0.08
@@ -599,26 +691,58 @@ function createPerson(gender: 'male' | 'female', color: number, pose: PersonPose
     const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.05, 0.56, 12), body)
     arm.position.set(x, shoulderY - 0.18, 0)
     arm.rotation.z = x > 0 ? -0.12 : 0.12
-    group.add(arm)
+    bodyGroup.add(arm)
     arms.push(arm)
   }
   // 朝向标记：脸前的小锥体（正面 +Z）
   const nose = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.12, 8), body)
   nose.rotation.x = Math.PI / 2
   nose.position.set(0, 1.55, 0.14)
-  group.add(nose)
+  bodyGroup.add(nose)
 
-  applyPose(pose, group, torso, head, legs, arms)
-  group.userData.stage3d = { kind: 'person', gender, color: `#${new THREE.Color(color).getHexString()}`, pose }
+  applyPose(pose, bodyGroup, torso, head, legs, arms)
+  const base = {
+    body: bodyGroup.rotation.clone(),
+    torso: torso.rotation.clone(),
+    head: head.rotation.clone()
+  }
+  group.userData.baseRot = base
+  group.userData.parts = { body: bodyGroup, torso, head }
+  group.userData.stage3d = {
+    kind: 'person',
+    gender,
+    color: `#${new THREE.Color(color).getHexString()}`,
+    pose,
+    rot: rot ?? defaultRot()
+  }
+  applyPersonRot(group, group.userData.stage3d.rot)
   return group
 }
 
-/** 姿势：只调整部件角度与整体高度，够表达构图需要的姿态差异。 */
-function applyPose(pose: PersonPose, group: THREE.Group, torso: THREE.Mesh, head: THREE.Mesh,
+/** 姿势：调整部件角度与整体高度；每个姿势从默认站姿出发设置。 */
+function applyPose(pose: PersonPose, bodyGroup: THREE.Group, torso: THREE.Mesh, head: THREE.Mesh,
                    legs: THREE.Mesh[], arms: THREE.Mesh[]) {
   const [leftLeg, rightLeg] = legs
   const [leftArm, rightArm] = arms
   switch (pose) {
+    case 'tpose':
+      leftArm.rotation.z = 1.55
+      rightArm.rotation.z = -1.55
+      break
+    case 'walk':
+      leftLeg.rotation.x = -0.55
+      rightLeg.rotation.x = 0.55
+      leftArm.rotation.x = 0.5
+      rightArm.rotation.x = -0.5
+      break
+    case 'run':
+      leftLeg.rotation.x = -0.9
+      rightLeg.rotation.x = 0.9
+      leftArm.rotation.x = 0.9
+      rightArm.rotation.x = -0.9
+      torso.rotation.x = 0.2
+      head.position.z = 0.06
+      break
     case 'sit':
       leftLeg.rotation.x = Math.PI / 2
       rightLeg.rotation.x = Math.PI / 2
@@ -631,28 +755,6 @@ function applyPose(pose: PersonPose, group: THREE.Group, torso: THREE.Mesh, head
         arm.rotation.x = -0.5
       }
       break
-    case 'walk':
-      leftLeg.rotation.x = -0.55
-      rightLeg.rotation.x = 0.55
-      leftArm.rotation.x = 0.5
-      rightArm.rotation.x = -0.5
-      break
-    case 'arms':
-      leftArm.rotation.z = 1.45
-      rightArm.rotation.z = -1.45
-      leftArm.position.y = 1.06
-      rightArm.position.y = 1.06
-      break
-    case 'point':
-      rightArm.rotation.x = -1.55
-      break
-    case 'lean':
-      group.rotation.x = 0
-      torso.rotation.x = 0.22
-      head.position.z = 0.08
-      leftArm.rotation.x = -1.1
-      leftArm.position.z = 0.16
-      break
     case 'crouch':
       leftLeg.rotation.x = 1.1
       rightLeg.rotation.x = 1.1
@@ -664,13 +766,129 @@ function applyPose(pose: PersonPose, group: THREE.Group, torso: THREE.Mesh, head
         arm.position.y -= 0.5
       }
       break
+    case 'kneel':
+      leftLeg.rotation.x = -1.3
+      rightLeg.rotation.x = 1.4
+      rightLeg.position.y = 0.24
+      torso.position.y -= 0.42
+      head.position.y -= 0.42
+      for (const arm of arms) {
+        arm.position.y -= 0.42
+        arm.rotation.x = -0.45
+      }
+      break
+    case 'kneel2':
+      leftLeg.rotation.x = 1.35
+      rightLeg.rotation.x = 1.35
+      leftLeg.position.y = 0.2
+      rightLeg.position.y = 0.2
+      torso.position.y -= 0.55
+      head.position.y -= 0.55
+      for (const arm of arms) {
+        arm.position.y -= 0.55
+        arm.rotation.x = -0.4
+      }
+      break
+    case 'hips':
+      leftArm.rotation.z = 0.85
+      rightArm.rotation.z = -0.85
+      leftArm.rotation.x = -0.35
+      rightArm.rotation.x = -0.35
+      break
+    case 'lean':
+      torso.rotation.x = 0.22
+      head.position.z = 0.08
+      leftArm.rotation.x = -1.1
+      leftArm.position.z = 0.16
+      break
+    case 'bow':
+      torso.rotation.x = 0.85
+      head.rotation.x = 0.25
+      for (const arm of arms) {
+        arm.rotation.x = 0.2
+      }
+      break
+    case 'think':
+      rightArm.rotation.x = -1.2
+      rightArm.rotation.z = -0.5
+      head.rotation.x = 0.18
+      break
+    case 'fight':
+      leftArm.rotation.x = -1.2
+      rightArm.rotation.x = -1.2
+      leftLeg.rotation.z = 0.18
+      rightLeg.rotation.z = -0.18
+      torso.rotation.x = 0.12
+      break
+    case 'kick':
+      rightLeg.rotation.x = -1.25
+      leftArm.rotation.z = 1.1
+      rightArm.rotation.z = -1.1
+      torso.rotation.x = -0.1
+      break
+    case 'throw':
+      rightArm.rotation.x = 1.4
+      leftArm.rotation.x = -0.9
+      torso.rotation.x = -0.12
+      break
+    case 'push':
+      leftArm.rotation.x = -1.45
+      rightArm.rotation.x = -1.45
+      torso.rotation.x = 0.3
+      break
+    case 'wave':
+      rightArm.rotation.z = -2.65
+      head.rotation.z = 0.12
+      break
+    case 'reach':
+      rightArm.rotation.x = -1.5
+      break
+    case 'arms':
+      leftArm.rotation.z = 1.45
+      rightArm.rotation.z = -1.45
+      leftArm.position.y = 1.06
+      rightArm.position.y = 1.06
+      break
+    case 'phone':
+      leftArm.rotation.x = -1.05
+      rightArm.rotation.x = -1.05
+      head.rotation.x = 0.32
+      break
     case 'lie':
-      group.rotation.x = -Math.PI / 2
-      group.position.y = 0.16
+      bodyGroup.rotation.x = -Math.PI / 2
+      bodyGroup.position.y = 0.16
       break
     default:
       break
   }
+}
+
+/** 滑块调节：在姿势基础上叠加身体/躯干/头的角度。 */
+function applyPersonRot(object: THREE.Object3D, rot: PersonRot) {
+  const base = object.userData.baseRot as
+    | { body: THREE.Euler; torso: THREE.Euler; head: THREE.Euler }
+    | undefined
+  const parts = object.userData.parts as
+    | { body: THREE.Group; torso: THREE.Mesh; head: THREE.Mesh }
+    | undefined
+  if (!base || !parts) {
+    return
+  }
+  parts.body.rotation.set(
+    base.body.x + rot.body.x * DEG,
+    base.body.y + rot.body.y * DEG,
+    base.body.z + rot.body.z * DEG
+  )
+  parts.torso.rotation.set(
+    base.torso.x + rot.torso.x * DEG,
+    base.torso.y + rot.torso.y * DEG,
+    base.torso.z + rot.torso.z * DEG
+  )
+  parts.head.rotation.set(
+    base.head.x + rot.head.x * DEG,
+    base.head.y + rot.head.y * DEG,
+    base.head.z + rot.head.z * DEG
+  )
 }
 
 function addPerson(gender: 'male' | 'female', position: [number, number, number] = [0, 0, 0], rotationY = 0,
@@ -1123,6 +1341,7 @@ function serializeObject(object: THREE.Object3D): Stage3DData['objects'][number]
     url?: string
     name?: string
     pose?: string
+    rot?: Stage3DData['objects'][number]['rot']
     hidden?: boolean
     color?: string
   }
@@ -1133,6 +1352,7 @@ function serializeObject(object: THREE.Object3D): Stage3DData['objects'][number]
     url: meta.url,
     name: meta.name,
     pose: meta.pose,
+    rot: meta.rot,
     hidden: meta.hidden ?? !object.visible,
     color: meta.color ?? '#8b8f98',
     position: [object.position.x, object.position.y, object.position.z] as [number, number, number],
@@ -1163,7 +1383,8 @@ function buildObject(item: Stage3DData['objects'][number]): THREE.Object3D | nul
   const hex = new THREE.Color(item.color || '#8b8f98').getHex()
   let object: THREE.Object3D | null = null
   if (item.kind === 'person') {
-    object = createPerson(item.gender ?? 'male', hex, (item.pose ?? 'stand') as PersonPose)
+    object = createPerson(item.gender ?? 'male', hex, (item.pose ?? 'stand') as PersonPose,
+      item.rot ? (JSON.parse(JSON.stringify(item.rot)) as PersonRot) : undefined)
   } else if (item.kind === 'box' || item.kind === 'cylinder' || item.kind === 'sphere') {
     object = createShape(item.kind, hex)
   } else if (item.kind === 'prop' && item.prop) {
@@ -1190,6 +1411,7 @@ function buildObject(item: Stage3DData['objects'][number]): THREE.Object3D | nul
     url: item.url,
     name: item.name,
     pose: item.pose,
+    rot: item.rot,
     hidden: item.hidden,
     color: item.color
   }
@@ -1707,6 +1929,27 @@ onBeforeUnmount(() => {
 
 .d3-obj-main.off {
   opacity: 0.45;
+}
+
+.d3-slider {
+  display: grid;
+  grid-template-columns: 34px 1fr 28px;
+  align-items: center;
+  gap: 6px;
+  margin: 3px 0;
+  font-size: 11.5px;
+  color: #b9bec9;
+}
+
+.d3-slider input {
+  width: 100%;
+}
+
+.d3-slider em {
+  color: #e6e9f0;
+  font-style: normal;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .d3-obj-check {
