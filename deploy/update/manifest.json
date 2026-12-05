@@ -1,5 +1,5 @@
 {
-  "version": "2.2.180",
-  "notes": "3D 导演台素模换成骨骼模型（CesiumMan CC-BY）：白模材质、体型缩放、骨骼姿势映射",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.180.zip"
+  "version": "2.2.181",
+  "notes": "修复骨骼素模横躺：用完整 scene（保留 Z_UP 根旋转）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.181.zip"
 }

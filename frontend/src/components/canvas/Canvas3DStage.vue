@@ -693,7 +693,9 @@ async function ensurePersonTemplate() {
   personTemplateLoading = true
   try {
     const gltf = await modelLoader.loadAsync('/models/CesiumMan.glb')
-    const root = gltf.scene.getObjectByName('Armature') ?? gltf.scene
+    // 必须用整个 scene：CesiumMan 的根节点 Z_UP 带 -90° 旋转，只取 Armature 会丢这层，
+    // 人物就会横躺在地上。
+    const root = gltf.scene
     root.traverse((child) => {
       if ((child as THREE.Bone).isBone) {
         BONE_REST.set(child.name, child.quaternion.clone())
