@@ -1,5 +1,5 @@
 {
-  "version": "2.2.161",
-  "notes": "新增 MAGI 官网内置插件（magi-2 视频生成，参考图/视频/音频，4–30 秒，0.5 元/秒）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.161.zip"
+  "version": "2.2.162",
+  "notes": "服务商列表加 MAGI 官网；接口协议从高级设置上移到主表单；MAGI 读取模型走插件目录",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.162.zip"
 }

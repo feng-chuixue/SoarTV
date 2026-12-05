@@ -173,56 +173,47 @@
                   <p class="proto-hint">{{ protocolHint }}</p>
                 </el-form-item>
 
-                <button type="button" class="adv-toggle svc-adv-toggle" @click="advanced = !advanced">
-                  <el-icon :size="13"><Setting /></el-icon>
-                  <span>高级设置</span>
-                  <el-icon class="adv-chev" :class="{ open: advanced }" :size="11"><ArrowDown /></el-icon>
-                </button>
-                <div v-if="advanced" class="adv-body svc-adv-body">
-                  <div class="svc-adv-grid">
-                    <el-form-item label="接口协议" required>
-                      <el-select v-model="advForm.pluginId" style="width: 100%" placeholder="必选">
-                        <el-option
-                          v-for="item in INTERFACE_AGREEMENTS"
-                          :key="item.value"
-                          :label="item.label"
-                          :value="item.value"
-                        >
-                          <div class="plug-opt">
-                            <strong>{{ item.label }}</strong>
-                            <span class="plug-opt-meta">{{ item.hint }}</span>
-                          </div>
-                        </el-option>
-                      </el-select>
-                      <p class="proto-hint">{{ interfaceAgreementHint }}</p>
-                    </el-form-item>
-                  </div>
+                <el-form-item label="接口协议" required>
+                  <el-select v-model="advForm.pluginId" style="width: 100%" placeholder="必选">
+                    <el-option
+                      v-for="item in INTERFACE_AGREEMENTS"
+                      :key="item.value"
+                      :label="item.label"
+                      :value="item.value"
+                    >
+                      <div class="plug-opt">
+                        <strong>{{ item.label }}</strong>
+                        <span class="plug-opt-meta">{{ item.hint }}</span>
+                      </div>
+                    </el-option>
+                  </el-select>
+                  <p class="proto-hint">{{ interfaceAgreementHint }}</p>
+                </el-form-item>
 
-                  <div v-if="selectedChannelPlugin" class="plug-detail">
-                    <div class="plug-detail-head">
-                      <strong>{{ selectedChannelPlugin.name }}</strong>
-                      <em v-if="selectedChannelPlugin.builtin">内置 · 不可删除</em>
-                      <span v-if="selectedChannelPlugin.baseUrl">{{ selectedChannelPlugin.baseUrl }}</span>
-                    </div>
-                    <p>{{ selectedChannelPlugin.description || '该插件没有附加说明。' }}</p>
-                    <ul v-if="channelProtocolScope.length">
-                      <li v-for="p in channelProtocolScope" :key="p.value">
-                        <code>{{ p.value }}</code>
-                        <span>{{ p.label }}</span>
-                        <em>{{ p.request }}</em>
-                      </li>
-                    </ul>
+                <div v-if="selectedChannelPlugin" class="plug-detail">
+                  <div class="plug-detail-head">
+                    <strong>{{ selectedChannelPlugin.name }}</strong>
+                    <em v-if="selectedChannelPlugin.builtin">内置 · 不可删除</em>
+                    <span v-if="selectedChannelPlugin.baseUrl">{{ selectedChannelPlugin.baseUrl }}</span>
                   </div>
-
-                  <div class="switch-row">
-                    <el-switch v-model="channelForm.enabled" /> <span>启用</span>
-                    <el-switch v-model="channelForm.isDefault" style="margin-left: 18px" /> <span>设为默认</span>
-                  </div>
-                  <p class="adv-note">
-                    接口格式来自<router-link to="/plugins" class="inline-link">插件中心</router-link>：内置接口与已启用的接口插件都可选。
-                    这里定一份渠道级默认，模型层面还能在第二步「配置使用」里单独调整。
-                  </p>
+                  <p>{{ selectedChannelPlugin.description || '该插件没有附加说明。' }}</p>
+                  <ul v-if="channelProtocolScope.length">
+                    <li v-for="p in channelProtocolScope" :key="p.value">
+                      <code>{{ p.value }}</code>
+                      <span>{{ p.label }}</span>
+                      <em>{{ p.request }}</em>
+                    </li>
+                  </ul>
                 </div>
+
+                <div class="switch-row">
+                  <el-switch v-model="channelForm.enabled" /> <span>启用</span>
+                  <el-switch v-model="channelForm.isDefault" style="margin-left: 18px" /> <span>设为默认</span>
+                </div>
+                <p class="adv-note">
+                  接口格式来自<router-link to="/plugins" class="inline-link">插件中心</router-link>：内置接口与已启用的接口插件都可选。
+                  这里定一份渠道级默认，模型层面还能在第二步「配置使用」里单独调整。
+                </p>
 
                 <p class="svc-key-note">
                   <el-icon :size="13"><Lock /></el-icon>
@@ -584,6 +575,9 @@ interface VendorItem {
 /** 左栏的合作伙伴与直连项，跟 BeefTV 的「连接你的模型服务」一致。 */
 /** 地址取自 BeefTV 官方网关；接口格式来自内置 beeftv 插件（文本 Chat Completions + 统一媒体接口）。 */
 const PARTNER_VENDORS: VendorItem[] = [
+  { id: 'magi', label: 'MAGI 官网', name: 'MAGI 官网', badge: 'M', color: '#5b5bd6', external: true,
+    baseUrl: 'https://api.sandai.cn', protocol: 'OPENAI', pluginId: 'magi',
+    description: 'MAGI（SandAI）官网接口：magi-2 视频生成，1080p、0.5 元/秒、4–30 秒，支持参考图片/视频/音频。填入 API Key 后点「读取模型」即可列出模型。' },
   { id: 'beeftv', label: 'BeefTV', name: 'BeefTV 官方算力', badge: 'B', color: '#e8452f', external: true,
     baseUrl: 'https://beeftv.app/v1', protocol: 'OPENAI', apiFormat: 'beeftv-chat',
     description: 'BeefTV 官方算力：文本走 Chat Completions，图片/视频/音频走统一媒体接口（视频支持首尾帧与多图参考）。填入 API Key 后点「读取模型」即可列出可用模型。' },
@@ -666,6 +660,9 @@ const isTokengoChannel = computed(() => selectedVendor.value === 'tokengo'
   || /tokengo\.love|token6688\.com/i.test(channelForm.baseUrl))
 /** IOOAI 也走插件目录：模型与价格实时从源站拉（源站上下线/调价不用等发版）。 */
 const isIooaiChannel = computed(() => advForm.pluginId === 'iooai')
+/** 自带模型目录的插件（IOOAI / MAGI）：读取模型直接走插件目录，不打上游 /v1/models。 */
+const PLUGIN_CATALOG_PLUGINS = new Set(['iooai', 'magi'])
+const isPluginCatalogChannel = computed(() => PLUGIN_CATALOG_PLUGINS.has(advForm.pluginId))
 
 const vendorGroups = computed(() => [
   { key: 'partner', label: '合作伙伴', items: PARTNER_VENDORS },
@@ -1119,9 +1116,11 @@ async function readCatalog(silent = false) {
   try {
     // 聚创的 /v1/models 需要密钥，但 /v1/logical-models 是公开目录且带能力与接口类型，
     // 快照随「聚创引擎」插件发布；走插件目录可以免密钥列出全部图片 / 视频模型。
-    const pluginCatalogId = isIooaiChannel.value ? 'iooai' : (isTokengoChannel.value ? TOKENGO_PLUGIN : '')
+    const pluginCatalogId = isPluginCatalogChannel.value
+      ? advForm.pluginId
+      : (isTokengoChannel.value ? TOKENGO_PLUGIN : '')
     const rows = pluginCatalogId
-      ? (await pluginApi.models(pluginCatalogId, undefined, isIooaiChannel.value)).map((item) => ({
+      ? (await pluginApi.models(pluginCatalogId, undefined, isPluginCatalogChannel.value)).map((item) => ({
           id: item.id,
           displayName: item.name,
           capability: item.capability,
@@ -1146,7 +1145,7 @@ async function readCatalog(silent = false) {
       const images = rows.filter((item) => item.capability === 'IMAGE').length
       const videos = rows.filter((item) => item.capability === 'VIDEO').length
       ElMessage.success(pluginCatalogId
-        ? `${isIooaiChannel.value ? 'IOOAI' : '聚创'}插件目录：${rows.length} 个模型（图片 ${images} / 视频 ${videos}）`
+        ? `${pluginCatalogId === TOKENGO_PLUGIN ? '聚创' : pluginCatalogId.toUpperCase()}插件目录：${rows.length} 个模型（图片 ${images} / 视频 ${videos}）`
         : `读取到 ${rows.length} 个模型`)
     }
   } catch (e) {
