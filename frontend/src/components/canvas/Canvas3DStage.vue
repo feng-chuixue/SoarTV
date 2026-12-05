@@ -19,6 +19,16 @@
             </button>
           </div>
 
+          <p class="d3-group">一句话搭场景</p>
+          <textarea
+            v-model="scenePrompt"
+            class="d3-prompt"
+            rows="2"
+            placeholder="例如：两个人在办公室吵架，中景"
+            @keydown.enter.exact.prevent="buildFromPrompt"
+          />
+          <button type="button" @click="buildFromPrompt">按描述搭建</button>
+
           <p class="d3-group">添加</p>
           <button type="button" @click="addPerson('male')">人物（男）</button>
           <button type="button" @click="addPerson('female')">人物（女）</button>
@@ -781,6 +791,59 @@ function applyTemplate(id: string) {
   ElMessage.success('已套用场景模板')
 }
 
+/** 一句话搭场景：按关键词选模板 + 人数 + 景别，作为 3D-BOX 的本地简化版。 */
+const scenePrompt = ref('')
+
+function removeObjectByRef(object: THREE.Object3D) {
+  const index = objects.indexOf(object)
+  if (index >= 0) {
+    removeAt(index)
+  }
+}
+
+function adjustPeople(count: number) {
+  const people = objects.filter((item) => item.userData.stage3d?.kind === 'person')
+  while (people.length > count) {
+    const extra = people.pop()
+    if (extra) {
+      removeObjectByRef(extra)
+    }
+  }
+  while (people.length < count) {
+    const index = people.length
+    const positions = count === 1 ? [0] : count === 2 ? [-0.7, 0.7] : [-1.1, 0, 1.1]
+    addPerson(index % 2 === 0 ? 'male' : 'female', [positions[index] ?? 0, 0, 1.2], Math.PI)
+    people.push(objects[objects.length - 1])
+  }
+}
+
+function buildFromPrompt() {
+  const text = scenePrompt.value.trim()
+  if (!text) {
+    ElMessage.warning('先写一句场景描述')
+    return
+  }
+  let scene = 'office'
+  if (/客厅|沙发|家里|家中/.test(text)) scene = 'living'
+  else if (/卧室|床|睡/.test(text)) scene = 'bedroom'
+  else if (/街|路|马路|巷/.test(text)) scene = 'street'
+  else if (/厂区|工厂|厂房|大门/.test(text)) scene = 'factory'
+  else if (/法庭|法院|庭审/.test(text)) scene = 'court'
+  const count = /三个人|三人|3 人/.test(text) ? 3 : /一个人|一人|独自/.test(text) ? 1 : 2
+  const close = /特写/.test(text)
+  const near = !close && /近景/.test(text)
+  const wide = !close && !near && /全景|远景/.test(text)
+  const distance = close ? 1.6 : near ? 2.4 : wide ? 6.5 : 4.8
+  applyTemplate(scene)
+  adjustPeople(count)
+  cameraRig.position.set(0, 1.6, distance)
+  cameraRig.target.set(0, 1.2, 0)
+  cameraFov.value = close ? 30 : near ? 34 : wide ? 46 : 40
+  applyCameraRig()
+  viewFromCamera()
+  ElMessage.success(`已按描述搭好场景（${count} 人 · ${close ? '特写' : near ? '近景' : wide ? '全景' : '中景'}）`)
+}
+
 /** 按分镜文字摆机位：解析景别（距离/FOV）、角度（高度）、左右方位。 */
 function serializeStage(): Stage3DData {
   return {
@@ -1272,6 +1335,22 @@ onBeforeUnmount(() => {
 .d3-row span {
   color: #e6e9f0;
   font-variant-numeric: tabular-nums;
+}
+
+.d3-prompt {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  color: #e6e9f0;
+  font-size: 12px;
+  resize: vertical;
+}
+
+.d3-prompt:focus {
+  outline: none;
+  border-color: rgba(139, 92, 246, 0.7);
 }
 
 .d3-grid {
