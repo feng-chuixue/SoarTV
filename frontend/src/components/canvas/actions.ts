@@ -16,6 +16,8 @@ export interface Stage3DObjectData {
   name?: string
   /** 人体姿势预设 id */
   pose?: string
+  /** 体型：standard/strong/slim/teen/child/broad/chibi */
+  build?: string
   /** 人物相对调节（度）：身体、躯干、头部 */
   rot?: {
     body: { x: number; y: number; z: number }

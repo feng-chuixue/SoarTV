@@ -32,13 +32,25 @@
             {{ aiLoading ? 'AI 搭建中…' : 'AI 搭场景' }}
           </button>
 
-          <p class="d3-group">添加</p>
-          <button type="button" @click="addPerson('male')">人物（男）</button>
-          <button type="button" @click="addPerson('female')">人物（女）</button>
-          <button type="button" @click="addCrowd">群众阵列 3×3</button>
-          <button type="button" @click="addShape('box')">方块</button>
-          <button type="button" @click="addShape('cylinder')">圆柱</button>
-          <button type="button" @click="addShape('sphere')">球体</button>
+          <p class="d3-group">角色</p>
+          <div class="d3-grid">
+            <button type="button" @click="addPerson('male', [0, 0, 0], 0, 'stand', 'standard')">男</button>
+            <button type="button" @click="addPerson('female', [0, 0, 0], 0, 'stand', 'standard')">女</button>
+            <button type="button" @click="addPerson('male', [0, 0, 0], 0, 'stand', 'strong')">健硕</button>
+            <button type="button" @click="addPerson('female', [0, 0, 0], 0, 'stand', 'slim')">纤细</button>
+            <button type="button" @click="addPerson('male', [0, 0, 0], 0, 'stand', 'teen')">少年</button>
+            <button type="button" @click="addPerson('male', [0, 0, 0], 0, 'stand', 'child')">儿童</button>
+            <button type="button" @click="addPerson('male', [0, 0, 0], 0, 'stand', 'broad')">宽厚</button>
+            <button type="button" @click="addPerson('male', [0, 0, 0], 0, 'stand', 'chibi')">二头身</button>
+            <button type="button" @click="addCrowd">群众 3×3</button>
+          </div>
+
+          <p class="d3-group">几何</p>
+          <div class="d3-grid">
+            <button type="button" @click="addShape('box')">方块</button>
+            <button type="button" @click="addShape('cylinder')">圆柱</button>
+            <button type="button" @click="addShape('sphere')">球体</button>
+          </div>
 
           <p class="d3-group">场景</p>
           <div class="d3-grid">
@@ -293,7 +305,8 @@ function setPose(pose: PersonPose) {
   }
   const replacement = createPerson(meta.gender === 'female' ? 'female' : 'male',
     new THREE.Color(String(meta.color ?? '#8b8f98')).getHex(), pose,
-    JSON.parse(JSON.stringify(meta.rot ?? defaultRot())) as PersonRot)
+    JSON.parse(JSON.stringify(meta.rot ?? defaultRot())) as PersonRot,
+    (meta.build ?? 'standard') as PersonBuild)
   replacement.position.copy(object.position)
   replacement.rotation.copy(object.rotation)
   replacement.scale.copy(object.scale)
@@ -663,42 +676,62 @@ function defaultRot(): PersonRot {
   }
 }
 
+export type PersonBuild = 'standard' | 'strong' | 'slim' | 'teen' | 'child' | 'broad' | 'chibi'
+
+/** 体型参数：头/躯干/手臂粗细与整体高度缩放，在标准骨架上近似。 */
+const BUILDS: Record<PersonBuild, { label: string; scale: number; headR: number; torsoR: [number, number]; armR: number }> = {
+  standard: { label: '标准', scale: 1, headR: 0.13, torsoR: [0.16, 0.2], armR: 0.055 },
+  strong: { label: '健硕', scale: 1.02, headR: 0.135, torsoR: [0.22, 0.26], armR: 0.07 },
+  slim: { label: '纤细', scale: 1, headR: 0.12, torsoR: [0.12, 0.15], armR: 0.045 },
+  teen: { label: '少年', scale: 0.9, headR: 0.135, torsoR: [0.13, 0.16], armR: 0.05 },
+  child: { label: '儿童', scale: 0.62, headR: 0.15, torsoR: [0.12, 0.14], armR: 0.045 },
+  broad: { label: '宽厚', scale: 1, headR: 0.14, torsoR: [0.24, 0.28], armR: 0.065 },
+  chibi: { label: '二头身', scale: 0.55, headR: 0.24, torsoR: [0.18, 0.2], armR: 0.06 }
+}
+
 /** 人体素模：外层承担位置/朝向，内层 bodyGroup 承担身体姿势与调节，正面朝 +Z。 */
-function createPerson(gender: 'male' | 'female', color: number, pose: PersonPose = 'stand', rot?: PersonRot) {
+function createPerson(gender: 'male' | 'female', color: number, pose: PersonPose = 'stand', rot?: PersonRot,
+                      build: PersonBuild = 'standard') {
+  const cfg = BUILDS[build] ?? BUILDS.standard
+  const scale = cfg.scale
   const group = new THREE.Group()
   const bodyGroup = new THREE.Group()
   group.add(bodyGroup)
   const body = material(color)
   const skin = material(0xc9a98f)
   const torsoHeight = gender === 'female' ? 0.58 : 0.62
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 20, 16), skin)
-  head.position.y = 1.55
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, torsoHeight, 16), body)
-  torso.position.y = 1.55 - 0.13 - torsoHeight / 2
+  const headR = cfg.headR
+  const headY = 1.42 + headR
+  const head = new THREE.Mesh(new THREE.SphereGeometry(headR, 20, 16), skin)
+  head.position.y = headY
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(cfg.torsoR[0], cfg.torsoR[1], torsoHeight, 16), body)
+  torso.position.y = headY - headR - torsoHeight / 2
   bodyGroup.add(head, torso)
 
-  const legTop = 1.55 - 0.13 - torsoHeight
+  const legTop = headY - headR - torsoHeight
+  const legRadius = Math.max(0.05, cfg.armR * 1.1)
   const legs: THREE.Mesh[] = []
   for (const x of [-0.09, 0.09]) {
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.06, legTop - 0.05, 12), body)
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(legRadius, legRadius * 0.9, legTop - 0.05, 12), body)
     leg.position.set(x, (legTop - 0.05) / 2 + 0.02, 0)
     bodyGroup.add(leg)
     legs.push(leg)
   }
-  const shoulderY = 1.55 - 0.13 - 0.08
+  const shoulderY = headY - headR - 0.08
   const arms: THREE.Mesh[] = []
   for (const x of [-0.24, 0.24]) {
-    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.05, 0.56, 12), body)
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(cfg.armR, cfg.armR * 0.9, 0.56, 12), body)
     arm.position.set(x, shoulderY - 0.18, 0)
     arm.rotation.z = x > 0 ? -0.12 : 0.12
     bodyGroup.add(arm)
     arms.push(arm)
   }
   // 朝向标记：脸前的小锥体（正面 +Z）
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.12, 8), body)
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(headR * 0.38, headR * 0.9, 8), body)
   nose.rotation.x = Math.PI / 2
-  nose.position.set(0, 1.55, 0.14)
+  nose.position.set(0, headY, headR + 0.01)
   bodyGroup.add(nose)
+  group.scale.setScalar(scale)
 
   applyPose(pose, bodyGroup, torso, head, legs, arms)
   const base = {
@@ -713,6 +746,7 @@ function createPerson(gender: 'male' | 'female', color: number, pose: PersonPose
     gender,
     color: `#${new THREE.Color(color).getHexString()}`,
     pose,
+    build,
     rot: rot ?? defaultRot()
   }
   applyPersonRot(group, group.userData.stage3d.rot)
@@ -892,16 +926,17 @@ function applyPersonRot(object: THREE.Object3D, rot: PersonRot) {
 }
 
 function addPerson(gender: 'male' | 'female', position: [number, number, number] = [0, 0, 0], rotationY = 0,
-                     pose: PersonPose = 'stand') {
+                     pose: PersonPose = 'stand', build: PersonBuild = 'standard') {
   const color = gender === 'female' ? 0xb05a7a : 0x5a6a8a
-  const person = createPerson(gender, color, pose)
+  const person = createPerson(gender, color, pose, undefined, build)
   person.position.set(...position)
   person.rotation.y = rotationY
   person.userData.stage3d = {
     kind: 'person',
     gender,
     color: `#${new THREE.Color(color).getHexString()}`,
-    pose
+    pose,
+    build
   }
   addObject(person)
   return person
@@ -1341,6 +1376,7 @@ function serializeObject(object: THREE.Object3D): Stage3DData['objects'][number]
     url?: string
     name?: string
     pose?: string
+    build?: string
     rot?: Stage3DData['objects'][number]['rot']
     hidden?: boolean
     color?: string
@@ -1352,6 +1388,7 @@ function serializeObject(object: THREE.Object3D): Stage3DData['objects'][number]
     url: meta.url,
     name: meta.name,
     pose: meta.pose,
+    build: meta.build,
     rot: meta.rot,
     hidden: meta.hidden ?? !object.visible,
     color: meta.color ?? '#8b8f98',
@@ -1384,7 +1421,8 @@ function buildObject(item: Stage3DData['objects'][number]): THREE.Object3D | nul
   let object: THREE.Object3D | null = null
   if (item.kind === 'person') {
     object = createPerson(item.gender ?? 'male', hex, (item.pose ?? 'stand') as PersonPose,
-      item.rot ? (JSON.parse(JSON.stringify(item.rot)) as PersonRot) : undefined)
+      item.rot ? (JSON.parse(JSON.stringify(item.rot)) as PersonRot) : undefined,
+      (item.build ?? 'standard') as PersonBuild)
   } else if (item.kind === 'box' || item.kind === 'cylinder' || item.kind === 'sphere') {
     object = createShape(item.kind, hex)
   } else if (item.kind === 'prop' && item.prop) {
@@ -1411,6 +1449,7 @@ function buildObject(item: Stage3DData['objects'][number]): THREE.Object3D | nul
     url: item.url,
     name: item.name,
     pose: item.pose,
+    build: item.build,
     rot: item.rot,
     hidden: item.hidden,
     color: item.color
