@@ -1,5 +1,5 @@
 {
-  "version": "2.2.162",
-  "notes": "服务商列表加 MAGI 官网；接口协议从高级设置上移到主表单；MAGI 读取模型走插件目录",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.162.zip"
+  "version": "2.2.163",
+  "notes": "服务商列表新增「服务商」分组，MAGI 官网移到该分组下",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.163.zip"
 }

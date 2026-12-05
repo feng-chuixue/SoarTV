@@ -575,9 +575,6 @@ interface VendorItem {
 /** 左栏的合作伙伴与直连项，跟 BeefTV 的「连接你的模型服务」一致。 */
 /** 地址取自 BeefTV 官方网关；接口格式来自内置 beeftv 插件（文本 Chat Completions + 统一媒体接口）。 */
 const PARTNER_VENDORS: VendorItem[] = [
-  { id: 'magi', label: 'MAGI 官网', name: 'MAGI 官网', badge: 'M', color: '#5b5bd6', external: true,
-    baseUrl: 'https://api.sandai.cn', protocol: 'OPENAI', pluginId: 'magi',
-    description: 'MAGI（SandAI）官网接口：magi-2 视频生成，1080p、0.5 元/秒、4–30 秒，支持参考图片/视频/音频。填入 API Key 后点「读取模型」即可列出模型。' },
   { id: 'beeftv', label: 'BeefTV', name: 'BeefTV 官方算力', badge: 'B', color: '#e8452f', external: true,
     baseUrl: 'https://beeftv.app/v1', protocol: 'OPENAI', apiFormat: 'beeftv-chat',
     description: 'BeefTV 官方算力：文本走 Chat Completions，图片/视频/音频走统一媒体接口（视频支持首尾帧与多图参考）。填入 API Key 后点「读取模型」即可列出可用模型。' },
@@ -664,13 +661,21 @@ const isIooaiChannel = computed(() => advForm.pluginId === 'iooai')
 const PLUGIN_CATALOG_PLUGINS = new Set(['iooai', 'magi'])
 const isPluginCatalogChannel = computed(() => PLUGIN_CATALOG_PLUGINS.has(advForm.pluginId))
 
+/** 服务商：直接提供模型的平台（当前 MAGI 官网）。单独一组，不和合作伙伴混在一起。 */
+const SERVICE_VENDORS: VendorItem[] = [
+  { id: 'magi', label: 'MAGI 官网', name: 'MAGI 官网', badge: 'M', color: '#5b5bd6', external: true,
+    baseUrl: 'https://api.sandai.cn', protocol: 'OPENAI', pluginId: 'magi',
+    description: 'MAGI（SandAI）官网接口：magi-2 视频生成，1080p、0.5 元/秒、4–30 秒，支持参考图片/视频/音频。填入 API Key 后点「读取模型」即可列出模型。' },
+]
+
 const vendorGroups = computed(() => [
+  { key: 'service', label: '服务商', items: SERVICE_VENDORS },
   { key: 'partner', label: '合作伙伴', items: PARTNER_VENDORS },
   { key: 'direct', label: '通用与直连', items: DIRECT_VENDORS }
 ])
 const allVendors = computed(() => vendorGroups.value.flatMap((group) => group.items))
 const currentVendor = computed(() =>
-  allVendors.value.find((item) => item.id === selectedVendor.value) ?? PARTNER_VENDORS[0])
+  allVendors.value.find((item) => item.id === selectedVendor.value) ?? SERVICE_VENDORS[0])
 
 function applyVendor(item: VendorItem) {
   selectedVendor.value = item.id
