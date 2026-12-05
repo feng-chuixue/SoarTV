@@ -1,5 +1,5 @@
 {
-  "version": "2.2.159",
-  "notes": "卡住的生成任务自动续查：每 2 分钟按上游任务号兜底恢复",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.159.zip"
+  "version": "2.2.160",
+  "notes": "视频生成超时改为 1.5 小时（5400 秒）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.160.zip"
 }

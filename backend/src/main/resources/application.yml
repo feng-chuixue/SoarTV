@@ -82,7 +82,8 @@ app:
     path: ${FFMPEG_PATH:ffmpeg}
     probe-path: ${FFPROBE_PATH:ffprobe}
   job:
-    video-timeout-seconds: ${VIDEO_TIMEOUT_SECONDS:2160}
+    # 视频生成超时：1.5 小时（5400 秒）。上游转存/排队偶尔很慢，36 分钟不够
+    video-timeout-seconds: ${VIDEO_TIMEOUT_SECONDS:5400}
     poll-interval-millis: ${JOB_POLL_INTERVAL_MS:3000}
 
 springdoc:
