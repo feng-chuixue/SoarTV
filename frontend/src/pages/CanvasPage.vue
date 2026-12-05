@@ -352,6 +352,7 @@
         :canvas-id="canvasId"
         @close="stage3dOpen = false"
         @capture="insertStageCapture"
+        @capture-video="insertStageVideo"
       />
 
       <div class="zoom-slot">
@@ -5399,6 +5400,25 @@ async function insertStageCapture(payload: { blob: Blob; name: string }) {
     commit()
     ElMessage.success('3D 截图已放到画布')
     stage3dOpen.value = false
+  } catch (e) {
+    notifyError(apiErrorMessage(e))
+  }
+}
+
+/** 3D 预演视频：上传后作为视频节点落到画布中心。 */
+async function insertStageVideo(payload: { blob: Blob; name: string }) {
+  try {
+    const file = new File([payload.blob], payload.name, { type: payload.blob.type || 'video/webm' })
+    const asset = await assetApi.upload(file, projectId.value ?? undefined)
+    const rect = stageRef.value?.getBoundingClientRect()
+    const base = rect
+      ? screenToFlowCoordinate({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
+      : { x: 100, y: 100 }
+    const offset = (stageCaptureSeq++ % 8) * 48
+    const id = addNode('VIDEO', { url: asset.url, assetId: asset.id, title: payload.name, uploaded: true }, { x: base.x + offset, y: base.y + offset })
+    fitNodeToMedia(id)
+    commit()
+    ElMessage.success('3D 预演视频已放到画布')
   } catch (e) {
     notifyError(apiErrorMessage(e))
   }

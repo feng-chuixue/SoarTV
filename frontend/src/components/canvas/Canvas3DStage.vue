@@ -34,6 +34,9 @@
           <p class="d3-group">机位库</p>
           <button type="button" @click="saveCurrentShot">保存当前机位</button>
           <button type="button" :disabled="!shots.length" @click="captureAll">全部机位截图</button>
+          <button type="button" :disabled="recording || shots.length < 2" @click="recordPreview">
+            {{ recording ? '录制中…' : '录制预演视频' }}
+          </button>
           <ul v-if="shots.length" class="d3-shots">
             <li v-for="shot in shots" :key="shot.id">
               <button type="button" class="d3-shot-main" @click="applyShot(shot)">{{ shot.name }}</button>
@@ -77,6 +80,7 @@ const props = defineProps<{ canvasId?: number }>()
 const emit = defineEmits<{
   (event: 'close'): void
   (event: 'capture', payload: { blob: Blob; name: string }): void
+  (event: 'capture-video', payload: { blob: Blob; name: string }): void
 }>()
 
 const host = ref<HTMLDivElement | null>(null)
@@ -114,6 +118,7 @@ interface ShotDef {
 }
 
 const shots = ref<ShotDef[]>([])
+const recording = ref(false)
 const shotKey = () => `soartv.3d.shots.${props.canvasId ?? 'local'}`
 
 function loadShots() {
@@ -473,6 +478,94 @@ function fmtVec(vector: { x: number; y: number; z: number }, degrees = false) {
   const factor = degrees ? 180 / Math.PI : 1
   const digits = degrees ? 0 : 2
   return `${(vector.x * factor).toFixed(digits)}, ${(vector.y * factor).toFixed(digits)}, ${(vector.z * factor).toFixed(digits)}`
+}
+
+function lerp(a: number, b: number, t: number) {
+  return a + (b - a) * t
+}
+
+/**
+ * 机位关键帧预演：按机位库顺序在两个机位之间插值（位置/注视点/FOV），
+ * 用 canvas.captureStream + MediaRecorder 录成 WebM，发回画布作为视频节点。
+ */
+async function recordPreview() {
+  if (shots.value.length < 2) {
+    ElMessage.warning('至少保存两个机位')
+    return
+  }
+  if (!renderer || !scene || !shotCamera || !host.value || recording.value) {
+    return
+  }
+  const canvasEl = renderer.domElement
+  if (typeof MediaRecorder === 'undefined' || typeof canvasEl.captureStream !== 'function') {
+    ElMessage.warning('当前环境不支持录制视频')
+    return
+  }
+  recording.value = true
+  const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+    ? 'video/webm;codecs=vp9'
+    : MediaRecorder.isTypeSupported('video/webm;codecs=vp8')
+      ? 'video/webm;codecs=vp8'
+      : 'video/webm'
+  const stream = canvasEl.captureStream(30)
+  const recorder = new MediaRecorder(stream, { mimeType: mime })
+  const chunks: Blob[] = []
+  recorder.ondataavailable = (event) => {
+    if (event.data.size > 0) {
+      chunks.push(event.data)
+    }
+  }
+  const finished = new Promise<Blob>((resolve) => {
+    recorder.onstop = () => resolve(new Blob(chunks, { type: mime }))
+  })
+
+  const gizmo = transform as unknown as { visible: boolean } | null
+  const prevGizmo = gizmo?.visible ?? false
+  const prevHelper = cameraHelper?.visible ?? false
+  if (gizmo) gizmo.visible = false
+  if (cameraHelper) cameraHelper.visible = false
+
+  const segmentMillis = 1600
+  const total = (shots.value.length - 1) * segmentMillis
+  recorder.start()
+  const start = performance.now()
+  const frame = (now: number) => {
+    const t = Math.min(1, (now - start) / total)
+    const segments = shots.value.length - 1
+    const index = Math.min(segments - 1, Math.floor(t * segments))
+    const local = Math.min(1, t * segments - index)
+    // 缓入缓出，镜头过渡不生硬
+    const eased = local < 0.5 ? 2 * local * local : 1 - Math.pow(-2 * local + 2, 2) / 2
+    const a = shots.value[index]
+    const b = shots.value[index + 1]
+    cameraRig.position.set(
+      lerp(a.position[0], b.position[0], eased),
+      lerp(a.position[1], b.position[1], eased),
+      lerp(a.position[2], b.position[2], eased)
+    )
+    cameraRig.target.set(
+      lerp(a.target[0], b.target[0], eased),
+      lerp(a.target[1], b.target[1], eased),
+      lerp(a.target[2], b.target[2], eased)
+    )
+    cameraFov.value = Math.round(lerp(a.fov, b.fov, eased))
+    applyCameraRig()
+    renderer!.render(scene!, shotCamera!)
+    if (t < 1) {
+      requestAnimationFrame(frame)
+    } else {
+      recorder.stop()
+    }
+  }
+  requestAnimationFrame(frame)
+
+  const blob = await finished
+  stream.getTracks().forEach((track) => track.stop())
+  if (gizmo) gizmo.visible = prevGizmo
+  if (cameraHelper) cameraHelper.visible = prevHelper
+  recording.value = false
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')
+  emit('capture-video', { blob, name: `3D 预演 ${stamp}.webm` })
 }
 
 /** 用机位相机渲染一帧，返回 PNG Blob。 */
