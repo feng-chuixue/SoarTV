@@ -1,5 +1,5 @@
 {
-  "version": "2.2.173",
-  "notes": "3D 导演台：一句话搭场景（按描述选模板/人数/景别）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.173.zip"
+  "version": "2.2.174",
+  "notes": "3D 导演台 AI 搭场景：文本模型按 JSON 结构生成体块/人物/机位（新增 /agent/complete 接口）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.174.zip"
 }

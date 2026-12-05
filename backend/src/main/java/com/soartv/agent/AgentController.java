@@ -18,6 +18,11 @@ public class AgentController {
         this.agentService = agentService;
     }
 
+    @PostMapping("/complete")
+    public ApiResponse<AgentDtos.CompleteResponse> complete(@Valid @RequestBody AgentDtos.CompleteRequest req) {
+        return ApiResponse.ok(agentService.complete(SecurityUtils.currentUserId(), req));
+    }
+
     @PostMapping("/chat")
     public ApiResponse<AgentDtos.ChatResponse> chat(@Valid @RequestBody AgentDtos.ChatRequest req) {
         return ApiResponse.ok(agentService.chat(SecurityUtils.currentUserId(), req));

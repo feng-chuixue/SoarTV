@@ -144,6 +144,34 @@ public class AgentService {
         return new AgentDtos.ChatResponse(reply, actions, model.getModelKey(), "llm");
     }
 
+    /** 通用文本补全（不带工具）：给 3D 导演台「AI 搭场景」这类结构化输出用。 */
+    public AgentDtos.CompleteResponse complete(Long userId, AgentDtos.CompleteRequest req) {
+        ModelChannel channel = new ModelChannel();
+        ModelEntry model = resolveTextModel(userId, channel);
+        if (!"OPENAI".equalsIgnoreCase(channel.getProtocol())) {
+            throw BizException.badRequest("文本补全目前只支持 OpenAI 兼容协议的渠道，"
+                    + "「" + channel.getName() + "」是 " + channel.getProtocol() + " 协议");
+        }
+        List<Map<String, Object>> messages = new ArrayList<>();
+        messages.add(Map.of("role", "system", "content", clip(req.system())));
+        messages.add(Map.of("role", "user", "content", clip(req.message())));
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("model", model.getModelKey());
+        body.put("messages", messages);
+        body.put("temperature", 0.4);
+        JsonNode resp;
+        try {
+            resp = providerHttp.post(channel, cryptoService.decrypt(channel.getApiKeyCipher()), "/chat/completions", body);
+        } catch (BizException e) {
+            throw e;
+        } catch (Exception e) {
+            log.warn("文本补全失败 channel={} model={}", channel.getName(), model.getModelKey(), e);
+            throw BizException.badRequest("文本补全失败：" + e.getMessage());
+        }
+        String content = resp.path("choices").path(0).path("message").path("content").asText("");
+        return new AgentDtos.CompleteResponse(content, model.getModelKey());
+    }
+
     /** 找一个启用渠道下的文本模型，优先默认模型。channel 作为出参带出渠道信息。 */
     private ModelEntry resolveTextModel(Long userId, ModelChannel channelOut) {
         List<ModelChannel> channels = channelMapper.selectList(new LambdaQueryWrapper<ModelChannel>()

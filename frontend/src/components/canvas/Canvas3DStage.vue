@@ -27,7 +27,10 @@
             placeholder="例如：两个人在办公室吵架，中景"
             @keydown.enter.exact.prevent="buildFromPrompt"
           />
-          <button type="button" @click="buildFromPrompt">按描述搭建</button>
+          <button type="button" @click="buildFromPrompt">按描述搭建（规则）</button>
+          <button type="button" :disabled="aiLoading" @click="aiBuild">
+            {{ aiLoading ? 'AI 搭建中…' : 'AI 搭场景' }}
+          </button>
 
           <p class="d3-group">添加</p>
           <button type="button" @click="addPerson('male')">人物（男）</button>
@@ -133,7 +136,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import { assetApi } from '@/api'
+import { agentApi, assetApi } from '@/api'
 import { ElMessage } from 'element-plus'
 import type { Stage3DData } from './actions'
 
@@ -842,6 +845,85 @@ function buildFromPrompt() {
   applyCameraRig()
   viewFromCamera()
   ElMessage.success(`已按描述搭好场景（${count} 人 · ${close ? '特写' : near ? '近景' : wide ? '全景' : '中景'}）`)
+}
+
+/** AI 搭场景：让文本模型按固定 JSON 结构输出场景、体块、人物与机位。 */
+const aiLoading = ref(false)
+const AI_SYSTEM = `你是 3D 场景导演助手。根据用户描述输出严格的 JSON（不要 markdown 代码块、不要解释、不要多余文字）。
+JSON 结构：
+{"scene":"office|living|bedroom|street|factory|court","props":[{"prop":"wall|door|window|desk|bed|car","x":0,"z":0,"rotY":0}],"actors":[{"gender":"male|female","x":0,"z":0,"facing":3.14}],"camera":{"x":0,"y":1.6,"z":4.8,"targetX":0,"targetY":1.2,"targetZ":0,"fov":40}}
+规则：坐标单位米，x/z 在 -4..4；人物站在地面；facing 用弧度，面向镜头约 3.14；机位看向 target；props 可以为空（空时按 scene 用内置模板）。`
+
+function parseJsonObject(text: string): Record<string, unknown> | null {
+  const clean = text.replace(/```json/gi, '').replace(/```/g, '').trim()
+  const start = clean.indexOf('{')
+  const end = clean.lastIndexOf('}')
+  if (start < 0 || end <= start) {
+    return null
+  }
+  try {
+    const parsed = JSON.parse(clean.slice(start, end + 1))
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null
+  } catch {
+    return null
+  }
+}
+
+function num(value: unknown, fallback = 0) {
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : fallback
+}
+
+function applyAIStage(data: Record<string, unknown>) {
+  clearObjects()
+  const props = Array.isArray(data.props) ? data.props : []
+  if (props.length) {
+    for (const raw of props) {
+      const item = (raw ?? {}) as Record<string, unknown>
+      addProp(String(item.prop ?? 'wall'), [num(item.x), 0, num(item.z)], num(item.rotY))
+    }
+  } else {
+    applyTemplate(String(data.scene ?? 'office'))
+  }
+  const actors = Array.isArray(data.actors) ? data.actors : []
+  for (const raw of actors) {
+    const item = (raw ?? {}) as Record<string, unknown>
+    addPerson(item.gender === 'female' ? 'female' : 'male', [num(item.x), 0, num(item.z)], num(item.facing, Math.PI))
+  }
+  const camera = (data.camera ?? {}) as Record<string, unknown>
+  cameraRig.position.set(num(camera.x, 0), num(camera.y, 1.6), num(camera.z, 4.8))
+  cameraRig.target.set(num(camera.targetX, 0), num(camera.targetY, 1.2), num(camera.targetZ, 0))
+  cameraFov.value = Math.max(20, Math.min(80, num(camera.fov, 40)))
+  applyCameraRig()
+  viewFromCamera()
+  bumpObjects()
+}
+
+async function aiBuild() {
+  const text = scenePrompt.value.trim()
+  if (!text) {
+    ElMessage.warning('先写一句场景描述')
+    return
+  }
+  if (aiLoading.value) {
+    return
+  }
+  aiLoading.value = true
+  try {
+    const result = await agentApi.complete({ system: AI_SYSTEM, message: text })
+    const data = parseJsonObject(result.reply)
+    if (!data) {
+      ElMessage.warning('模型没有返回可用的 JSON，已改用规则搭建')
+      buildFromPrompt()
+      return
+    }
+    applyAIStage(data)
+    ElMessage.success('AI 已搭好场景，可继续手动微调')
+  } catch (e) {
+    ElMessage.error(`AI 搭建失败：${(e as Error).message}`)
+  } finally {
+    aiLoading.value = false
+  }
 }
 
 /** 按分镜文字摆机位：解析景别（距离/FOV）、角度（高度）、左右方位。 */
