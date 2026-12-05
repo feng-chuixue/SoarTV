@@ -19,6 +19,7 @@ export type NodeKind =
   | 'VIDEO'
   | 'AUDIO'
   | 'SCRIPT'
+  | 'STAGE3D'
   | 'SKILL'
   | 'CONFIG'
   | 'FRAME'
@@ -115,6 +116,16 @@ export const NODE_SPECS: Record<NodeKind, NodeSpec> = {
     min: frame16x9(480),
     hint: '按镜头拆解剧情，直接派生分镜图与视频'
   },
+  STAGE3D: {
+    type: 'STAGE3D',
+    label: '导演台',
+    icon: markRaw(Collection),
+    color: '#5b5bd6',
+    capability: null,
+    size: frame16x9(560),
+    min: frame16x9(360),
+    hint: '3D 摆位、机位与截图；双击打开编辑'
+  },
   SKILL: {
     type: 'SKILL',
     label: '技能',
@@ -175,7 +186,7 @@ export const UPCOMING_NODES: UpcomingNode[] = [
 ]
 
 export const CREATE_GROUPS: Array<{ title: string; items: NodeKind[] }> = [
-  { title: '创作节点', items: ['TEXT', 'IMAGE', 'VIDEO', 'AUDIO', 'SCRIPT'] },
+  { title: '创作节点', items: ['TEXT', 'IMAGE', 'VIDEO', 'AUDIO', 'SCRIPT', 'STAGE3D'] },
   { title: '编排', items: ['SKILL', 'CONFIG'] }
 ]
 

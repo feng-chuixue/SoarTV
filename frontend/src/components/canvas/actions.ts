@@ -2,6 +2,30 @@ import type { InjectionKey, Ref } from 'vue'
 import type { ModelView, MySkillView } from '@/api/types'
 import type { CanvasToolMode } from './toolMode'
 
+/** 3D 导演台场景：摆在节点上、随画布保存的数据。 */
+export interface Stage3DObjectData {
+  kind: 'person' | 'box' | 'cylinder' | 'sphere'
+  gender?: 'male' | 'female'
+  color: string
+  position: [number, number, number]
+  rotation: [number, number, number]
+  scale: [number, number, number]
+}
+
+export interface Stage3DShot {
+  id: string
+  name: string
+  position: [number, number, number]
+  target: [number, number, number]
+  fov: number
+}
+
+export interface Stage3DData {
+  objects: Stage3DObjectData[]
+  shots: Stage3DShot[]
+  camera: { position: [number, number, number]; target: [number, number, number]; fov: number }
+}
+
 export interface ShotRow {
   id: string
   no: number
@@ -193,6 +217,8 @@ export interface CanvasNodeData {
   versionIndex?: number
   /** 分镜脚本节点：镜头表 */
   shots?: ShotRow[]
+  /** 导演台节点的 3D 场景（人物/几何/机位/机位库） */
+  stage3d?: Stage3DData
   /** 生成配置节点：下游参数 */
   config?: { size: string; duration: string; negativePrompt: string; suffix: string }
   /** 创建者标记：协同画布上用来区分节点是谁建的（随画布数据保存并同步给协作者） */

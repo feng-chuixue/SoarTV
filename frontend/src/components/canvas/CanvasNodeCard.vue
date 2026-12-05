@@ -317,6 +317,21 @@
         </button>
       </div>
 
+      <!-- 导演台：双击或点按钮打开 3D 编辑 -->
+      <div
+        v-else-if="type === 'STAGE3D'"
+        class="stage3d-card"
+        title="双击打开 3D 导演台"
+        @dblclick.stop="actions.openStage3D(id)"
+      >
+        <div class="s3d-orb">
+          <el-icon :size="26"><Collection /></el-icon>
+        </div>
+        <p class="s3d-title">{{ data.title || '3D 导演台' }}</p>
+        <p class="s3d-meta">{{ stage3dSummary }}</p>
+        <button type="button" class="s3d-open nodrag" @click.stop="actions.openStage3D(id)">打开编辑</button>
+      </div>
+
       <!-- 技能 -->
       <div v-else-if="type === 'SKILL'" class="skill-node">
         <el-select
@@ -451,6 +466,7 @@ import {
   Close,
   CopyDocument,
   Box,
+  Collection,
   Crop,
   Delete,
   Download,
@@ -1260,6 +1276,15 @@ function onMenuCommand(kind: MenuKind, command: string | number | object) {
     actions.extractFrame(props.id, mode)
   }
 }
+
+/** 导演台节点的一行摘要：物体数 / 机位数。 */
+const stage3dSummary = computed(() => {
+  const stage = props.data.stage3d
+  if (!stage) {
+    return '还未编辑：双击打开，摆站位 / 调机位 / 截图'
+  }
+  return `物体 ${stage.objects?.length ?? 0} · 机位 ${stage.shots?.length ?? 0}`
+})
 
 const tools = computed<NodeTool[]>(() => {
   const list: NodeTool[] = []
@@ -2586,5 +2611,55 @@ watch(toolsEl, (el) => {
   border-radius: 999px;
   background: linear-gradient(90deg, #8b5cf6, #d6ff3f);
   transition: width 0.24s ease;
+}
+.stage3d-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 100%;
+  padding: 16px;
+  text-align: center;
+}
+
+.s3d-orb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 54px;
+  height: 54px;
+  border: 1px solid rgba(91, 91, 214, 0.5);
+  border-radius: 14px;
+  background: radial-gradient(circle at 30% 30%, rgba(91, 91, 214, 0.45), rgba(30, 32, 48, 0.6));
+  color: #cfd3ff;
+}
+
+.s3d-title {
+  margin: 2px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.s3d-meta {
+  margin: 0;
+  color: #8d93a1;
+  font-size: 11.5px;
+}
+
+.s3d-open {
+  margin-top: 2px;
+  padding: 5px 12px;
+  border: 1px solid rgba(91, 91, 214, 0.6);
+  border-radius: 8px;
+  background: rgba(91, 91, 214, 0.18);
+  color: #dfe2ff;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.s3d-open:hover {
+  background: rgba(91, 91, 214, 0.32);
 }
 </style>

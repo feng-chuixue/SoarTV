@@ -1,5 +1,5 @@
 {
-  "version": "2.2.169",
-  "notes": "启用菜单里的导演台：右键/连线菜单可直接打开 3D 导演台",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.169.zip"
+  "version": "2.2.170",
+  "notes": "导演台成为画布节点：可创建、双击编辑、场景随画布保存",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.170.zip"
 }

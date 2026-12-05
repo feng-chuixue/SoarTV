@@ -5,8 +5,9 @@
         <strong>3D 导演台</strong>
         <span class="hint">左键旋转视角 · 滚轮缩放 · 点选对象后拖坐标轴移动/旋转/缩放</span>
         <div class="d3-actions">
+          <button type="button" class="btn-ghost" @click="saveStage">保存场景</button>
           <button type="button" class="btn-ghost" @click="capture">截图到画布</button>
-          <button type="button" class="btn-ghost" @click="emit('close')">关闭</button>
+          <button type="button" class="btn-ghost" @click="saveAndClose">关闭</button>
         </div>
       </header>
       <div class="d3-body">
@@ -76,17 +77,21 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js'
 import { ElMessage } from 'element-plus'
+import type { Stage3DData } from './actions'
 
 const props = defineProps<{
   canvasId?: number
   /** 当前分镜（可选）：用来按景别/角度/方位自动摆机位 */
   storyboard?: { shotSize?: string; camera?: string; description?: string } | null
+  /** 导演台节点里已保存的场景（打开时恢复） */
+  initial?: Stage3DData | null
 }>()
 
 const emit = defineEmits<{
   (event: 'close'): void
   (event: 'capture', payload: { blob: Blob; name: string }): void
   (event: 'capture-video', payload: { blob: Blob; name: string }): void
+  (event: 'save', payload: Stage3DData): void
 }>()
 
 const host = ref<HTMLDivElement | null>(null)
@@ -364,27 +369,36 @@ function addPerson(gender: 'male' | 'female') {
   const color = gender === 'female' ? 0xb05a7a : 0x5a6a8a
   const person = createPerson(gender, color)
   person.position.set(0, 0, 0)
+  person.userData.stage3d = { kind: 'person', gender, color: `#${new THREE.Color(color).getHexString()}` }
   addObject(person)
 }
 
 function addCrowd() {
   for (let row = 0; row < 3; row += 1) {
     for (let col = 0; col < 3; col += 1) {
-      const person = createPerson(row % 2 === 0 ? 'male' : 'female', 0x6a7080)
+      const gender = row % 2 === 0 ? 'male' : 'female'
+      const person = createPerson(gender, 0x6a7080)
       person.position.set((col - 1) * 0.9, 0, -2.4 + row * 0.9)
+      person.userData.stage3d = { kind: 'person', gender, color: '#6a7080' }
       addObject(person)
     }
   }
 }
 
-function addShape(kind: 'box' | 'cylinder' | 'sphere') {
+function createShape(kind: 'box' | 'cylinder' | 'sphere', color: number) {
   const geometry = kind === 'box'
     ? new THREE.BoxGeometry(1, 1, 1)
     : kind === 'cylinder'
       ? new THREE.CylinderGeometry(0.5, 0.5, 1, 20)
       : new THREE.SphereGeometry(0.5, 24, 18)
-  const mesh = new THREE.Mesh(geometry, material(0x6f7682))
-  mesh.position.y = kind === 'box' ? 0.5 : kind === 'cylinder' ? 0.5 : 0.5
+  const mesh = new THREE.Mesh(geometry, material(color))
+  mesh.position.y = 0.5
+  return mesh
+}
+
+function addShape(kind: 'box' | 'cylinder' | 'sphere') {
+  const mesh = createShape(kind, 0x6f7682)
+  mesh.userData.stage3d = { kind, color: '#6f7682' }
   addObject(mesh)
 }
 
@@ -462,6 +476,75 @@ function applyCameraRig() {
 }
 
 /** 按分镜文字摆机位：解析景别（距离/FOV）、角度（高度）、左右方位。 */
+function serializeStage(): Stage3DData {
+  return {
+    objects: objects.map((object) => {
+      const meta = (object.userData.stage3d ?? {}) as {
+        kind?: Stage3DData['objects'][number]['kind']
+        gender?: 'male' | 'female'
+        color?: string
+      }
+      return {
+        kind: meta.kind ?? 'box',
+        gender: meta.gender,
+        color: meta.color ?? '#8b8f98',
+        position: [object.position.x, object.position.y, object.position.z] as [number, number, number],
+        rotation: [object.rotation.x, object.rotation.y, object.rotation.z] as [number, number, number],
+        scale: [object.scale.x, object.scale.y, object.scale.z] as [number, number, number]
+      }
+    }),
+    shots: shots.value.map((shot) => ({ ...shot })),
+    camera: {
+      position: [cameraRig.position.x, cameraRig.position.y, cameraRig.position.z] as [number, number, number],
+      target: [cameraRig.target.x, cameraRig.target.y, cameraRig.target.z] as [number, number, number],
+      fov: cameraFov.value
+    }
+  }
+}
+
+/** 从节点保存的场景恢复：人物/几何形体、机位库、当前机位。 */
+function restoreStage(data: Stage3DData) {
+  if (!scene) {
+    return
+  }
+  clearObjects()
+  for (const item of data.objects ?? []) {
+    const hex = new THREE.Color(item.color || '#8b8f98').getHex()
+    let object: THREE.Object3D | null = null
+    if (item.kind === 'person') {
+      object = createPerson(item.gender ?? 'male', hex)
+    } else if (item.kind === 'box' || item.kind === 'cylinder' || item.kind === 'sphere') {
+      object = createShape(item.kind, hex)
+    }
+    if (!object) {
+      continue
+    }
+    object.position.set(...item.position)
+    object.rotation.set(...item.rotation)
+    object.scale.set(...item.scale)
+    object.userData.stage3d = { kind: item.kind, gender: item.gender, color: item.color }
+    objects.push(object)
+    scene.add(object)
+  }
+  shots.value = (data.shots ?? []).map((shot) => ({ ...shot }))
+  if (data.camera) {
+    cameraRig.position.set(...data.camera.position)
+    cameraRig.target.set(...data.camera.target)
+    cameraFov.value = data.camera.fov
+    applyCameraRig()
+  }
+  select(null)
+}
+
+function saveStage() {
+  emit('save', serializeStage())
+}
+
+function saveAndClose() {
+  saveStage()
+  emit('close')
+}
+
 function applyStoryboard() {
   const text = `${props.storyboard?.shotSize ?? ''} ${props.storyboard?.camera ?? ''} ${props.storyboard?.description ?? ''}`
   if (!text.trim()) {
@@ -661,7 +744,11 @@ function captureAll() {
 
 onMounted(() => {
   init()
-  loadShots()
+  if (props.initial) {
+    restoreStage(props.initial)
+  } else {
+    loadShots()
+  }
 })
 
 onBeforeUnmount(() => {

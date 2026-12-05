@@ -348,7 +348,9 @@
         v-if="stage3dOpen"
         :canvas-id="canvasId"
         :storyboard="stage3dStoryboard"
+        :initial="stage3dInitial"
         @close="closeStage3D"
+        @save="saveStage3D"
         @capture="insertStageCapture"
         @capture-video="insertStageVideo"
       />
@@ -946,6 +948,7 @@ import type { ContextItem } from '@/components/canvas/contextMenu'
 import {
   CANVAS_ACTIONS,
   CANVAS_BUSY,
+  type Stage3DData,
   mediaDisplaySize,
   ratioForPixels,
   recordVersion,
@@ -1830,7 +1833,13 @@ function runConnectMenu(id: string) {
   }
   const kind = id.slice(4)
   if (kind === 'director') {
-    stage3dNodeId.value = pending.sourceId ?? null
+    const newId = addNode('STAGE3D', {}, pending.flow)
+    if (pending.handleType === 'target') {
+      connectNodes(newId, pending.sourceId)
+    } else {
+      connectNodes(pending.sourceId, newId)
+    }
+    stage3dNodeId.value = newId
     stage3dOpen.value = true
     return
   }
@@ -5391,6 +5400,22 @@ function closeStage3D() {
   stage3dNodeId.value = null
 }
 
+/** 导演台节点里已保存的场景（打开时恢复）。 */
+const stage3dInitial = computed(() => {
+  const node = stage3dNodeId.value ? findNode(stage3dNodeId.value) : null
+  return (node?.data?.stage3d as Stage3DData | undefined) ?? null
+})
+
+/** 3D 导演台保存到节点：场景数据随画布保存（内容的一部分）。 */
+function saveStage3D(data: Stage3DData) {
+  const node = stage3dNodeId.value ? findNode(stage3dNodeId.value) : null
+  if (!node) {
+    return
+  }
+  node.data.stage3d = data
+  commit()
+}
+
 /** 3D 导演台打开时带上的分镜：优先打开来源节点，其次当前选中，最后画布上第一个分镜节点。 */
 const stage3dStoryboard = computed(() => {
   const explicit = stage3dNodeId.value ? findNode(stage3dNodeId.value) : null
@@ -7061,8 +7086,9 @@ function runMenuCommand(id: string) {
   if (id.startsWith('add-')) {
     const kind = id.slice(4)
     if (kind === 'director') {
-      // 导演台不是画布节点：直接打开浮层；右键在某个节点上时用它做分镜来源
-      stage3dNodeId.value = nodeId ?? null
+      // 导演台是画布节点：新建一个并直接打开编辑
+      const newId = addNode('STAGE3D', {}, point)
+      stage3dNodeId.value = newId
       stage3dOpen.value = true
       return
     }
