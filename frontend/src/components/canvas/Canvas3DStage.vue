@@ -1,0 +1,653 @@
+<template>
+  <div class="d3-mask" @click.self="emit('close')">
+    <div class="d3-panel">
+      <header>
+        <strong>3D 导演台</strong>
+        <span class="hint">左键旋转视角 · 滚轮缩放 · 点选对象后拖坐标轴移动/旋转/缩放</span>
+        <div class="d3-actions">
+          <button type="button" class="btn-ghost" @click="capture">截图到画布</button>
+          <button type="button" class="btn-ghost" @click="emit('close')">关闭</button>
+        </div>
+      </header>
+      <div class="d3-body">
+        <aside class="d3-left">
+          <p class="d3-group">添加</p>
+          <button type="button" @click="addPerson('male')">人物（男）</button>
+          <button type="button" @click="addPerson('female')">人物（女）</button>
+          <button type="button" @click="addCrowd">群众阵列 3×3</button>
+          <button type="button" @click="addShape('box')">方块</button>
+          <button type="button" @click="addShape('cylinder')">圆柱</button>
+          <button type="button" @click="addShape('sphere')">球体</button>
+
+          <p class="d3-group">操作</p>
+          <button type="button" :disabled="!selected" @click="removeSelected">删除选中</button>
+          <button type="button" @click="clearObjects">清空场景</button>
+
+          <p class="d3-group">机位</p>
+          <label class="d3-range">
+            FOV <em>{{ cameraFov }}°</em>
+            <input v-model.number="cameraFov" type="range" min="20" max="80" @input="applyCameraRig" />
+          </label>
+          <button type="button" @click="useOrbitAsCamera">以当前视角设为机位</button>
+          <button type="button" @click="viewFromCamera">切到机位视角</button>
+
+          <p class="d3-group">提示</p>
+          <p class="d3-tip">截图使用「机位」视角渲染；先摆好人物，再用机位确定构图。</p>
+        </aside>
+        <div ref="host" class="d3-canvas" />
+        <aside class="d3-right">
+          <template v-if="selected">
+            <p class="d3-group">选中对象</p>
+            <label class="d3-color">
+              颜色
+              <input type="color" :value="selectedColor" @input="setColor" />
+            </label>
+            <p class="d3-row">位置 <span>{{ fmtVec(selected.position) }}</span></p>
+            <p class="d3-row">旋转 <span>{{ fmtVec(selected.rotation, true) }}</span></p>
+            <p class="d3-row">缩放 <span>{{ fmtVec(selected.scale) }}</span></p>
+            <button type="button" :disabled="!selected" @click="removeSelected">删除</button>
+          </template>
+          <p v-else class="d3-tip">点选场景里的对象查看/调整。</p>
+        </aside>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import * as THREE from 'three'
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js'
+import { ElMessage } from 'element-plus'
+
+const emit = defineEmits<{
+  (event: 'close'): void
+  (event: 'capture', payload: { blob: Blob; name: string }): void
+}>()
+
+const host = ref<HTMLDivElement | null>(null)
+const cameraFov = ref(40)
+const selected = shallowRef<THREE.Object3D | null>(null)
+const selectedColor = ref('#8b8f98')
+
+let renderer: THREE.WebGLRenderer | null = null
+let scene: THREE.Scene | null = null
+let orbit: OrbitControls | null = null
+let transform: TransformControls | null = null
+let raycaster: THREE.Raycaster | null = null
+let animation = 0
+let observer: ResizeObserver | null = null
+
+/** 机位：独立于「观察视角」的相机，截图按它渲染。 */
+const cameraRig = {
+  position: new THREE.Vector3(0, 2.2, 6),
+  target: new THREE.Vector3(0, 1, 0)
+}
+let cameraHelper: THREE.CameraHelper | null = null
+let shotCamera: THREE.PerspectiveCamera | null = null
+let orbitCamera: THREE.PerspectiveCamera | null = null
+
+const objects: THREE.Object3D[] = []
+const pointerStart = { x: 0, y: 0 }
+
+function init() {
+  const el = host.value
+  if (!el) {
+    return
+  }
+  scene = new THREE.Scene()
+  scene.background = new THREE.Color(0x111317)
+
+  const width = el.clientWidth || 800
+  const height = el.clientHeight || 560
+  orbitCamera = new THREE.PerspectiveCamera(45, width / height, 0.1, 200)
+  orbitCamera.position.set(6, 5, 8)
+  orbitCamera.lookAt(0, 1, 0)
+  shotCamera = new THREE.PerspectiveCamera(cameraFov.value, width / height, 0.1, 200)
+
+  renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+  renderer.setSize(width, height)
+  el.appendChild(renderer.domElement)
+
+  orbit = new OrbitControls(orbitCamera, renderer.domElement)
+  orbit.target.set(0, 1, 0)
+  orbit.enableDamping = true
+  orbit.dampingFactor = 0.08
+  orbit.maxPolarAngle = Math.PI / 2 - 0.02
+
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x444455, 1.1))
+  const sun = new THREE.DirectionalLight(0xffffff, 1.4)
+  sun.position.set(5, 10, 6)
+  scene.add(sun)
+
+  const grid = new THREE.GridHelper(24, 24, 0x3a3f4b, 0x23262d)
+  scene.add(grid)
+  const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(24, 24),
+    new THREE.MeshStandardMaterial({ color: 0x1a1d22, roughness: 1, metalness: 0 })
+  )
+  floor.rotation.x = -Math.PI / 2
+  floor.position.y = -0.01
+  floor.userData.floor = true
+  scene.add(floor)
+
+  // 机位辅助：一个照相机线框 + 视锥
+  cameraHelper = new THREE.CameraHelper(shotCamera)
+  scene.add(cameraHelper)
+  applyCameraRig()
+
+  transform = new TransformControls(orbitCamera, renderer.domElement)
+  transform.addEventListener('dragging-changed', (event) => {
+    if (orbit) {
+      orbit.enabled = !(event as unknown as { value: boolean }).value
+    }
+  })
+  scene.add(transform as unknown as THREE.Object3D)
+
+  raycaster = new THREE.Raycaster()
+  renderer.domElement.addEventListener('pointerdown', onPointerDown)
+  renderer.domElement.addEventListener('pointerup', onPointerUp)
+
+  observer = new ResizeObserver(() => resize())
+  observer.observe(el)
+
+  const tick = () => {
+    animation = requestAnimationFrame(tick)
+    orbit?.update()
+    if (renderer && scene) {
+      renderer.render(scene, orbitCamera!)
+    }
+  }
+  tick()
+}
+
+function resize() {
+  const el = host.value
+  if (!el || !renderer || !orbitCamera) {
+    return
+  }
+  const width = el.clientWidth || 800
+  const height = el.clientHeight || 560
+  renderer.setSize(width, height)
+  orbitCamera.aspect = width / height
+  orbitCamera.updateProjectionMatrix()
+  if (shotCamera) {
+    shotCamera.aspect = width / height
+    shotCamera.updateProjectionMatrix()
+  }
+}
+
+function onPointerDown(event: PointerEvent) {
+  pointerStart.x = event.clientX
+  pointerStart.y = event.clientY
+}
+
+function onPointerUp(event: PointerEvent) {
+  if (!raycaster || !orbitCamera || !scene) {
+    return
+  }
+  // 拖动视角时不改变选择
+  if (Math.abs(event.clientX - pointerStart.x) > 4 || Math.abs(event.clientY - pointerStart.y) > 4) {
+    return
+  }
+  const rect = renderer!.domElement.getBoundingClientRect()
+  const pointer = new THREE.Vector2(
+    ((event.clientX - rect.left) / rect.width) * 2 - 1,
+    -((event.clientY - rect.top) / rect.height) * 2 + 1
+  )
+  raycaster.setFromCamera(pointer, orbitCamera)
+  const hits = raycaster.intersectObjects(objects, true)
+  const hit = hits.map((item) => rootOf(item.object)).find((item) => item && objects.includes(item)) ?? null
+  select(hit)
+}
+
+/** 找到对象所属的顶层组（人物是 Group，点中手臂也要选中整体）。 */
+function rootOf(object: THREE.Object3D): THREE.Object3D | null {
+  let current: THREE.Object3D | null = object
+  while (current) {
+    if (objects.includes(current)) {
+      return current
+    }
+    current = current.parent
+  }
+  return null
+}
+
+function select(object: THREE.Object3D | null) {
+  selected.value = object
+  if (!transform) {
+    return
+  }
+  if (object) {
+    transform.attach(object)
+    const color = findColor(object)
+    if (color) {
+      selectedColor.value = `#${color.getHexString()}`
+    }
+  } else {
+    transform.detach()
+  }
+}
+
+function findColor(object: THREE.Object3D): THREE.Color | null {
+  let color: THREE.Color | null = null
+  object.traverse((child) => {
+    const mesh = child as THREE.Mesh
+    if (!color && mesh.material instanceof THREE.MeshStandardMaterial) {
+      color = mesh.material.color
+    }
+  })
+  return color
+}
+
+function material(color = 0x8b8f98) {
+  return new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0.05 })
+}
+
+/** 人体素模：头 + 躯干 + 四肢，高度约 1.7m，正面朝 +Z。 */
+function createPerson(gender: 'male' | 'female', color: number) {
+  const group = new THREE.Group()
+  const body = material(color)
+  const skin = material(0xc9a98f)
+  const torsoHeight = gender === 'female' ? 0.58 : 0.62
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 20, 16), skin)
+  head.position.y = 1.55
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, torsoHeight, 16), body)
+  torso.position.y = 1.55 - 0.13 - torsoHeight / 2
+  group.add(head, torso)
+
+  const legTop = 1.55 - 0.13 - torsoHeight
+  for (const x of [-0.09, 0.09]) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.06, legTop - 0.05, 12), body)
+    leg.position.set(x, (legTop - 0.05) / 2 + 0.02, 0)
+    group.add(leg)
+  }
+  const shoulderY = 1.55 - 0.13 - 0.08
+  for (const x of [-0.24, 0.24]) {
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.05, 0.56, 12), body)
+    arm.position.set(x, shoulderY - 0.18, 0)
+    arm.rotation.z = x > 0 ? -0.12 : 0.12
+    group.add(arm)
+  }
+  // 朝向标记：脚下一个朝向箭头（正面 +Z）
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.12, 8), body)
+  nose.rotation.x = Math.PI / 2
+  nose.position.set(0, 1.55, 0.14)
+  group.add(nose)
+  return group
+}
+
+function addPerson(gender: 'male' | 'female') {
+  const color = gender === 'female' ? 0xb05a7a : 0x5a6a8a
+  const person = createPerson(gender, color)
+  person.position.set(0, 0, 0)
+  addObject(person)
+}
+
+function addCrowd() {
+  for (let row = 0; row < 3; row += 1) {
+    for (let col = 0; col < 3; col += 1) {
+      const person = createPerson(row % 2 === 0 ? 'male' : 'female', 0x6a7080)
+      person.position.set((col - 1) * 0.9, 0, -2.4 + row * 0.9)
+      addObject(person)
+    }
+  }
+}
+
+function addShape(kind: 'box' | 'cylinder' | 'sphere') {
+  const geometry = kind === 'box'
+    ? new THREE.BoxGeometry(1, 1, 1)
+    : kind === 'cylinder'
+      ? new THREE.CylinderGeometry(0.5, 0.5, 1, 20)
+      : new THREE.SphereGeometry(0.5, 24, 18)
+  const mesh = new THREE.Mesh(geometry, material(0x6f7682))
+  mesh.position.y = kind === 'box' ? 0.5 : kind === 'cylinder' ? 0.5 : 0.5
+  addObject(mesh)
+}
+
+function addObject(object: THREE.Object3D) {
+  if (!scene) {
+    return
+  }
+  objects.push(object)
+  scene.add(object)
+  select(object)
+}
+
+function removeSelected() {
+  const object = selected.value
+  if (!object || !scene) {
+    return
+  }
+  select(null)
+  scene.remove(object)
+  const index = objects.indexOf(object)
+  if (index >= 0) {
+    objects.splice(index, 1)
+  }
+  object.traverse((child) => {
+    const mesh = child as THREE.Mesh
+    mesh.geometry?.dispose?.()
+    if (Array.isArray(mesh.material)) {
+      mesh.material.forEach((item) => item.dispose())
+    } else {
+      mesh.material?.dispose?.()
+    }
+  })
+}
+
+function clearObjects() {
+  select(null)
+  for (const object of [...objects]) {
+    removeSelectedByObject(object)
+  }
+}
+
+function removeSelectedByObject(object: THREE.Object3D) {
+  scene?.remove(object)
+  const index = objects.indexOf(object)
+  if (index >= 0) {
+    objects.splice(index, 1)
+  }
+}
+
+function setColor(event: Event) {
+  const value = (event.target as HTMLInputElement).value
+  selectedColor.value = value
+  const object = selected.value
+  if (!object) {
+    return
+  }
+  const color = new THREE.Color(value)
+  object.traverse((child) => {
+    const mesh = child as THREE.Mesh
+    if (mesh.material instanceof THREE.MeshStandardMaterial) {
+      mesh.material.color.copy(color)
+    }
+  })
+}
+
+function applyCameraRig() {
+  if (!shotCamera) {
+    return
+  }
+  shotCamera.fov = cameraFov.value
+  shotCamera.position.copy(cameraRig.position)
+  shotCamera.lookAt(cameraRig.target)
+  shotCamera.updateProjectionMatrix()
+  cameraHelper?.update()
+}
+
+function useOrbitAsCamera() {
+  if (!orbitCamera || !orbit) {
+    return
+  }
+  cameraRig.position.copy(orbitCamera.position)
+  cameraRig.target.copy(orbit.target)
+  applyCameraRig()
+  ElMessage.success('已把当前视角设为机位')
+}
+
+function viewFromCamera() {
+  if (!orbitCamera || !orbit) {
+    return
+  }
+  orbitCamera.position.copy(cameraRig.position)
+  orbit.target.copy(cameraRig.target)
+  orbit.update()
+}
+
+function fmtVec(vector: { x: number; y: number; z: number }, degrees = false) {
+  const factor = degrees ? 180 / Math.PI : 1
+  const digits = degrees ? 0 : 2
+  return `${(vector.x * factor).toFixed(digits)}, ${(vector.y * factor).toFixed(digits)}, ${(vector.z * factor).toFixed(digits)}`
+}
+
+/** 用机位相机渲染一帧并导出 PNG。 */
+function capture() {
+  if (!renderer || !scene || !shotCamera || !host.value) {
+    return
+  }
+  const gizmo = transform as unknown as { visible: boolean } | null
+  const helper = cameraHelper
+  const visible = { gizmo: gizmo?.visible ?? false, helper: helper?.visible ?? false }
+  if (gizmo) gizmo.visible = false
+  if (helper) helper.visible = false
+
+  const el = host.value
+  const width = el.clientWidth || 800
+  const height = el.clientHeight || 560
+  shotCamera.aspect = width / height
+  shotCamera.updateProjectionMatrix()
+  renderer.render(scene, shotCamera)
+  const dataUrl = renderer.domElement.toDataURL('image/png')
+
+  if (gizmo) gizmo.visible = visible.gizmo
+  if (helper) helper.visible = visible.helper
+  renderer.render(scene, orbitCamera!)
+
+  const base64 = dataUrl.split(',')[1] ?? ''
+  const binary = atob(base64)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i)
+  }
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')
+  emit('capture', { blob: new Blob([bytes], { type: 'image/png' }), name: `3D 导演台 ${stamp}.png` })
+}
+
+onMounted(() => {
+  init()
+})
+
+onBeforeUnmount(() => {
+  cancelAnimationFrame(animation)
+  observer?.disconnect()
+  renderer?.domElement.removeEventListener('pointerdown', onPointerDown)
+  renderer?.domElement.removeEventListener('pointerup', onPointerUp)
+  transform?.dispose()
+  orbit?.dispose()
+  scene?.traverse((child) => {
+    const mesh = child as THREE.Mesh
+    mesh.geometry?.dispose?.()
+    if (Array.isArray(mesh.material)) {
+      mesh.material.forEach((item) => item.dispose())
+    } else {
+      mesh.material?.dispose?.()
+    }
+  })
+  renderer?.dispose()
+  if (renderer?.domElement.parentElement) {
+    renderer.domElement.parentElement.removeChild(renderer.domElement)
+  }
+  scene = null
+  renderer = null
+})
+</script>
+
+<style scoped>
+.d3-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(6px);
+}
+
+.d3-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(1320px, 94vw);
+  height: min(820px, 88vh);
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 16px;
+  background: #121419;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
+  color: #e8eaf0;
+}
+
+.d3-panel > header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.d3-panel > header strong {
+  font-size: 15px;
+}
+
+.d3-panel > header .hint {
+  flex: 1;
+  font-size: 12px;
+  color: #8d93a1;
+}
+
+.d3-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.d3-actions button {
+  padding: 6px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #dfe2ea;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.d3-actions button:hover {
+  border-color: rgba(139, 92, 246, 0.7);
+}
+
+.d3-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.d3-left,
+.d3-right {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 190px;
+  padding: 14px 12px;
+  overflow: auto;
+  background: #0e1014;
+}
+
+.d3-left {
+  border-right: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.d3-right {
+  border-left: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.d3-left button,
+.d3-right button {
+  padding: 7px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  color: #dfe2ea;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.d3-left button:hover,
+.d3-right button:hover {
+  border-color: rgba(139, 92, 246, 0.65);
+}
+
+.d3-left button:disabled,
+.d3-right button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.d3-group {
+  margin: 10px 0 2px;
+  color: #7c8290;
+  font-size: 11px;
+  letter-spacing: 0.4px;
+}
+
+.d3-range {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: #b9bec9;
+}
+
+.d3-range em {
+  color: #d6ff3f;
+  font-style: normal;
+}
+
+.d3-range input {
+  width: 100%;
+}
+
+.d3-color {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #b9bec9;
+}
+
+.d3-color input {
+  width: 44px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 6px;
+  background: transparent;
+}
+
+.d3-row {
+  display: flex;
+  justify-content: space-between;
+  margin: 2px 0;
+  font-size: 11.5px;
+  color: #b9bec9;
+}
+
+.d3-row span {
+  color: #e6e9f0;
+  font-variant-numeric: tabular-nums;
+}
+
+.d3-tip {
+  margin: 5px 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: #7c8290;
+}
+
+.d3-canvas {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  background: #111317;
+}
+
+.d3-canvas :deep(canvas) {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+}
+</style>

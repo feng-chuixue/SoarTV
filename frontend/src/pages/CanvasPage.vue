@@ -309,6 +309,9 @@
           <button type="button" class="tb-btn" :disabled="exporting" title="导出画布压缩包（canvas.json + 全部素材）" @click="exportCanvas">
             <el-icon :size="13"><Download /></el-icon> 导出
           </button>
+          <button type="button" class="tb-btn" title="3D 导演台：摆站位、调机位、截图进画布" @click="stage3dOpen = true">
+            <el-icon :size="13"><Aim /></el-icon> 3D
+          </button>
           <button
             type="button"
             class="tb-btn tb-collab"
@@ -343,6 +346,12 @@
       </header>
 
       <CanvasTaskCapsule :jobs="canvasJobs" @refresh="loadJobs" @insert="insertJob" @clear="clearFinishedJobs" />
+
+      <Canvas3DStage
+        v-if="stage3dOpen"
+        @close="stage3dOpen = false"
+        @capture="insertStageCapture"
+      />
 
       <div class="zoom-slot">
         <CanvasZoomBar
@@ -916,6 +925,7 @@ import { apiErrorMessage } from '@/api/http'
 import { notifyError } from '@/utils/notify'
 import type { AssetView, CanvasNodeDto, CanvasVersionBrief, JobView, ModelView, MySkillView } from '@/api/types'
 import CanvasNodeCard from '@/components/canvas/CanvasNodeCard.vue'
+import Canvas3DStage from '@/components/canvas/Canvas3DStage.vue'
 import CanvasDock from '@/components/canvas/CanvasDock.vue'
 import CanvasAddMenu from '@/components/canvas/CanvasAddMenu.vue'
 import CanvasZoomBar from '@/components/canvas/CanvasZoomBar.vue'
@@ -5371,6 +5381,25 @@ function triggerUpload() {
   fileInput.value?.click()
 }
 
+/** 3D 导演台的截图：上传素材后作为图片节点落到画布中心。 */
+async function insertStageCapture(payload: { blob: Blob; name: string }) {
+  try {
+    const file = new File([payload.blob], payload.name, { type: payload.blob.type || 'image/png' })
+    const asset = await assetApi.upload(file, projectId.value ?? undefined)
+    const rect = stageRef.value?.getBoundingClientRect()
+    const center = rect
+      ? screenToFlowCoordinate({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
+      : { x: 100, y: 100 }
+    const id = addNode('IMAGE', { url: asset.url, assetId: asset.id, title: payload.name, uploaded: true }, center)
+    fitNodeToMedia(id)
+    commit()
+    ElMessage.success('3D 截图已放到画布')
+    stage3dOpen.value = false
+  } catch (e) {
+    notifyError(apiErrorMessage(e))
+  }
+}
+
 async function onFilePicked(event: Event) {
   const input = event.target as HTMLInputElement
   const files = Array.from(input.files ?? [])
@@ -5971,6 +6000,8 @@ async function extractFrameNode(nodeId: string, mode: 'CURRENT' | 'FIRST' | 'LAS
 /* ---------- 截取（按时间区间裁剪音视频） ---------- */
 
 const trimNodeId = ref<string | null>(null)
+/** 3D 导演台浮层 */
+const stage3dOpen = ref(false)
 const trimming = ref(false)
 
 const trimNode = computed<Node | null>(() => {

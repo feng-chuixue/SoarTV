@@ -1,5 +1,5 @@
 {
-  "version": "2.2.163",
-  "notes": "服务商列表新增「服务商」分组，MAGI 官网移到该分组下",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.163.zip"
+  "version": "2.2.164",
+  "notes": "新增 3D 导演台（第一期）：素模/几何/群众阵列、移动旋转缩放、机位与截图进画布",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.164.zip"
 }
