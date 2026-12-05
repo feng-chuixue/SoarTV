@@ -1,5 +1,5 @@
 {
-  "version": "2.2.176",
-  "notes": "3D 导演台人物姿势预设：站/坐/走/抱臂/指向/扶墙/蹲/躺，随场景保存",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.176.zip"
+  "version": "2.2.177",
+  "notes": "3D 导演台新增导演视角（俯视全局），与机位视角一键切换",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.177.zip"
 }

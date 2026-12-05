@@ -100,6 +100,7 @@
           </label>
           <button type="button" @click="useOrbitAsCamera">以当前视角设为机位</button>
           <button type="button" @click="viewFromCamera">切到机位视角</button>
+          <button type="button" @click="viewDirector">导演视角（俯视全局）</button>
 
           <button type="button" @click="applyStoryboard">按分镜摆机位</button>
 
@@ -1281,6 +1282,17 @@ function viewFromCamera() {
   }
   orbitCamera.position.copy(cameraRig.position)
   orbit.target.copy(cameraRig.target)
+  orbit.update()
+}
+
+/** 导演视角：从高处俯视整个场景，看人物/体块的整体布局与走位。 */
+function viewDirector() {
+  if (!orbitCamera || !orbit) {
+    return
+  }
+  // 稍微偏一点，避免正俯视时方向感丢失（纯正俯视看不出人物朝向）
+  orbitCamera.position.set(0, 10.5, 6.5)
+  orbit.target.set(0, 0.8, 0)
   orbit.update()
 }
 
