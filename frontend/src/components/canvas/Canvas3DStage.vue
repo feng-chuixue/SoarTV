@@ -62,6 +62,13 @@
           <p class="d3-group">对象</p>
           <ul v-if="objectRows.length" class="d3-objects">
             <li v-for="row in objectRows" :key="row.id">
+              <input
+                type="checkbox"
+                class="d3-obj-check"
+                :checked="row.checked"
+                title="勾选后可用于打组"
+                @change="toggleChecked(row.id)"
+              />
               <button
                 type="button"
                 class="d3-obj-main"
@@ -82,6 +89,9 @@
             </li>
           </ul>
           <p v-else class="d3-tip">还没有对象。</p>
+          <button type="button" :disabled="checkedObjects.size < 2" @click="groupChecked">
+            打组（{{ checkedObjects.size }} 个）
+          </button>
 
           <p class="d3-group">机位</p>
           <label class="d3-range">
@@ -181,6 +191,8 @@ let orbitCamera: THREE.PerspectiveCamera | null = null
 
 const objects: THREE.Object3D[] = []
 const objectVersion = ref(0)
+/** 清单里的多选（打组用） */
+const checkedObjects = ref<Set<string>>(new Set())
 const modelUploading = ref(false)
 const modelInput = ref<HTMLInputElement | null>(null)
 const pointerStart = { x: 0, y: 0 }
@@ -195,7 +207,8 @@ const objectRows = computed(() => {
       index,
       name: meta.name ?? `对象 ${index + 1}`,
       hidden: !object.visible || !!meta.hidden,
-      selected: selected.value === object
+      selected: selected.value === object,
+      checked: checkedObjects.value.has(object.uuid)
     }
   })
 })
@@ -218,6 +231,46 @@ function toggleHidden(index: number) {
     select(null)
   }
   bumpObjects()
+}
+
+function toggleChecked(id: string) {
+  const next = new Set(checkedObjects.value)
+  if (next.has(id)) {
+    next.delete(id)
+  } else {
+    next.add(id)
+  }
+  checkedObjects.value = next
+}
+
+/** 打组：把勾选的对象放进一个 Group，整体移动/旋转；组按 kind=group 保存子对象。 */
+function groupChecked() {
+  const members = objects.filter((item) => checkedObjects.value.has(item.uuid))
+  if (members.length < 2) {
+    ElMessage.warning('至少勾选两个对象')
+    return
+  }
+  if (members.some((item) => item.userData.stage3d?.kind === 'model')) {
+    ElMessage.warning('上传的模型暂不支持打组')
+    return
+  }
+  select(null)
+  const group = new THREE.Group()
+  group.userData.stage3d = { kind: 'group', color: '#8b8f98' }
+  for (const member of members) {
+    scene?.remove(member)
+    const index = objects.indexOf(member)
+    if (index >= 0) {
+      objects.splice(index, 1)
+    }
+    group.add(member)
+  }
+  objects.push(group)
+  scene?.add(group)
+  checkedObjects.value = new Set()
+  select(group)
+  bumpObjects()
+  ElMessage.success(`已打组：${members.length} 个对象`)
 }
 
 function removeAt(index: number) {
@@ -927,31 +980,37 @@ async function aiBuild() {
 }
 
 /** 按分镜文字摆机位：解析景别（距离/FOV）、角度（高度）、左右方位。 */
+function serializeObject(object: THREE.Object3D): Stage3DData['objects'][number] {
+  const meta = (object.userData.stage3d ?? {}) as {
+    kind?: Stage3DData['objects'][number]['kind']
+    gender?: 'male' | 'female'
+    prop?: string
+    url?: string
+    name?: string
+    hidden?: boolean
+    color?: string
+  }
+  const item: Stage3DData['objects'][number] = {
+    kind: meta.kind ?? 'box',
+    gender: meta.gender,
+    prop: meta.prop,
+    url: meta.url,
+    name: meta.name,
+    hidden: meta.hidden ?? !object.visible,
+    color: meta.color ?? '#8b8f98',
+    position: [object.position.x, object.position.y, object.position.z] as [number, number, number],
+    rotation: [object.rotation.x, object.rotation.y, object.rotation.z] as [number, number, number],
+    scale: [object.scale.x, object.scale.y, object.scale.z] as [number, number, number]
+  }
+  if (meta.kind === 'group') {
+    item.children = object.children.map((child) => serializeObject(child))
+  }
+  return item
+}
+
 function serializeStage(): Stage3DData {
   return {
-    objects: objects.map((object) => {
-      const meta = (object.userData.stage3d ?? {}) as {
-        kind?: Stage3DData['objects'][number]['kind']
-        gender?: 'male' | 'female'
-        prop?: string
-        url?: string
-        name?: string
-        hidden?: boolean
-        color?: string
-      }
-      return {
-        kind: meta.kind ?? 'box',
-        gender: meta.gender,
-        prop: meta.prop,
-        url: meta.url,
-        name: meta.name,
-        hidden: meta.hidden ?? !object.visible,
-        color: meta.color ?? '#8b8f98',
-        position: [object.position.x, object.position.y, object.position.z] as [number, number, number],
-        rotation: [object.rotation.x, object.rotation.y, object.rotation.z] as [number, number, number],
-        scale: [object.scale.x, object.scale.y, object.scale.z] as [number, number, number]
-      }
-    }),
+    objects: objects.map((object) => serializeObject(object)),
     shots: shots.value.map((shot) => ({ ...shot })),
     camera: {
       position: [cameraRig.position.x, cameraRig.position.y, cameraRig.position.z] as [number, number, number],
@@ -962,13 +1021,49 @@ function serializeStage(): Stage3DData {
 }
 
 /** 从节点保存的场景恢复：人物/几何形体/场景体块/上传模型、机位库、当前机位。 */
+/** 按保存数据建对象（不含 model，model 走异步加载）。 */
+function buildObject(item: Stage3DData['objects'][number]): THREE.Object3D | null {
+  const hex = new THREE.Color(item.color || '#8b8f98').getHex()
+  let object: THREE.Object3D | null = null
+  if (item.kind === 'person') {
+    object = createPerson(item.gender ?? 'male', hex)
+  } else if (item.kind === 'box' || item.kind === 'cylinder' || item.kind === 'sphere') {
+    object = createShape(item.kind, hex)
+  } else if (item.kind === 'prop' && item.prop) {
+    object = createProp(item.prop)
+  } else if (item.kind === 'group') {
+    object = new THREE.Group()
+    for (const child of item.children ?? []) {
+      const childObject = buildObject(child)
+      if (childObject) {
+        object.add(childObject)
+      }
+    }
+  }
+  if (!object) {
+    return null
+  }
+  object.position.set(...item.position)
+  object.rotation.set(...item.rotation)
+  object.scale.set(...item.scale)
+  object.userData.stage3d = {
+    kind: item.kind,
+    gender: item.gender,
+    prop: item.prop,
+    url: item.url,
+    name: item.name,
+    hidden: item.hidden,
+    color: item.color
+  }
+  return object
+}
+
 async function restoreStage(data: Stage3DData) {
   if (!scene) {
     return
   }
   clearObjects()
   for (const item of data.objects ?? []) {
-    const hex = new THREE.Color(item.color || '#8b8f98').getHex()
     if (item.kind === 'model' && item.url) {
       // 模型是异步加载的：加载完自己进场景，位置/缩放按保存值还原
       addModel(item.url, item.name ?? '模型', {
@@ -979,28 +1074,9 @@ async function restoreStage(data: Stage3DData) {
       }).then(() => bumpObjects()).catch(() => undefined)
       continue
     }
-    let object: THREE.Object3D | null = null
-    if (item.kind === 'person') {
-      object = createPerson(item.gender ?? 'male', hex)
-    } else if (item.kind === 'box' || item.kind === 'cylinder' || item.kind === 'sphere') {
-      object = createShape(item.kind, hex)
-    } else if (item.kind === 'prop' && item.prop) {
-      object = createProp(item.prop)
-    }
+    const object = buildObject(item)
     if (!object) {
       continue
-    }
-    object.position.set(...item.position)
-    object.rotation.set(...item.rotation)
-    object.scale.set(...item.scale)
-    object.userData.stage3d = {
-      kind: item.kind,
-      gender: item.gender,
-      prop: item.prop,
-      url: item.url,
-      name: item.name,
-      hidden: item.hidden,
-      color: item.color
     }
     objects.push(object)
     scene.add(object)
@@ -1476,6 +1552,12 @@ onBeforeUnmount(() => {
 
 .d3-obj-main.off {
   opacity: 0.45;
+}
+
+.d3-obj-check {
+  flex: 0 0 14px;
+  align-self: center;
+  accent-color: #8b5cf6;
 }
 
 .d3-obj-eye,

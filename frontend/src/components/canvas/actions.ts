@@ -4,7 +4,9 @@ import type { CanvasToolMode } from './toolMode'
 
 /** 3D 导演台场景：摆在节点上、随画布保存的数据。 */
 export interface Stage3DObjectData {
-  kind: 'person' | 'box' | 'cylinder' | 'sphere' | 'prop' | 'model'
+  kind: 'person' | 'box' | 'cylinder' | 'sphere' | 'prop' | 'model' | 'group'
+  /** 组内对象（kind=group 时使用） */
+  children?: Stage3DObjectData[]
   gender?: 'male' | 'female'
   /** 场景体块：wall / door / window / desk / bed / car */
   prop?: string
