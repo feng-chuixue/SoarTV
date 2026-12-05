@@ -1,206 +1,249 @@
 <template>
-  <div class="d3-mask" @click.self="emit('close')">
-    <div class="d3-panel">
-      <header>
-        <strong>3D 导演台</strong>
-        <span class="hint">左键旋转视角 · 滚轮缩放 · 点选对象后拖坐标轴移动/旋转/缩放</span>
-        <div class="d3-actions">
-          <button type="button" class="btn-ghost" @click="saveStage">保存场景</button>
-          <button type="button" class="btn-ghost" @click="capture">截图到画布</button>
-          <button type="button" class="btn-ghost" @click="saveAndClose">关闭</button>
-        </div>
-      </header>
-      <div class="d3-body">
-        <aside class="d3-left">
-          <p class="d3-group">场景模板</p>
-          <div class="d3-grid">
-            <button v-for="item in SCENE_TEMPLATES" :key="item.id" type="button" @click="applyTemplate(item.id)">
+  <div class="d3-panel">
+    <header class="d3-titlebar">
+      <button type="button" class="d3-iconbtn" title="关闭" @click="saveAndClose">×</button>
+      <strong>3D导演台</strong>
+      <span class="d3-spacer" />
+      <div class="d3-viewtoggle">
+        <button type="button" :class="{ on: viewMode === 'director' }" @click="viewDirector(); viewMode = 'director'">导演视角</button>
+        <button type="button" :class="{ on: viewMode === 'camera' }" @click="viewFromCamera(); viewMode = 'camera'">机位视角</button>
+      </div>
+      <button type="button" class="d3-iconbtn" title="收起并保存" @click="saveAndClose">⤢</button>
+    </header>
+
+    <div class="d3-body">
+      <nav class="d3-rail">
+        <button
+          v-for="tab in TABS"
+          :key="tab.id"
+          type="button"
+          :class="{ on: activeTab === tab.id }"
+          :title="tab.label"
+          @click="activeTab = tab.id"
+        >
+          <el-icon :size="18"><component :is="tab.icon" /></el-icon>
+        </button>
+      </nav>
+
+      <aside class="d3-side">
+        <template v-if="activeTab === 'scene'">
+          <h4>场景</h4>
+          <input v-model="sceneSearch" class="d3-search" placeholder="请输入搜索内容" />
+          <p class="d3-label">机位</p>
+          <ul class="d3-list">
+            <li v-for="(shot, index) in filteredShots" :key="shot.id">
+              <button type="button" class="d3-row" @click="applyShot(shot)">
+                <el-icon :size="13"><VideoCamera /></el-icon>
+                <span>{{ shot.name || `机位${index + 1}` }}</span>
+              </button>
+              <button type="button" class="d3-rowicon" title="删除机位" @click="deleteShot(shot.id)">×</button>
+            </li>
+          </ul>
+          <p class="d3-label">角色 / 物体</p>
+          <ul class="d3-list">
+            <li v-for="row in filteredObjects" :key="row.id">
+              <button type="button" class="d3-row" :class="{ on: row.selected, off: row.hidden }" @click="selectAt(row.index)">
+                <el-icon :size="13"><User /></el-icon>
+                <span>{{ row.name }}</span>
+              </button>
+              <button type="button" class="d3-rowicon" :title="row.hidden ? '显示' : '隐藏'" @click="toggleHidden(row.index)">
+                {{ row.hidden ? '显' : '隐' }}
+              </button>
+              <button type="button" class="d3-rowicon" title="删除" @click="removeAt(row.index)">×</button>
+            </li>
+          </ul>
+          <p class="d3-tip">点选角色/物体后可直接拖动；机位点一下切换视角。</p>
+        </template>
+
+        <template v-else-if="activeTab === 'role'">
+          <h4>添加角色</h4>
+          <button type="button" class="d3-btn" :disabled="modelUploading" @click="modelInput?.click()">
+            <el-icon :size="14"><Upload /></el-icon> {{ modelUploading ? '上传中…' : '本地上传' }}
+          </button>
+          <input ref="modelInput" type="file" accept=".glb,.gltf" hidden @change="onModelPicked" />
+          <button
+            v-for="item in ROLE_PRESETS"
+            :key="item.id"
+            type="button"
+            class="d3-btn"
+            @click="addPerson(item.gender, [0, 0, 0], 0, 'stand', item.build)"
+          >
+            <el-icon :size="14"><User /></el-icon> {{ item.label }}
+          </button>
+          <button type="button" class="d3-btn" @click="addCrowd">群众（3×3）</button>
+          <button type="button" class="d3-btn" @click="activeTab = 'geom'">几何模型 ›</button>
+        </template>
+
+        <template v-else-if="activeTab === 'camera'">
+          <h4>添加机位</h4>
+          <div class="d3-grid2">
+            <button v-for="item in CAMERA_PRESETS" :key="item.id" type="button" class="d3-preset" @click="applyPreset(item)">
+              <el-icon :size="16"><Camera /></el-icon>
+              <span>{{ item.label }}</span>
+            </button>
+          </div>
+          <button type="button" class="d3-btn" @click="saveCurrentShot">保存当前机位</button>
+        </template>
+
+        <template v-else-if="activeTab === 'ratio'">
+          <h4>选择画幅比例</h4>
+          <div class="d3-grid2">
+            <button
+              v-for="item in ASPECTS"
+              :key="item.id"
+              type="button"
+              class="d3-preset"
+              :class="{ on: aspect === item.id }"
+              @click="aspect = item.id"
+            >
+              <span class="d3-ratio-box" :style="ratioBoxStyle(item.id)" />
+              <span>{{ item.label }}</span>
+            </button>
+          </div>
+          <p class="d3-tip">截图和「全部机位截图」按所选画幅输出。</p>
+        </template>
+
+        <template v-else-if="activeTab === 'geom'">
+          <h4>场景与道具</h4>
+          <p class="d3-label">场景模板</p>
+          <div class="d3-grid2">
+            <button v-for="item in SCENE_TEMPLATES" :key="item.id" type="button" class="d3-preset" @click="applyTemplate(item.id)">
               {{ item.label }}
             </button>
           </div>
-
-          <p class="d3-group">一句话搭场景</p>
-          <textarea
-            v-model="scenePrompt"
-            class="d3-prompt"
-            rows="2"
-            placeholder="例如：两个人在办公室吵架，中景"
-            @keydown.enter.exact.prevent="buildFromPrompt"
-          />
-          <button type="button" @click="buildFromPrompt">按描述搭建（规则）</button>
-          <button type="button" :disabled="aiLoading" @click="aiBuild">
+          <p class="d3-label">场景体块</p>
+          <div class="d3-grid2">
+            <button v-for="item in PROPS" :key="item.id" type="button" class="d3-preset" @click="addProp(item.id)">
+              {{ item.label }}
+            </button>
+          </div>
+          <p class="d3-label">几何</p>
+          <div class="d3-grid2">
+            <button type="button" class="d3-preset" @click="addShape('box')">方块</button>
+            <button type="button" class="d3-preset" @click="addShape('cylinder')">圆柱</button>
+            <button type="button" class="d3-preset" @click="addShape('sphere')">球体</button>
+          </div>
+          <p class="d3-label">一键搭场景</p>
+          <textarea v-model="scenePrompt" class="d3-prompt" rows="2" placeholder="例如：两个人在办公室吵架，中景" @keydown.enter.exact.prevent="aiBuild" />
+          <button type="button" class="d3-btn" @click="buildFromPrompt">按描述搭建（规则）</button>
+          <button type="button" class="d3-btn" :disabled="aiLoading" @click="aiBuild">
             {{ aiLoading ? 'AI 搭建中…' : 'AI 搭场景' }}
           </button>
+        </template>
 
-          <p class="d3-group">角色</p>
-          <div class="d3-grid">
-            <button type="button" @click="addPerson('male', [0, 0, 0], 0, 'stand', 'standard')">男</button>
-            <button type="button" @click="addPerson('female', [0, 0, 0], 0, 'stand', 'standard')">女</button>
-            <button type="button" @click="addPerson('male', [0, 0, 0], 0, 'stand', 'strong')">健硕</button>
-            <button type="button" @click="addPerson('female', [0, 0, 0], 0, 'stand', 'slim')">纤细</button>
-            <button type="button" @click="addPerson('male', [0, 0, 0], 0, 'stand', 'teen')">少年</button>
-            <button type="button" @click="addPerson('male', [0, 0, 0], 0, 'stand', 'child')">儿童</button>
-            <button type="button" @click="addPerson('male', [0, 0, 0], 0, 'stand', 'broad')">宽厚</button>
-            <button type="button" @click="addPerson('male', [0, 0, 0], 0, 'stand', 'chibi')">二头身</button>
-            <button type="button" @click="addCrowd">群众 3×3</button>
-          </div>
-
-          <p class="d3-group">几何</p>
-          <div class="d3-grid">
-            <button type="button" @click="addShape('box')">方块</button>
-            <button type="button" @click="addShape('cylinder')">圆柱</button>
-            <button type="button" @click="addShape('sphere')">球体</button>
-          </div>
-
-          <p class="d3-group">场景</p>
-          <div class="d3-grid">
-            <button type="button" @click="addProp('wall')">墙</button>
-            <button type="button" @click="addProp('door')">门</button>
-            <button type="button" @click="addProp('window')">窗</button>
-            <button type="button" @click="addProp('desk')">桌</button>
-            <button type="button" @click="addProp('bed')">床</button>
-            <button type="button" @click="addProp('car')">车</button>
-          </div>
-          <p class="d3-group">模型</p>
-          <button type="button" :disabled="modelUploading" @click="modelInput?.click()">
-            {{ modelUploading ? '上传中…' : '上传 glb / gltf' }}
-          </button>
-          <input ref="modelInput" type="file" accept=".glb,.gltf" hidden @change="onModelPicked" />
-
-          <p class="d3-group">操作</p>
-          <button type="button" :disabled="!selected" @click="removeSelected">删除选中</button>
-          <button type="button" @click="clearObjects">清空场景</button>
-
-          <p class="d3-group">对象</p>
-          <ul v-if="objectRows.length" class="d3-objects">
-            <li v-for="row in objectRows" :key="row.id">
-              <input
-                type="checkbox"
-                class="d3-obj-check"
-                :checked="row.checked"
-                title="勾选后可用于打组"
-                @change="toggleChecked(row.id)"
-              />
-              <button
-                type="button"
-                class="d3-obj-main"
-                :class="{ on: row.selected, off: row.hidden }"
-                @click="selectAt(row.index)"
-              >
-                {{ row.name }}
-              </button>
-              <button
-                type="button"
-                class="d3-obj-eye"
-                :title="row.hidden ? '显示' : '隐藏'"
-                @click="toggleHidden(row.index)"
-              >
-                {{ row.hidden ? '显' : '隐' }}
-              </button>
-              <button type="button" class="d3-obj-del" title="删除" @click="removeAt(row.index)">×</button>
-            </li>
-          </ul>
-          <p v-else class="d3-tip">还没有对象。</p>
-          <button type="button" :disabled="checkedObjects.size < 2" @click="groupChecked">
-            打组（{{ checkedObjects.size }} 个）
-          </button>
-
-          <p class="d3-group">机位</p>
-          <label class="d3-range">
-            FOV <em>{{ cameraFov }}°</em>
-            <input v-model.number="cameraFov" type="range" min="20" max="80" @input="applyCameraRig" />
-          </label>
-          <button type="button" @click="useOrbitAsCamera">以当前视角设为机位</button>
-          <button type="button" @click="viewFromCamera">切到机位视角</button>
-          <button type="button" @click="viewDirector">导演视角（俯视全局）</button>
-
-          <button type="button" @click="applyStoryboard">按分镜摆机位</button>
-
-          <p class="d3-group">机位库</p>
-          <button type="button" @click="saveCurrentShot">保存当前机位</button>
-          <button type="button" :disabled="!shots.length" @click="captureAll">全部机位截图</button>
-          <button type="button" :disabled="recording || shots.length < 2" @click="recordPreview">
-            {{ recording ? '录制中…' : '录制预演视频' }}
-          </button>
-          <ul v-if="shots.length" class="d3-shots">
-            <li v-for="shot in shots" :key="shot.id">
-              <button type="button" class="d3-shot-main" @click="applyShot(shot)">{{ shot.name }}</button>
-              <button type="button" class="d3-shot-del" title="删除机位" @click="deleteShot(shot.id)">×</button>
-            </li>
-          </ul>
-          <p v-else class="d3-tip">还没有保存的机位。</p>
-
-          <p class="d3-group">提示</p>
-          <p class="d3-tip">截图使用「机位」视角渲染；先摆好人物，再用机位确定构图。</p>
+        <template v-else>
+          <h4>操作</h4>
+          <button type="button" class="d3-btn" :disabled="!selected" @click="removeSelected">删除选中</button>
+          <button type="button" class="d3-btn" @click="clearObjects">清空场景</button>
+          <button type="button" class="d3-btn" @click="saveStage">保存场景</button>
+          <p class="d3-label">分镜</p>
+          <button type="button" class="d3-btn" @click="applyStoryboard">按分镜摆机位</button>
+          <p class="d3-label">机位库</p>
+          <button type="button" class="d3-btn" @click="saveCurrentShot">保存当前机位</button>
           <p class="d3-credit">人物素模：Cesium Man © Cesium，CC-BY 4.0</p>
-        </aside>
-        <div ref="host" class="d3-canvas" />
-        <aside class="d3-right">
-          <template v-if="selected">
-            <p class="d3-group">选中：{{ selectedKindLabel }}</p>
-            <label class="d3-color">
-              颜色
+        </template>
+      </aside>
+
+      <div class="d3-stage">
+        <div ref="host" class="d3-host" />
+        <button type="button" class="d3-reset" title="重置视角" @click="resetView">⟲</button>
+        <div class="d3-viewlabel">{{ viewMode === 'director' ? '导演视角' : '机位视角' }}</div>
+      </div>
+
+      <aside class="d3-props">
+        <div class="d3-proptabs">
+          <button type="button" :class="{ on: propTab === 'attr' }" @click="propTab = 'attr'">属性</button>
+          <button type="button" :class="{ on: propTab === 'pose' }" @click="propTab = 'pose'">姿势</button>
+        </div>
+        <template v-if="selected">
+          <template v-if="propTab === 'attr'">
+            <label class="d3-field">名称
+              <input :value="selectedName" @change="renameSelected" />
+            </label>
+            <p class="d3-label">位置</p>
+            <div class="d3-xyz">
+              <label>X <input type="number" step="0.1" :value="num(selected.position.x)" @change="setAxis('position', 'x', $event)" /></label>
+              <label>Y <input type="number" step="0.1" :value="num(selected.position.y)" @change="setAxis('position', 'y', $event)" /></label>
+              <label>Z <input type="number" step="0.1" :value="num(selected.position.z)" @change="setAxis('position', 'z', $event)" /></label>
+            </div>
+            <p class="d3-label">旋转</p>
+            <div class="d3-xyz">
+              <label>X <input type="number" step="1" :value="deg(selected.rotation.x)" @change="setAxis('rotation', 'x', $event)" /></label>
+              <label>Y <input type="number" step="1" :value="deg(selected.rotation.y)" @change="setAxis('rotation', 'y', $event)" /></label>
+              <label>Z <input type="number" step="1" :value="deg(selected.rotation.z)" @change="setAxis('rotation', 'z', $event)" /></label>
+            </div>
+            <p class="d3-label">缩放</p>
+            <div class="d3-xyz">
+              <label>X <input type="number" step="0.05" :value="num(selected.scale.x)" @change="setAxis('scale', 'x', $event)" /></label>
+              <label>Y <input type="number" step="0.05" :value="num(selected.scale.y)" @change="setAxis('scale', 'y', $event)" /></label>
+              <label>Z <input type="number" step="0.05" :value="num(selected.scale.z)" @change="setAxis('scale', 'z', $event)" /></label>
+            </div>
+            <label class="d3-field">统一缩放
+              <input type="range" min="0.2" max="3" step="0.05" :value="selected.scale.x" @input="setUniformScale" />
+            </label>
+            <label class="d3-field">颜色
               <input type="color" :value="selectedColor" @input="setColor" />
             </label>
+          </template>
+          <template v-else>
             <template v-if="selectedPose">
-              <p class="d3-group">姿势</p>
-              <div class="d3-grid">
+              <p class="d3-label">姿势</p>
+              <div class="d3-grid3">
                 <button
                   v-for="item in POSES"
                   :key="item.id"
                   type="button"
+                  class="d3-pose"
                   :class="{ on: selectedPose === item.id }"
                   @click="setPose(item.id)"
                 >
                   {{ item.label }}
                 </button>
               </div>
-
-              <p class="d3-group">身体</p>
+              <p class="d3-label">身体</p>
               <label v-for="item in ROT_AXES.body" :key="`body-${item.key}`" class="d3-slider">
                 <span>{{ item.label }}</span>
-                <input
-                  type="range" min="-90" max="90" step="1"
-                  :value="currentRot.body[item.key]"
-                  @input="setRot('body', item.key, $event)"
-                />
+                <input type="range" min="-90" max="90" step="1" :value="currentRot.body[item.key]" @input="setRot('body', item.key, $event)" />
                 <em>{{ Math.round(currentRot.body[item.key]) }}</em>
               </label>
-              <p class="d3-group">躯干</p>
+              <p class="d3-label">躯干</p>
               <label v-for="item in ROT_AXES.torso" :key="`torso-${item.key}`" class="d3-slider">
                 <span>{{ item.label }}</span>
-                <input
-                  type="range" min="-90" max="90" step="1"
-                  :value="currentRot.torso[item.key]"
-                  @input="setRot('torso', item.key, $event)"
-                />
+                <input type="range" min="-90" max="90" step="1" :value="currentRot.torso[item.key]" @input="setRot('torso', item.key, $event)" />
                 <em>{{ Math.round(currentRot.torso[item.key]) }}</em>
               </label>
-              <p class="d3-group">头部</p>
+              <p class="d3-label">头部</p>
               <label v-for="item in ROT_AXES.head" :key="`head-${item.key}`" class="d3-slider">
                 <span>{{ item.label }}</span>
-                <input
-                  type="range" min="-90" max="90" step="1"
-                  :value="currentRot.head[item.key]"
-                  @input="setRot('head', item.key, $event)"
-                />
+                <input type="range" min="-90" max="90" step="1" :value="currentRot.head[item.key]" @input="setRot('head', item.key, $event)" />
                 <em>{{ Math.round(currentRot.head[item.key]) }}</em>
               </label>
             </template>
-            <p class="d3-row">位置 <span>{{ fmtVec(selected.position) }}</span></p>
-            <p class="d3-row">旋转 <span>{{ fmtVec(selected.rotation, true) }}</span></p>
-            <p class="d3-row">缩放 <span>{{ fmtVec(selected.scale) }}</span></p>
-            <button type="button" :disabled="!selected" @click="removeSelected">删除</button>
+            <p v-else class="d3-tip">当前对象没有姿势。</p>
           </template>
-          <p v-else class="d3-tip">点选场景里的角色/物体查看/调整；选中后按住可直接拖动。</p>
-        </aside>
-      </div>
+        </template>
+        <p v-else class="d3-tip">点选场景里的角色/物体查看/调整。</p>
+      </aside>
     </div>
+
+    <footer class="d3-footer">
+      <button type="button" class="d3-footbtn" @click="capture">截图到画布</button>
+      <button type="button" class="d3-footbtn" :disabled="!shots.length" @click="captureAll">全部机位截图</button>
+      <button type="button" class="d3-footbtn" :disabled="recording || shots.length < 2" @click="recordPreview">
+        {{ recording ? '录制中…' : '预演视频' }}
+      </button>
+      <span class="d3-spacer" />
+      <input v-model="scenePrompt" class="d3-ai" placeholder="描述想搭建的场景" @keydown.enter="aiBuild" />
+      <button type="button" class="d3-footbtn primary" :disabled="aiLoading" @click="aiBuild">
+        {{ aiLoading ? '生成中…' : 'AI 搭建' }}
+      </button>
+    </footer>
   </div>
 </template>
 
+
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, markRaw, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js'
@@ -209,6 +252,7 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { agentApi, assetApi } from '@/api'
 import { ElMessage } from 'element-plus'
 import type { Stage3DData } from './actions'
+import { Camera, Collection, Grid, Picture, Setting, Upload, User, VideoCamera } from '@element-plus/icons-vue'
 
 const props = defineProps<{
   canvasId?: number
@@ -229,6 +273,7 @@ const emit = defineEmits<{
 
 const host = ref<HTMLDivElement | null>(null)
 const cameraFov = ref(40)
+const cameraRoll = ref(0)
 const selected = shallowRef<THREE.Object3D | null>(null)
 const selectedColor = ref('#8b8f98')
 
@@ -1496,6 +1541,8 @@ function applyCameraRig() {
   shotCamera.fov = cameraFov.value
   shotCamera.position.copy(cameraRig.position)
   shotCamera.lookAt(cameraRig.target)
+  // 荷兰角等倾斜：lookAt 之后再绕视线方向转一点
+  shotCamera.rotateZ(cameraRoll.value)
   shotCamera.updateProjectionMatrix()
   cameraHelper?.update()
 }
@@ -1985,7 +2032,7 @@ async function recordPreview() {
 }
 
 /** 用机位相机渲染一帧，返回 PNG Blob。 */
-function renderShotBlob(label: string): Blob | null {
+function renderShotBlob(label: string, ratio = 0): Blob | null {
   if (!renderer || !scene || !shotCamera || !host.value) {
     return null
   }
@@ -1995,14 +2042,24 @@ function renderShotBlob(label: string): Blob | null {
   if (gizmo) gizmo.visible = false
   if (helper) helper.visible = false
 
-  const el = host.value
-  const width = el.clientWidth || 800
-  const height = el.clientHeight || 560
+  const before = new THREE.Vector2()
+  renderer.getSize(before)
+  // 按所选画幅临时改渲染尺寸：9:16 输出 1080x1920，16:9 输出 1920x1080
+  let width = before.x
+  let height = before.y
+  if (ratio > 0) {
+    width = 1080
+    height = Math.round(1080 / ratio)
+  }
+  renderer.setSize(width, height, false)
   shotCamera.aspect = width / height
   shotCamera.updateProjectionMatrix()
   renderer.render(scene, shotCamera)
   const dataUrl = renderer.domElement.toDataURL('image/png')
 
+  renderer.setSize(before.x, before.y, false)
+  shotCamera.aspect = before.x / before.y
+  shotCamera.updateProjectionMatrix()
   if (gizmo) gizmo.visible = visible.gizmo
   if (helper) helper.visible = visible.helper
   renderer.render(scene, orbitCamera!)
@@ -2018,7 +2075,7 @@ function renderShotBlob(label: string): Blob | null {
 
 function capture() {
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')
-  const blob = renderShotBlob('capture')
+  const blob = renderShotBlob('capture', currentRatio())
   if (!blob) {
     return
   }
@@ -2033,7 +2090,7 @@ function captureAll() {
   }
   for (const shot of shots.value) {
     applyShot(shot)
-    const blob = renderShotBlob(shot.name)
+    const blob = renderShotBlob(shot.name, currentRatio())
     if (blob) {
       emit('capture', { blob, name: `3D ${shot.name}.png` })
     }
@@ -2074,68 +2131,255 @@ onBeforeUnmount(() => {
   scene = null
   renderer = null
 })
-</script>
+/* ---------- 新版布局：标签页、机位预设、画幅、属性编辑 ---------- */
 
+type TabId = 'scene' | 'role' | 'camera' | 'ratio' | 'geom' | 'ops'
+
+const TABS: Array<{ id: TabId; label: string; icon: object }> = [
+  { id: 'scene', label: '场景', icon: markRaw(Collection) },
+  { id: 'role', label: '添加角色', icon: markRaw(User) },
+  { id: 'camera', label: '添加机位', icon: markRaw(VideoCamera) },
+  { id: 'ratio', label: '画幅比例', icon: markRaw(Picture) },
+  { id: 'geom', label: '场景与道具', icon: markRaw(Grid) },
+  { id: 'ops', label: '操作', icon: markRaw(Setting) }
+]
+
+const activeTab = ref<TabId>('scene')
+const propTab = ref<'attr' | 'pose'>('attr')
+const viewMode = ref<'director' | 'camera'>('director')
+const sceneSearch = ref('')
+const aspect = ref('auto')
+
+const filteredShots = computed(() => {
+  const query = sceneSearch.value.trim().toLowerCase()
+  if (!query) {
+    return shots.value
+  }
+  return shots.value.filter((shot) => shot.name.toLowerCase().includes(query))
+})
+
+const filteredObjects = computed(() => {
+  objectVersion.value
+  const query = sceneSearch.value.trim().toLowerCase()
+  return objects.map((object, index) => {
+    const meta = (object.userData.stage3d ?? {}) as { name?: string; hidden?: boolean }
+    return {
+      id: object.uuid,
+      index,
+      name: meta.name ?? `对象 ${index + 1}`,
+      hidden: !object.visible || !!meta.hidden,
+      selected: selected.value === object
+    }
+  }).filter((row) => !query || row.name.toLowerCase().includes(query))
+})
+
+const ASPECTS: Array<{ id: string; label: string; ratio: number }> = [
+  { id: 'auto', label: '自适应', ratio: 0 },
+  { id: '21:9', label: '21:9', ratio: 21 / 9 },
+  { id: '16:9', label: '16:9', ratio: 16 / 9 },
+  { id: '4:3', label: '4:3', ratio: 4 / 3 },
+  { id: '1:1', label: '1:1', ratio: 1 },
+  { id: '3:4', label: '3:4', ratio: 3 / 4 },
+  { id: '9:16', label: '9:16', ratio: 9 / 16 }
+]
+
+function ratioBoxStyle(id: string) {
+  const item = ASPECTS.find((entry) => entry.id === id)
+  const ratio = item?.ratio && item.ratio > 0 ? item.ratio : 16 / 9
+  const max = 26
+  if (ratio >= 1) {
+    return { width: `${max}px`, height: `${Math.max(8, Math.round(max / ratio))}px` }
+  }
+  return { width: `${Math.max(8, Math.round(max * ratio))}px`, height: `${max}px` }
+}
+
+function currentRatio(): number {
+  return ASPECTS.find((item) => item.id === aspect.value)?.ratio ?? 0
+}
+
+const CAMERA_PRESETS = [
+  { id: 'current', label: '当前视角' },
+  { id: 'front-medium', label: '正面中景', x: 0, y: 1.5, z: 5, fov: 40 },
+  { id: 'front-close', label: '正面特写', x: 0, y: 1.5, z: 2, fov: 32 },
+  { id: 'front-wide', label: '正面全景', x: 0, y: 1.6, z: 8, fov: 46 },
+  { id: 'side-follow', label: '侧面跟拍', x: 5, y: 1.5, z: 0, fov: 40 },
+  { id: 'side-close', label: '侧面近景', x: 2.5, y: 1.4, z: 0, fov: 34 },
+  { id: 'back-medium', label: '背面中景', x: 0, y: 1.5, z: -5, fov: 40 },
+  { id: 'top-wide', label: '俯拍全景', x: 0, y: 8, z: 4, fov: 50 },
+  { id: 'high-45', label: '45°俯拍', x: 3, y: 5, z: 4, fov: 45 },
+  { id: 'low-up', label: '低角度仰拍', x: 0, y: 0.6, z: 3.5, fov: 40 },
+  { id: 'low-wide', label: '低角度广角', x: 0, y: 0.5, z: 4, fov: 60 },
+  { id: 'ots-left', label: '过肩镜头', x: 1.2, y: 1.6, z: 2.4, fov: 40 },
+  { id: 'ots-right', label: '过肩镜头（右）', x: -1.2, y: 1.6, z: 2.4, fov: 40 },
+  { id: 'bird', label: '鸟瞰', x: 0, y: 10, z: 0.01, fov: 50 },
+  { id: 'dutch', label: '荷兰角', x: 0, y: 1.5, z: 4, fov: 40, roll: 0.16 }
+] as Array<{ id: string; label: string; x?: number; y?: number; z?: number; fov?: number; roll?: number }>
+
+const ROLE_PRESETS: Array<{ id: string; label: string; gender: 'male' | 'female'; build: PersonBuild }> = [
+  { id: 'male', label: '标准男性', gender: 'male', build: 'standard' },
+  { id: 'female', label: '标准女性', gender: 'female', build: 'standard' },
+  { id: 'strong', label: '健硕', gender: 'male', build: 'strong' },
+  { id: 'slim', label: '纤细', gender: 'female', build: 'slim' },
+  { id: 'teen', label: '少年', gender: 'male', build: 'teen' },
+  { id: 'child', label: '儿童', gender: 'male', build: 'child' },
+  { id: 'broad', label: '宽厚', gender: 'male', build: 'broad' },
+  { id: 'chibi', label: '二头身', gender: 'male', build: 'chibi' }
+]
+
+const PROPS: Array<{ id: string; label: string }> = [
+  { id: 'wall', label: '墙' },
+  { id: 'door', label: '门' },
+  { id: 'window', label: '窗' },
+  { id: 'desk', label: '桌' },
+  { id: 'bed', label: '床' },
+  { id: 'car', label: '车' }
+]
+
+function applyPreset(preset: { id: string; x?: number; y?: number; z?: number; fov?: number; roll?: number }) {
+  if (preset.id === 'current') {
+    useOrbitAsCamera()
+    return
+  }
+  cameraRig.position.set(preset.x ?? 0, preset.y ?? 1.5, preset.z ?? 5)
+  cameraRig.target.set(0, 1.2, 0)
+  cameraFov.value = preset.fov ?? 40
+  cameraRoll.value = preset.roll ?? 0
+  applyCameraRig()
+  viewFromCamera()
+  viewMode.value = 'camera'
+}
+
+function resetView() {
+  if (!orbitCamera || !orbit) {
+    return
+  }
+  orbitCamera.position.set(6, 5, 8)
+  orbit.target.set(0, 1, 0)
+  orbit.update()
+  viewMode.value = 'director'
+}
+
+
+function deg(value: number) {
+  return Math.round((value * 180) / Math.PI)
+}
+
+const selectedName = computed(() => String(selected.value?.userData?.stage3d?.name ?? ''))
+
+function renameSelected(event: Event) {
+  const object = selected.value
+  if (!object) {
+    return
+  }
+  const name = (event.target as HTMLInputElement).value.trim()
+  object.userData.stage3d = {
+    ...(object.userData.stage3d ?? {}),
+    name: name || nextObjectName(object.userData.stage3d?.kind ?? 'box')
+  }
+  bumpObjects()
+}
+
+function setAxis(kind: 'position' | 'rotation' | 'scale', axis: 'x' | 'y' | 'z', event: Event) {
+  const object = selected.value
+  if (!object) {
+    return
+  }
+  const value = Number((event.target as HTMLInputElement).value)
+  if (!Number.isFinite(value)) {
+    return
+  }
+  if (kind === 'rotation') {
+    object.rotation[axis] = (value * Math.PI) / 180
+  } else {
+    object[kind][axis] = value
+  }
+  bumpObjects()
+}
+
+function setUniformScale(event: Event) {
+  const object = selected.value
+  if (!object) {
+    return
+  }
+  const value = Number((event.target as HTMLInputElement).value)
+  if (!Number.isFinite(value) || value <= 0) {
+    return
+  }
+  object.scale.setScalar(value)
+  bumpObjects()
+}
+
+</script>
 <style scoped>
-.d3-mask {
+.d3-panel {
   position: fixed;
-  inset: 0;
+  inset: 24px;
   z-index: 70;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(0, 0, 0, 0.55);
-  backdrop-filter: blur(6px);
-}
-
-.d3-panel {
-  display: flex;
   flex-direction: column;
-  width: min(1320px, 94vw);
-  height: min(820px, 88vh);
   overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 16px;
-  background: #121419;
-  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
+  border-radius: 12px;
+  background: #131418;
   color: #e8eaf0;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
 }
 
-.d3-panel > header {
+.d3-titlebar {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 14px 18px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  gap: 12px;
+  height: 46px;
+  padding: 0 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  background: #17181d;
 }
 
-.d3-panel > header strong {
-  font-size: 15px;
+.d3-titlebar strong {
+  font-size: 14px;
+  font-weight: 600;
 }
 
-.d3-panel > header .hint {
-  flex: 1;
-  font-size: 12px;
-  color: #8d93a1;
-}
-
-.d3-actions {
-  display: flex;
-  gap: 8px;
-}
-
-.d3-actions button {
-  padding: 6px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.04);
-  color: #dfe2ea;
-  font-size: 12px;
+.d3-iconbtn {
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #9aa0ac;
+  font-size: 16px;
   cursor: pointer;
 }
 
-.d3-actions button:hover {
-  border-color: rgba(139, 92, 246, 0.7);
+.d3-iconbtn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+
+.d3-spacer {
+  flex: 1;
+}
+
+.d3-viewtoggle {
+  display: flex;
+  padding: 3px;
+  border-radius: 8px;
+  background: #0e0f12;
+}
+
+.d3-viewtoggle button {
+  padding: 5px 16px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #9aa0ac;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.d3-viewtoggle button.on {
+  background: #2a2b33;
+  color: #fff;
 }
 
 .d3-body {
@@ -2144,106 +2388,216 @@ onBeforeUnmount(() => {
   min-height: 0;
 }
 
-.d3-left,
-.d3-right {
+.d3-rail {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  width: 190px;
-  padding: 14px 12px;
-  overflow: auto;
-  background: #0e1014;
+  align-items: center;
+  gap: 4px;
+  width: 54px;
+  padding: 10px 0;
+  border-right: 1px solid rgba(255, 255, 255, 0.07);
+  background: #16171b;
 }
 
-.d3-left {
-  border-right: 1px solid rgba(255, 255, 255, 0.06);
-}
-
-.d3-right {
-  border-left: 1px solid rgba(255, 255, 255, 0.06);
-}
-
-.d3-left button,
-.d3-right button {
-  padding: 7px 10px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+.d3-rail button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border: none;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.03);
-  color: #dfe2ea;
-  font-size: 12px;
-  text-align: left;
+  background: transparent;
+  color: #8d93a1;
   cursor: pointer;
 }
 
-.d3-left button:hover,
-.d3-right button:hover {
-  border-color: rgba(139, 92, 246, 0.65);
+.d3-rail button:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
 }
 
-.d3-left button:disabled,
-.d3-right button:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
+.d3-rail button.on {
+  background: rgba(139, 92, 246, 0.18);
+  color: #c9b8ff;
 }
 
-.d3-group {
-  margin: 10px 0 2px;
-  color: #7c8290;
-  font-size: 11px;
-  letter-spacing: 0.4px;
-}
-
-.d3-range {
+.d3-side {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
-  color: #b9bec9;
+  gap: 6px;
+  width: 250px;
+  padding: 12px;
+  overflow: auto;
+  border-right: 1px solid rgba(255, 255, 255, 0.07);
+  background: #141519;
 }
 
-.d3-range em {
-  color: #d6ff3f;
-  font-style: normal;
+.d3-side h4 {
+  margin: 2px 0 6px;
+  font-size: 13px;
+  font-weight: 600;
 }
 
-.d3-range input {
+.d3-search {
   width: 100%;
-}
-
-.d3-color {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+  margin-bottom: 4px;
+  padding: 7px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  background: #0f1013;
+  color: #dfe2ea;
   font-size: 12px;
-  color: #b9bec9;
 }
 
-.d3-color input {
-  width: 44px;
-  height: 24px;
+.d3-label {
+  margin: 10px 0 3px;
+  color: #7c8290;
+  font-size: 11px;
+}
+
+.d3-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
   padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 6px;
-  background: transparent;
+  list-style: none;
+}
+
+.d3-list li {
+  display: flex;
+  gap: 3px;
 }
 
 .d3-row {
   display: flex;
-  justify-content: space-between;
-  margin: 2px 0;
-  font-size: 11.5px;
-  color: #b9bec9;
+  flex: 1;
+  align-items: center;
+  gap: 7px;
+  overflow: hidden;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #c9cdd6;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
 }
 
 .d3-row span {
-  color: #e6e9f0;
-  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.d3-row:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.d3-row.on {
+  background: rgba(139, 92, 246, 0.16);
+  color: #ddd3ff;
+}
+
+.d3-row.off {
+  opacity: 0.45;
+}
+
+.d3-rowicon {
+  flex: 0 0 24px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #6f7582;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.d3-rowicon:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+
+.d3-tip {
+  margin: 6px 0;
+  color: #6f7582;
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.d3-credit {
+  margin: 14px 0 0;
+  color: #565b66;
+  font-size: 10.5px;
+}
+
+.d3-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  color: #dfe2ea;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.d3-btn:hover {
+  border-color: rgba(139, 92, 246, 0.6);
+}
+
+.d3-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.d3-grid2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.d3-preset {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 62px;
+  padding: 8px 4px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.02);
+  color: #cfd3dc;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.d3-preset:hover {
+  border-color: rgba(139, 92, 246, 0.6);
+}
+
+.d3-preset.on {
+  border-color: #8b5cf6;
+  background: rgba(139, 92, 246, 0.14);
+  color: #fff;
+}
+
+.d3-ratio-box {
+  display: block;
+  border: 1.5px solid #9aa0ac;
+  border-radius: 2px;
 }
 
 .d3-prompt {
   width: 100%;
   padding: 6px 8px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.03);
   color: #e6e9f0;
@@ -2251,58 +2605,159 @@ onBeforeUnmount(() => {
   resize: vertical;
 }
 
-.d3-prompt:focus {
-  outline: none;
+.d3-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  background: #0f1013;
+}
+
+.d3-host {
+  position: absolute;
+  inset: 0;
+}
+
+.d3-host :deep(canvas) {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.d3-reset {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 32px;
+  height: 32px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 50%;
+  background: rgba(20, 22, 28, 0.8);
+  color: #cfd3dc;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.d3-reset:hover {
   border-color: rgba(139, 92, 246, 0.7);
 }
 
-.d3-grid {
+.d3-viewlabel {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(20, 22, 28, 0.7);
+  color: #8d93a1;
+  font-size: 11px;
+  pointer-events: none;
+}
+
+.d3-props {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 240px;
+  padding: 10px 12px;
+  overflow: auto;
+  border-left: 1px solid rgba(255, 255, 255, 0.07);
+  background: #141519;
+}
+
+.d3-proptabs {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  margin-bottom: 4px;
+  border-radius: 8px;
+  background: #0e0f12;
+}
+
+.d3-proptabs button {
+  flex: 1;
+  padding: 5px 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #8d93a1;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.d3-proptabs button.on {
+  background: #2a2b33;
+  color: #fff;
+}
+
+.d3-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 0;
+  color: #9aa0ac;
+  font-size: 11.5px;
+}
+
+.d3-field input[type='range'] {
+  width: 100%;
+}
+
+.d3-field input[type='text'],
+.d3-field input:not([type]),
+.d3-field input[type='color'] {
+  padding: 6px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 7px;
+  background: #0f1013;
+  color: #e6e9f0;
+  font-size: 12px;
+}
+
+.d3-xyz {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 4px;
+}
+
+.d3-xyz label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  color: #7c8290;
+  font-size: 10.5px;
+}
+
+.d3-xyz input {
+  width: 100%;
+  padding: 5px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  background: #0f1013;
+  color: #e6e9f0;
+  font-size: 11.5px;
+}
+
+.d3-grid3 {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 4px;
 }
 
-.d3-grid button {
-  padding: 6px 4px;
-  text-align: center;
+.d3-pose {
+  padding: 6px 2px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.02);
+  color: #cfd3dc;
+  font-size: 11px;
+  cursor: pointer;
 }
 
-.d3-grid button.on {
-  border-color: rgba(139, 92, 246, 0.85);
-  background: rgba(139, 92, 246, 0.2);
+.d3-pose.on {
+  border-color: #8b5cf6;
+  background: rgba(139, 92, 246, 0.18);
   color: #fff;
-}
-
-.d3-objects {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 2px 0 0;
-  padding: 0;
-  max-height: 180px;
-  overflow: auto;
-  list-style: none;
-}
-
-.d3-objects li {
-  display: flex;
-  gap: 4px;
-}
-
-.d3-obj-main {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.d3-obj-main.on {
-  border-color: rgba(139, 92, 246, 0.8);
-  background: rgba(139, 92, 246, 0.16);
-}
-
-.d3-obj-main.off {
-  opacity: 0.45;
 }
 
 .d3-slider {
@@ -2311,8 +2766,8 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
   margin: 3px 0;
-  font-size: 11.5px;
-  color: #b9bec9;
+  color: #9aa0ac;
+  font-size: 11px;
 }
 
 .d3-slider input {
@@ -2326,70 +2781,46 @@ onBeforeUnmount(() => {
   font-variant-numeric: tabular-nums;
 }
 
-.d3-obj-check {
-  flex: 0 0 14px;
-  align-self: center;
-  accent-color: #8b5cf6;
-}
-
-.d3-obj-eye,
-.d3-obj-del {
-  flex: 0 0 26px;
-  padding: 0;
-  text-align: center;
-}
-
-.d3-shots {
+.d3-footer {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 2px 0 0;
-  padding: 0;
-  list-style: none;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  background: #17181d;
 }
 
-.d3-shots li {
-  display: flex;
-  gap: 4px;
+.d3-footbtn {
+  padding: 7px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #dfe2ea;
+  font-size: 12px;
+  cursor: pointer;
 }
 
-.d3-shot-main {
+.d3-footbtn:hover {
+  border-color: rgba(139, 92, 246, 0.6);
+}
+
+.d3-footbtn.primary {
+  border-color: rgba(139, 92, 246, 0.7);
+  background: rgba(139, 92, 246, 0.2);
+}
+
+.d3-footbtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.d3-ai {
   flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.d3-shot-del {
-  flex: 0 0 26px;
-  padding: 0;
-  text-align: center;
-}
-
-.d3-credit {
-  margin: 10px 0 0;
-  color: #5f6470;
-  font-size: 10.5px;
-  line-height: 1.5;
-}
-
-.d3-tip {
-  margin: 5px 0;
-  font-size: 11.5px;
-  line-height: 1.5;
-  color: #7c8290;
-}
-
-.d3-canvas {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  background: #111317;
-}
-
-.d3-canvas :deep(canvas) {
-  display: block;
-  width: 100% !important;
-  height: 100% !important;
+  padding: 7px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  background: #0f1013;
+  color: #e6e9f0;
+  font-size: 12px;
 }
 </style>
