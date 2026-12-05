@@ -1,5 +1,5 @@
 {
-  "version": "2.2.179",
-  "notes": "3D 导演台角色体型库：标准男/女、健硕、纤细、少年、儿童、宽厚、二头身",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.179.zip"
+  "version": "2.2.180",
+  "notes": "3D 导演台素模换成骨骼模型（CesiumMan CC-BY）：白模材质、体型缩放、骨骼姿势映射",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.180.zip"
 }

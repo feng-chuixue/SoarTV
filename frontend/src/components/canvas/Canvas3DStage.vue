@@ -132,6 +132,7 @@
 
           <p class="d3-group">提示</p>
           <p class="d3-tip">截图使用「机位」视角渲染；先摆好人物，再用机位确定构图。</p>
+          <p class="d3-credit">人物素模：Cesium Man © Cesium，CC-BY 4.0</p>
         </aside>
         <div ref="host" class="d3-canvas" />
         <aside class="d3-right">
@@ -204,6 +205,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { agentApi, assetApi } from '@/api'
 import { ElMessage } from 'element-plus'
 import type { Stage3DData } from './actions'
@@ -303,7 +305,7 @@ function setPose(pose: PersonPose) {
   if (!object || !meta || meta.kind !== 'person') {
     return
   }
-  const replacement = createPerson(meta.gender === 'female' ? 'female' : 'male',
+  const replacement = createPersonV2(meta.gender === 'female' ? 'female' : 'male',
     new THREE.Color(String(meta.color ?? '#8b8f98')).getHex(), pose,
     JSON.parse(JSON.stringify(meta.rot ?? defaultRot())) as PersonRot,
     (meta.build ?? 'standard') as PersonBuild)
@@ -678,6 +680,240 @@ function defaultRot(): PersonRot {
 
 export type PersonBuild = 'standard' | 'strong' | 'slim' | 'teen' | 'child' | 'broad' | 'chibi'
 
+/* ---------- 骨骼素模（CesiumMan，CC-BY 4.0） ---------- */
+/** 模板骨架与各骨骼的 rest 四元数：姿势在 rest 之上叠加旋转。 */
+let personTemplate: THREE.Object3D | null = null
+let personTemplateLoading = false
+const BONE_REST = new Map<string, THREE.Quaternion>()
+
+async function ensurePersonTemplate() {
+  if (personTemplate || personTemplateLoading) {
+    return
+  }
+  personTemplateLoading = true
+  try {
+    const gltf = await modelLoader.loadAsync('/models/CesiumMan.glb')
+    const root = gltf.scene.getObjectByName('Armature') ?? gltf.scene
+    root.traverse((child) => {
+      if ((child as THREE.Bone).isBone) {
+        BONE_REST.set(child.name, child.quaternion.clone())
+      }
+    })
+    personTemplate = root
+  } catch {
+    // 加载失败继续用几何素模
+    personTemplate = null
+  } finally {
+    personTemplateLoading = false
+  }
+}
+
+const BONE = {
+  hips: 'torso_joint_1',
+  spine: 'torso_joint_2',
+  chest: 'torso_joint_3',
+  neck: 'neck_joint_1',
+  head: 'neck_joint_2',
+  legR: 'leg_joint_R_1',
+  kneeR: 'leg_joint_R_2',
+  legL: 'leg_joint_L_1',
+  kneeL: 'leg_joint_L_2',
+  armR: 'arm_joint_R',
+  elbowR: 'arm_joint_R__2_',
+  armL: 'arm_joint_L__4_',
+  elbowL: 'arm_joint_L__3_'
+}
+
+function poseBone(root: THREE.Object3D, name: string, x = 0, y = 0, z = 0) {
+  const bone = root.getObjectByName(name)
+  if (!bone) {
+    return
+  }
+  const rest = BONE_REST.get(name)
+  const offset = new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z))
+  if (rest) {
+    bone.quaternion.copy(rest).multiply(offset)
+  } else {
+    bone.quaternion.multiply(offset)
+  }
+}
+
+/** 骨骼姿势表（CesiumMan 骨架）：角度为弧度，在 rest 上叠加。 */
+function applyModelPose(root: THREE.Object3D, body: THREE.Group, pose: PersonPose) {
+  const legs = (x: number) => {
+    poseBone(root, BONE.legR, x)
+    poseBone(root, BONE.legL, -x)
+  }
+  const arms = (x: number) => {
+    poseBone(root, BONE.armR, x)
+    poseBone(root, BONE.armL, -x)
+  }
+  switch (pose) {
+    case 'tpose':
+      poseBone(root, BONE.armR, 0, 0, -1.45)
+      poseBone(root, BONE.armL, 0, 0, 1.45)
+      break
+    case 'walk':
+      legs(0.45)
+      arms(0.35)
+      break
+    case 'run':
+      legs(0.8)
+      arms(0.7)
+      poseBone(root, BONE.spine, 0.15)
+      break
+    case 'sit':
+      poseBone(root, BONE.legR, 1.35)
+      poseBone(root, BONE.legL, 1.35)
+      poseBone(root, BONE.kneeR, 1.2)
+      poseBone(root, BONE.kneeL, 1.2)
+      body.position.y = -0.42
+      break
+    case 'crouch':
+      poseBone(root, BONE.legR, 1.0)
+      poseBone(root, BONE.legL, 1.0)
+      poseBone(root, BONE.kneeR, 1.4)
+      poseBone(root, BONE.kneeL, 1.4)
+      body.position.y = -0.36
+      break
+    case 'kneel':
+      poseBone(root, BONE.legR, 1.3)
+      poseBone(root, BONE.kneeR, 1.3)
+      poseBone(root, BONE.legL, -0.5)
+      body.position.y = -0.34
+      break
+    case 'kneel2':
+      poseBone(root, BONE.legR, 1.25)
+      poseBone(root, BONE.legL, 1.25)
+      poseBone(root, BONE.kneeR, 1.35)
+      poseBone(root, BONE.kneeL, 1.35)
+      body.position.y = -0.38
+      break
+    case 'hips':
+      poseBone(root, BONE.armR, 0, 0, -0.9)
+      poseBone(root, BONE.armL, 0, 0, 0.9)
+      poseBone(root, BONE.elbowR, -0.6)
+      poseBone(root, BONE.elbowL, -0.6)
+      break
+    case 'lean':
+      poseBone(root, BONE.spine, 0.22)
+      poseBone(root, BONE.armL, 0, 0, 1.0)
+      break
+    case 'bow':
+      poseBone(root, BONE.spine, 0.7)
+      poseBone(root, BONE.neck, 0.3)
+      break
+    case 'think':
+      poseBone(root, BONE.armR, -1.1)
+      poseBone(root, BONE.elbowR, -1.0)
+      poseBone(root, BONE.neck, 0.18)
+      break
+    case 'fight':
+      arms(-0.9)
+      poseBone(root, BONE.elbowR, -1.1)
+      poseBone(root, BONE.elbowL, -1.1)
+      poseBone(root, BONE.spine, 0.12)
+      break
+    case 'kick':
+      poseBone(root, BONE.legR, -1.1)
+      poseBone(root, BONE.kneeR, 0.4)
+      poseBone(root, BONE.armR, 0, 0, -0.9)
+      poseBone(root, BONE.armL, 0, 0, 0.9)
+      break
+    case 'throw':
+      poseBone(root, BONE.armR, 1.2)
+      poseBone(root, BONE.armL, -0.6)
+      poseBone(root, BONE.spine, -0.1)
+      break
+    case 'push':
+      poseBone(root, BONE.armR, -1.35)
+      poseBone(root, BONE.armL, 1.35)
+      poseBone(root, BONE.elbowR, 0.2)
+      poseBone(root, BONE.elbowL, 0.2)
+      poseBone(root, BONE.spine, 0.25)
+      break
+    case 'wave':
+      poseBone(root, BONE.armR, 0, 0, -2.4)
+      poseBone(root, BONE.elbowR, -0.6)
+      break
+    case 'reach':
+      poseBone(root, BONE.armR, -1.4)
+      poseBone(root, BONE.elbowR, -0.2)
+      break
+    case 'arms':
+      poseBone(root, BONE.armR, 0, 0, -0.55)
+      poseBone(root, BONE.armL, 0, 0, 0.55)
+      poseBone(root, BONE.elbowR, -1.4)
+      poseBone(root, BONE.elbowL, -1.4)
+      break
+    case 'phone':
+      poseBone(root, BONE.armR, -1.0)
+      poseBone(root, BONE.armL, 1.0)
+      poseBone(root, BONE.elbowR, -1.2)
+      poseBone(root, BONE.elbowL, -1.2)
+      poseBone(root, BONE.neck, 0.3)
+      break
+    case 'lie':
+      body.rotation.x = -Math.PI / 2
+      body.position.y = 0.15
+      break
+    default:
+      break
+  }
+}
+
+/** 骨骼素模：克隆模板 → 白模材质 → 姿势骨骼 → 返回外层组（位置/朝向由调用方设置）。 */
+function createPersonModel(gender: 'male' | 'female', color: number, pose: PersonPose, rot: PersonRot | undefined,
+                           build: PersonBuild) {
+  const cfg = BUILDS[build] ?? BUILDS.standard
+  const group = new THREE.Group()
+  const bodyGroup = new THREE.Group()
+  group.add(bodyGroup)
+  const clone = SkeletonUtils.clone(personTemplate!)
+  const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0.05 })
+  clone.traverse((child) => {
+    const mesh = child as THREE.Mesh
+    if (mesh.isMesh) {
+      mesh.material = mat
+      mesh.frustumCulled = false
+    }
+  })
+  bodyGroup.add(clone)
+  group.scale.setScalar(cfg.scale)
+  applyModelPose(clone, bodyGroup, pose)
+  const spine = clone.getObjectByName(BONE.spine)
+  const neck = clone.getObjectByName(BONE.neck)
+  group.userData.baseRot = {
+    body: bodyGroup.rotation.clone(),
+    torso: spine ? spine.rotation.clone() : new THREE.Euler(),
+    head: neck ? neck.rotation.clone() : new THREE.Euler()
+  }
+  group.userData.parts = {
+    body: bodyGroup,
+    torso: spine ?? bodyGroup,
+    head: neck ?? bodyGroup
+  }
+  group.userData.stage3d = {
+    kind: 'person',
+    gender,
+    color: `#${new THREE.Color(color).getHexString()}`,
+    pose,
+    build,
+    rot: rot ?? defaultRot()
+  }
+  applyPersonRot(group, group.userData.stage3d.rot)
+  return group
+}
+
+/** 有骨骼模板就用模型，否则回退几何素模。 */
+function createPersonV2(gender: 'male' | 'female', color: number, pose: PersonPose = 'stand',
+                        rot?: PersonRot, build: PersonBuild = 'standard') {
+  if (personTemplate) {
+    return createPersonModel(gender, color, pose, rot, build)
+  }
+  return createPerson(gender, color, pose, rot, build)
+}
+
 /** 体型参数：头/躯干/手臂粗细与整体高度缩放，在标准骨架上近似。 */
 const BUILDS: Record<PersonBuild, { label: string; scale: number; headR: number; torsoR: [number, number]; armR: number }> = {
   standard: { label: '标准', scale: 1, headR: 0.13, torsoR: [0.16, 0.2], armR: 0.055 },
@@ -928,7 +1164,7 @@ function applyPersonRot(object: THREE.Object3D, rot: PersonRot) {
 function addPerson(gender: 'male' | 'female', position: [number, number, number] = [0, 0, 0], rotationY = 0,
                      pose: PersonPose = 'stand', build: PersonBuild = 'standard') {
   const color = gender === 'female' ? 0xb05a7a : 0x5a6a8a
-  const person = createPerson(gender, color, pose, undefined, build)
+  const person = createPersonV2(gender, color, pose, undefined, build)
   person.position.set(...position)
   person.rotation.y = rotationY
   person.userData.stage3d = {
@@ -1420,7 +1656,7 @@ function buildObject(item: Stage3DData['objects'][number]): THREE.Object3D | nul
   const hex = new THREE.Color(item.color || '#8b8f98').getHex()
   let object: THREE.Object3D | null = null
   if (item.kind === 'person') {
-    object = createPerson(item.gender ?? 'male', hex, (item.pose ?? 'stand') as PersonPose,
+    object = createPersonV2(item.gender ?? 'male', hex, (item.pose ?? 'stand') as PersonPose,
       item.rot ? (JSON.parse(JSON.stringify(item.rot)) as PersonRot) : undefined,
       (item.build ?? 'standard') as PersonBuild)
   } else if (item.kind === 'box' || item.kind === 'cylinder' || item.kind === 'sphere') {
@@ -1709,6 +1945,7 @@ function captureAll() {
 
 onMounted(() => {
   init()
+  void ensurePersonTemplate()
   if (props.initial) {
     void restoreStage(props.initial)
   } else {
@@ -2029,6 +2266,13 @@ onBeforeUnmount(() => {
   flex: 0 0 26px;
   padding: 0;
   text-align: center;
+}
+
+.d3-credit {
+  margin: 10px 0 0;
+  color: #5f6470;
+  font-size: 10.5px;
+  line-height: 1.5;
 }
 
 .d3-tip {
