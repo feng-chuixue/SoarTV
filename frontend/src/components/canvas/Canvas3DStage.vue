@@ -31,6 +31,17 @@
           <button type="button" @click="useOrbitAsCamera">以当前视角设为机位</button>
           <button type="button" @click="viewFromCamera">切到机位视角</button>
 
+          <p class="d3-group">机位库</p>
+          <button type="button" @click="saveCurrentShot">保存当前机位</button>
+          <button type="button" :disabled="!shots.length" @click="captureAll">全部机位截图</button>
+          <ul v-if="shots.length" class="d3-shots">
+            <li v-for="shot in shots" :key="shot.id">
+              <button type="button" class="d3-shot-main" @click="applyShot(shot)">{{ shot.name }}</button>
+              <button type="button" class="d3-shot-del" title="删除机位" @click="deleteShot(shot.id)">×</button>
+            </li>
+          </ul>
+          <p v-else class="d3-tip">还没有保存的机位。</p>
+
           <p class="d3-group">提示</p>
           <p class="d3-tip">截图使用「机位」视角渲染；先摆好人物，再用机位确定构图。</p>
         </aside>
@@ -61,6 +72,8 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js'
 import { ElMessage } from 'element-plus'
 
+const props = defineProps<{ canvasId?: number }>()
+
 const emit = defineEmits<{
   (event: 'close'): void
   (event: 'capture', payload: { blob: Blob; name: string }): void
@@ -90,6 +103,63 @@ let orbitCamera: THREE.PerspectiveCamera | null = null
 
 const objects: THREE.Object3D[] = []
 const pointerStart = { x: 0, y: 0 }
+
+/** 机位库：只存位置/注视点/FOV，按画布存在本机（后续可改为画布级共享）。 */
+interface ShotDef {
+  id: string
+  name: string
+  position: [number, number, number]
+  target: [number, number, number]
+  fov: number
+}
+
+const shots = ref<ShotDef[]>([])
+const shotKey = () => `soartv.3d.shots.${props.canvasId ?? 'local'}`
+
+function loadShots() {
+  try {
+    const raw = localStorage.getItem(shotKey())
+    if (raw) {
+      shots.value = JSON.parse(raw) as ShotDef[]
+    }
+  } catch {
+    shots.value = []
+  }
+}
+
+function saveShots() {
+  try {
+    localStorage.setItem(shotKey(), JSON.stringify(shots.value))
+  } catch {
+    // 存不进去不影响使用
+  }
+}
+
+function saveCurrentShot() {
+  const shot: ShotDef = {
+    id: `${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
+    name: `机位 ${shots.value.length + 1}`,
+    position: [cameraRig.position.x, cameraRig.position.y, cameraRig.position.z],
+    target: [cameraRig.target.x, cameraRig.target.y, cameraRig.target.z],
+    fov: cameraFov.value
+  }
+  shots.value.push(shot)
+  saveShots()
+  ElMessage.success(`已保存 ${shot.name}`)
+}
+
+function applyShot(shot: ShotDef) {
+  cameraRig.position.set(...shot.position)
+  cameraRig.target.set(...shot.target)
+  cameraFov.value = shot.fov
+  applyCameraRig()
+  viewFromCamera()
+}
+
+function deleteShot(id: string) {
+  shots.value = shots.value.filter((item) => item.id !== id)
+  saveShots()
+}
 
 function init() {
   const el = host.value
@@ -405,10 +475,10 @@ function fmtVec(vector: { x: number; y: number; z: number }, degrees = false) {
   return `${(vector.x * factor).toFixed(digits)}, ${(vector.y * factor).toFixed(digits)}, ${(vector.z * factor).toFixed(digits)}`
 }
 
-/** 用机位相机渲染一帧并导出 PNG。 */
-function capture() {
+/** 用机位相机渲染一帧，返回 PNG Blob。 */
+function renderShotBlob(label: string): Blob | null {
   if (!renderer || !scene || !shotCamera || !host.value) {
-    return
+    return null
   }
   const gizmo = transform as unknown as { visible: boolean } | null
   const helper = cameraHelper
@@ -434,12 +504,36 @@ function capture() {
   for (let i = 0; i < binary.length; i += 1) {
     bytes[i] = binary.charCodeAt(i)
   }
+  return new Blob([bytes], { type: 'image/png' })
+}
+
+function capture() {
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')
-  emit('capture', { blob: new Blob([bytes], { type: 'image/png' }), name: `3D 导演台 ${stamp}.png` })
+  const blob = renderShotBlob('capture')
+  if (!blob) {
+    return
+  }
+  emit('capture', { blob, name: `3D 导演台 ${stamp}.png` })
+}
+
+/** 机位库批量截图：每个机位渲一张，父组件逐个插入画布。 */
+function captureAll() {
+  if (!shots.value.length) {
+    ElMessage.warning('先保存几个机位')
+    return
+  }
+  for (const shot of shots.value) {
+    applyShot(shot)
+    const blob = renderShotBlob(shot.name)
+    if (blob) {
+      emit('capture', { blob, name: `3D ${shot.name}.png` })
+    }
+  }
 }
 
 onMounted(() => {
   init()
+  loadShots()
 })
 
 onBeforeUnmount(() => {
@@ -629,6 +723,33 @@ onBeforeUnmount(() => {
 .d3-row span {
   color: #e6e9f0;
   font-variant-numeric: tabular-nums;
+}
+
+.d3-shots {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.d3-shots li {
+  display: flex;
+  gap: 4px;
+}
+
+.d3-shot-main {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.d3-shot-del {
+  flex: 0 0 26px;
+  padding: 0;
+  text-align: center;
 }
 
 .d3-tip {

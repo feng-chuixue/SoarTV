@@ -349,6 +349,7 @@
 
       <Canvas3DStage
         v-if="stage3dOpen"
+        :canvas-id="canvasId"
         @close="stage3dOpen = false"
         @capture="insertStageCapture"
       />
@@ -5381,15 +5382,18 @@ function triggerUpload() {
   fileInput.value?.click()
 }
 
-/** 3D 导演台的截图：上传素材后作为图片节点落到画布中心。 */
+/** 3D 导演台的截图：上传素材后作为图片节点落到画布中心（多张时错开）。 */
+let stageCaptureSeq = 0
 async function insertStageCapture(payload: { blob: Blob; name: string }) {
   try {
     const file = new File([payload.blob], payload.name, { type: payload.blob.type || 'image/png' })
     const asset = await assetApi.upload(file, projectId.value ?? undefined)
     const rect = stageRef.value?.getBoundingClientRect()
-    const center = rect
+    const base = rect
       ? screenToFlowCoordinate({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
       : { x: 100, y: 100 }
+    const offset = (stageCaptureSeq++ % 8) * 48
+    const center = { x: base.x + offset, y: base.y + offset }
     const id = addNode('IMAGE', { url: asset.url, assetId: asset.id, title: payload.name, uploaded: true }, center)
     fitNodeToMedia(id)
     commit()
