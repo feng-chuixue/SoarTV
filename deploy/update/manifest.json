@@ -1,5 +1,5 @@
 {
-  "version": "2.2.168",
-  "notes": "3D 导演台入口从顶部工具栏移到节点工具（导演台），分镜节点自动带该节点分镜",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.168.zip"
+  "version": "2.2.169",
+  "notes": "启用菜单里的导演台：右键/连线菜单可直接打开 3D 导演台",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.169.zip"
 }

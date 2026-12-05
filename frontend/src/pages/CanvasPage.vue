@@ -1785,7 +1785,7 @@ const menuItems = computed<ContextItem[]>(() => {
   return [
     { section: '创作节点' },
     ...creatable,
-    { id: 'add-director', label: '导演台', icon: Collection, badge: '开发中', disabled: true },
+    { id: 'add-director', label: '导演台', icon: Collection },
     { id: 'add-SCRIPT', label: specOf('SCRIPT').label, icon: specOf('SCRIPT').icon as ContextItem['icon'] },
     { section: '导入资源' },
     { id: 'upload', label: '上传', icon: Upload },
@@ -1813,7 +1813,7 @@ const connectMenuItems = computed<ContextItem[]>(() => {
     add('IMAGE'),
     add('VIDEO'),
     { id: 'add-edit', label: '智能剪辑', icon: Scissor, badge: 'Beta', disabled: true },
-    { id: 'add-director', label: '导演台', icon: Collection, badge: 'NEW', badgeTone: 'new', disabled: true },
+    { id: 'add-director', label: '导演台', icon: Collection },
     { id: 'add-scan', label: '逐帧拉片', icon: Film, badge: 'SD 2.5', badgeTone: 'model', disabled: true },
     add('AUDIO'),
     { id: 'add-SCRIPT', label: '脚本', icon: Tickets, chevron: true },
@@ -1829,6 +1829,11 @@ function runConnectMenu(id: string) {
     return
   }
   const kind = id.slice(4)
+  if (kind === 'director') {
+    stage3dNodeId.value = pending.sourceId ?? null
+    stage3dOpen.value = true
+    return
+  }
   if (!isNodeKind(kind)) {
     return
   }
@@ -7055,9 +7060,13 @@ function runMenuCommand(id: string) {
   menu.value.open = false
   if (id.startsWith('add-')) {
     const kind = id.slice(4)
-    if (kind !== 'director') {
-      addNode(kind, {}, point)
+    if (kind === 'director') {
+      // 导演台不是画布节点：直接打开浮层；右键在某个节点上时用它做分镜来源
+      stage3dNodeId.value = nodeId ?? null
+      stage3dOpen.value = true
+      return
     }
+    addNode(kind, {}, point)
     return
   }
   // 右键落在多选里时，复制 / 下载 / 删除都按整批执行（与菜单文案一致）
