@@ -350,6 +350,7 @@
       <Canvas3DStage
         v-if="stage3dOpen"
         :canvas-id="canvasId"
+        :storyboard="stage3dStoryboard"
         @close="stage3dOpen = false"
         @capture="insertStageCapture"
         @capture-video="insertStageVideo"
@@ -5382,6 +5383,23 @@ function triggerUpload() {
   enteringNodeId = selectedIds.value[0] ?? null
   fileInput.value?.click()
 }
+
+/** 3D 导演台打开时带上的分镜：优先当前选中的分镜节点，其次画布上第一个分镜节点。 */
+const stage3dStoryboard = computed(() => {
+  const fromSelection = selectedIds.value
+    .map((id) => findNode(id))
+    .find((node) => node?.data?.shots?.length)
+  const node = fromSelection ?? nodes.value.find((item) => item.data?.shots?.length)
+  const shot = node?.data?.shots?.[0]
+  if (!shot) {
+    return null
+  }
+  return {
+    shotSize: shot.shotSize,
+    camera: shot.camera,
+    description: shot.description
+  }
+})
 
 /** 3D 导演台的截图：上传素材后作为图片节点落到画布中心（多张时错开）。 */
 let stageCaptureSeq = 0

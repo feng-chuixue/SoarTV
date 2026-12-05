@@ -31,6 +31,8 @@
           <button type="button" @click="useOrbitAsCamera">以当前视角设为机位</button>
           <button type="button" @click="viewFromCamera">切到机位视角</button>
 
+          <button type="button" @click="applyStoryboard">按分镜摆机位</button>
+
           <p class="d3-group">机位库</p>
           <button type="button" @click="saveCurrentShot">保存当前机位</button>
           <button type="button" :disabled="!shots.length" @click="captureAll">全部机位截图</button>
@@ -75,7 +77,11 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js'
 import { ElMessage } from 'element-plus'
 
-const props = defineProps<{ canvasId?: number }>()
+const props = defineProps<{
+  canvasId?: number
+  /** 当前分镜（可选）：用来按景别/角度/方位自动摆机位 */
+  storyboard?: { shotSize?: string; camera?: string; description?: string } | null
+}>()
 
 const emit = defineEmits<{
   (event: 'close'): void
@@ -453,6 +459,35 @@ function applyCameraRig() {
   shotCamera.lookAt(cameraRig.target)
   shotCamera.updateProjectionMatrix()
   cameraHelper?.update()
+}
+
+/** 按分镜文字摆机位：解析景别（距离/FOV）、角度（高度）、左右方位。 */
+function applyStoryboard() {
+  const text = `${props.storyboard?.shotSize ?? ''} ${props.storyboard?.camera ?? ''} ${props.storyboard?.description ?? ''}`
+  if (!text.trim()) {
+    ElMessage.warning('没有可解析的分镜：先选中一个分镜节点')
+    return
+  }
+  const close = /大特写|特写/.test(text)
+  const near = !close && /近景/.test(text)
+  const wide = !close && !near && /全景|远景|大全景/.test(text)
+  const distance = close ? 1.2 : near ? 2.2 : wide ? 6.5 : 3.6
+  const high = /俯拍|俯视|高处/.test(text)
+  const low = !high && /仰拍|仰视|低处/.test(text)
+  const height = high ? 2.8 : low ? 0.7 : 1.5
+  const left = /偏左|左侧|机位在.*左/.test(text)
+  const right = !left && /偏右|右侧|机位在.*右/.test(text)
+  const x = left ? -distance * 0.5 : right ? distance * 0.5 : 0
+  const behind = /后方|背后|机位在.*后/.test(text)
+  const z = behind ? -distance : distance
+  cameraRig.position.set(x, height, z)
+  cameraRig.target.set(0, 1, 0)
+  cameraFov.value = close ? 30 : near ? 34 : wide ? 46 : 40
+  applyCameraRig()
+  viewFromCamera()
+  const label = close ? '特写' : near ? '近景' : wide ? '全景/远景' : '中景'
+  const angle = high ? '俯拍' : low ? '仰拍' : '平视'
+  ElMessage.success(`已按分镜摆机位：${label} · ${angle}${left ? ' · 偏左' : right ? ' · 偏右' : ''}`)
 }
 
 function useOrbitAsCamera() {
