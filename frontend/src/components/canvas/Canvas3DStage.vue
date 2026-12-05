@@ -20,9 +20,48 @@
           <button type="button" @click="addShape('cylinder')">圆柱</button>
           <button type="button" @click="addShape('sphere')">球体</button>
 
+          <p class="d3-group">场景</p>
+          <div class="d3-grid">
+            <button type="button" @click="addProp('wall')">墙</button>
+            <button type="button" @click="addProp('door')">门</button>
+            <button type="button" @click="addProp('window')">窗</button>
+            <button type="button" @click="addProp('desk')">桌</button>
+            <button type="button" @click="addProp('bed')">床</button>
+            <button type="button" @click="addProp('car')">车</button>
+          </div>
+          <p class="d3-group">模型</p>
+          <button type="button" :disabled="modelUploading" @click="modelInput?.click()">
+            {{ modelUploading ? '上传中…' : '上传 glb / gltf' }}
+          </button>
+          <input ref="modelInput" type="file" accept=".glb,.gltf" hidden @change="onModelPicked" />
+
           <p class="d3-group">操作</p>
           <button type="button" :disabled="!selected" @click="removeSelected">删除选中</button>
           <button type="button" @click="clearObjects">清空场景</button>
+
+          <p class="d3-group">对象</p>
+          <ul v-if="objectRows.length" class="d3-objects">
+            <li v-for="row in objectRows" :key="row.id">
+              <button
+                type="button"
+                class="d3-obj-main"
+                :class="{ on: row.selected, off: row.hidden }"
+                @click="selectAt(row.index)"
+              >
+                {{ row.name }}
+              </button>
+              <button
+                type="button"
+                class="d3-obj-eye"
+                :title="row.hidden ? '显示' : '隐藏'"
+                @click="toggleHidden(row.index)"
+              >
+                {{ row.hidden ? '显' : '隐' }}
+              </button>
+              <button type="button" class="d3-obj-del" title="删除" @click="removeAt(row.index)">×</button>
+            </li>
+          </ul>
+          <p v-else class="d3-tip">还没有对象。</p>
 
           <p class="d3-group">机位</p>
           <label class="d3-range">
@@ -72,10 +111,12 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { assetApi } from '@/api'
 import { ElMessage } from 'element-plus'
 import type { Stage3DData } from './actions'
 
@@ -85,6 +126,8 @@ const props = defineProps<{
   storyboard?: { shotSize?: string; camera?: string; description?: string } | null
   /** 导演台节点里已保存的场景（打开时恢复） */
   initial?: Stage3DData | null
+  /** 上传 3D 模型时挂到哪个项目下 */
+  projectId?: number
 }>()
 
 const emit = defineEmits<{
@@ -117,7 +160,70 @@ let shotCamera: THREE.PerspectiveCamera | null = null
 let orbitCamera: THREE.PerspectiveCamera | null = null
 
 const objects: THREE.Object3D[] = []
+const objectVersion = ref(0)
+const modelUploading = ref(false)
+const modelInput = ref<HTMLInputElement | null>(null)
 const pointerStart = { x: 0, y: 0 }
+
+/** 对象清单（依赖 objectVersion 才会跟着增删/隐藏刷新）。 */
+const objectRows = computed(() => {
+  objectVersion.value
+  return objects.map((object, index) => {
+    const meta = (object.userData.stage3d ?? {}) as { name?: string; hidden?: boolean }
+    return {
+      id: object.uuid,
+      index,
+      name: meta.name ?? `对象 ${index + 1}`,
+      hidden: !object.visible || !!meta.hidden,
+      selected: selected.value === object
+    }
+  })
+})
+
+function selectAt(index: number) {
+  const object = objects[index]
+  if (object) {
+    select(object)
+  }
+}
+
+function toggleHidden(index: number) {
+  const object = objects[index]
+  if (!object) {
+    return
+  }
+  object.visible = !object.visible
+  object.userData.stage3d = { ...(object.userData.stage3d ?? {}), hidden: !object.visible }
+  if (!object.visible) {
+    select(null)
+  }
+  bumpObjects()
+}
+
+function removeAt(index: number) {
+  const object = objects[index]
+  if (!object) {
+    return
+  }
+  select(null)
+  scene?.remove(object)
+  objects.splice(index, 1)
+  object.traverse((child) => {
+    const mesh = child as THREE.Mesh
+    mesh.geometry?.dispose?.()
+    if (Array.isArray(mesh.material)) {
+      mesh.material.forEach((item) => item.dispose())
+    } else {
+      mesh.material?.dispose?.()
+    }
+  })
+  bumpObjects()
+}
+
+function bumpObjects() {
+  objectVersion.value += 1
+}
+
 
 /** 机位库：只存位置/注视点/FOV，按画布存在本机（后续可改为画布级共享）。 */
 interface ShotDef {
@@ -402,13 +508,134 @@ function addShape(kind: 'box' | 'cylinder' | 'sphere') {
   addObject(mesh)
 }
 
+/** 场景体块：墙 / 门 / 窗 / 桌 / 床 / 车，用盒子组合，够撑空间轮廓。 */
+function createProp(prop: string) {
+  const group = new THREE.Group()
+  const mat = new THREE.MeshStandardMaterial({ color: 0x6f7682, roughness: 0.9, metalness: 0.05 })
+  const box = (w: number, h: number, d: number, x: number, y: number, z: number) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat)
+    mesh.position.set(x, y, z)
+    group.add(mesh)
+  }
+  switch (prop) {
+    case 'wall':
+      box(4, 2.6, 0.16, 0, 1.3, 0)
+      break
+    case 'door':
+      box(0.9, 2.1, 0.08, 0, 1.05, 0)
+      box(0.08, 2.2, 0.22, -0.5, 1.1, 0)
+      box(0.08, 2.2, 0.22, 0.5, 1.1, 0)
+      box(1.12, 0.08, 0.22, 0, 2.2, 0)
+      break
+    case 'window':
+      box(1.4, 0.08, 0.14, 0, 1.75, 0)
+      box(1.4, 0.08, 0.14, 0, 0.95, 0)
+      box(0.08, 0.85, 0.14, -0.66, 1.35, 0)
+      box(0.08, 0.85, 0.14, 0.66, 1.35, 0)
+      box(0.04, 0.8, 0.1, 0, 1.35, 0)
+      break
+    case 'desk':
+      box(1.4, 0.06, 0.7, 0, 0.74, 0)
+      box(0.06, 0.72, 0.06, -0.62, 0.37, -0.28)
+      box(0.06, 0.72, 0.06, 0.62, 0.37, -0.28)
+      box(0.06, 0.72, 0.06, -0.62, 0.37, 0.28)
+      box(0.06, 0.72, 0.06, 0.62, 0.37, 0.28)
+      break
+    case 'bed':
+      box(2, 0.4, 1.5, 0, 0.4, 0)
+      box(2.1, 0.12, 0.5, 0, 0.62, -0.55)
+      break
+    case 'car':
+      box(4, 1, 1.8, 0, 0.6, 0)
+      box(2.2, 0.7, 1.6, 0, 1.45, 0)
+      break
+    default:
+      box(1, 1, 1, 0, 0.5, 0)
+  }
+  return group
+}
+
+function addProp(prop: string) {
+  const group = createProp(prop)
+  group.position.set(0, 0, 0)
+  group.userData.stage3d = { kind: 'prop', prop, color: '#6f7682' }
+  addObject(group)
+}
+
+/** 上传 glb/gltf：先入库（存 URL），再加载进场景；场景里只保存 URL。 */
+const modelLoader = new GLTFLoader()
+
+async function onModelPicked(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) {
+    return
+  }
+  modelUploading.value = true
+  try {
+    const asset = await assetApi.upload(file, props.projectId)
+    await addModel(asset.url, file.name)
+    bumpObjects()
+    ElMessage.success('模型已加入场景')
+  } catch (e) {
+    ElMessage.error(`模型加载失败：${(e as Error).message}`)
+  } finally {
+    modelUploading.value = false
+  }
+}
+
+async function addModel(url: string, name: string, restore?: { position: [number, number, number]; rotation: [number, number, number]; scale: [number, number, number]; hidden?: boolean }) {
+  if (!scene) {
+    return
+  }
+  const gltf = await modelLoader.loadAsync(url)
+  const model = gltf.scene
+  // 按包围盒缩放到 1.8m 高，放到地面
+  const box = new THREE.Box3().setFromObject(model)
+  const size = new THREE.Vector3()
+  box.getSize(size)
+  const scale = size.y > 0 ? 1.8 / size.y : 1
+  model.scale.setScalar(scale)
+  const box2 = new THREE.Box3().setFromObject(model)
+  model.position.y -= box2.min.y
+  if (restore) {
+    model.position.set(...restore.position)
+    model.rotation.set(...restore.rotation)
+    model.scale.set(...restore.scale)
+  }
+  model.userData.stage3d = { kind: 'model', url, name, color: '#8b8f98', hidden: restore?.hidden ?? false }
+  if (restore?.hidden) {
+    model.visible = false
+  }
+  addObject(model)
+}
+
 function addObject(object: THREE.Object3D) {
   if (!scene) {
     return
   }
+  if (!object.userData.stage3d?.name) {
+    object.userData.stage3d = {
+      ...(object.userData.stage3d ?? {}),
+      name: nextObjectName(object.userData.stage3d?.kind ?? 'box')
+    }
+  }
   objects.push(object)
   scene.add(object)
+  bumpObjects()
   select(object)
+}
+
+/** 对象清单里的显示名：按类型编号。 */
+function nextObjectName(kind: string) {
+  const label = kind === 'person' ? '人物' : kind === 'prop' ? '道具' : kind === 'model' ? '模型' : '体块'
+  let index = 1
+  const used = new Set(objects.map((item) => String(item.userData.stage3d?.name ?? '')))
+  while (used.has(`${label} ${index}`)) {
+    index += 1
+  }
+  return `${label} ${index}`
 }
 
 function removeSelected() {
@@ -482,11 +709,19 @@ function serializeStage(): Stage3DData {
       const meta = (object.userData.stage3d ?? {}) as {
         kind?: Stage3DData['objects'][number]['kind']
         gender?: 'male' | 'female'
+        prop?: string
+        url?: string
+        name?: string
+        hidden?: boolean
         color?: string
       }
       return {
         kind: meta.kind ?? 'box',
         gender: meta.gender,
+        prop: meta.prop,
+        url: meta.url,
+        name: meta.name,
+        hidden: meta.hidden ?? !object.visible,
         color: meta.color ?? '#8b8f98',
         position: [object.position.x, object.position.y, object.position.z] as [number, number, number],
         rotation: [object.rotation.x, object.rotation.y, object.rotation.z] as [number, number, number],
@@ -502,19 +737,31 @@ function serializeStage(): Stage3DData {
   }
 }
 
-/** 从节点保存的场景恢复：人物/几何形体、机位库、当前机位。 */
-function restoreStage(data: Stage3DData) {
+/** 从节点保存的场景恢复：人物/几何形体/场景体块/上传模型、机位库、当前机位。 */
+async function restoreStage(data: Stage3DData) {
   if (!scene) {
     return
   }
   clearObjects()
   for (const item of data.objects ?? []) {
     const hex = new THREE.Color(item.color || '#8b8f98').getHex()
+    if (item.kind === 'model' && item.url) {
+      // 模型是异步加载的：加载完自己进场景，位置/缩放按保存值还原
+      addModel(item.url, item.name ?? '模型', {
+        position: item.position,
+        rotation: item.rotation,
+        scale: item.scale,
+        hidden: item.hidden
+      }).then(() => bumpObjects()).catch(() => undefined)
+      continue
+    }
     let object: THREE.Object3D | null = null
     if (item.kind === 'person') {
       object = createPerson(item.gender ?? 'male', hex)
     } else if (item.kind === 'box' || item.kind === 'cylinder' || item.kind === 'sphere') {
       object = createShape(item.kind, hex)
+    } else if (item.kind === 'prop' && item.prop) {
+      object = createProp(item.prop)
     }
     if (!object) {
       continue
@@ -522,7 +769,15 @@ function restoreStage(data: Stage3DData) {
     object.position.set(...item.position)
     object.rotation.set(...item.rotation)
     object.scale.set(...item.scale)
-    object.userData.stage3d = { kind: item.kind, gender: item.gender, color: item.color }
+    object.userData.stage3d = {
+      kind: item.kind,
+      gender: item.gender,
+      prop: item.prop,
+      url: item.url,
+      name: item.name,
+      hidden: item.hidden,
+      color: item.color
+    }
     objects.push(object)
     scene.add(object)
   }
@@ -745,7 +1000,7 @@ function captureAll() {
 onMounted(() => {
   init()
   if (props.initial) {
-    restoreStage(props.initial)
+    void restoreStage(props.initial)
   } else {
     loadShots()
   }
@@ -938,6 +1193,56 @@ onBeforeUnmount(() => {
 .d3-row span {
   color: #e6e9f0;
   font-variant-numeric: tabular-nums;
+}
+
+.d3-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+
+.d3-grid button {
+  padding: 6px 4px;
+  text-align: center;
+}
+
+.d3-objects {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 2px 0 0;
+  padding: 0;
+  max-height: 180px;
+  overflow: auto;
+  list-style: none;
+}
+
+.d3-objects li {
+  display: flex;
+  gap: 4px;
+}
+
+.d3-obj-main {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.d3-obj-main.on {
+  border-color: rgba(139, 92, 246, 0.8);
+  background: rgba(139, 92, 246, 0.16);
+}
+
+.d3-obj-main.off {
+  opacity: 0.45;
+}
+
+.d3-obj-eye,
+.d3-obj-del {
+  flex: 0 0 26px;
+  padding: 0;
+  text-align: center;
 }
 
 .d3-shots {

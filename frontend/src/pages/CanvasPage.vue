@@ -347,6 +347,7 @@
       <Canvas3DStage
         v-if="stage3dOpen"
         :canvas-id="canvasId"
+        :project-id="projectId ?? undefined"
         :storyboard="stage3dStoryboard"
         :initial="stage3dInitial"
         @close="closeStage3D"

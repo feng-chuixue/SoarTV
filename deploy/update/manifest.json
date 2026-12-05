@@ -1,5 +1,5 @@
 {
-  "version": "2.2.170",
-  "notes": "导演台成为画布节点：可创建、双击编辑、场景随画布保存",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.170.zip"
+  "version": "2.2.171",
+  "notes": "3D 导演台：场景体块库（墙/门/窗/桌/床/车）、对象清单（隐藏/删除）、上传 glb/gltf 模型",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.171.zip"
 }

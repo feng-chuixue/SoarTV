@@ -4,8 +4,15 @@ import type { CanvasToolMode } from './toolMode'
 
 /** 3D 导演台场景：摆在节点上、随画布保存的数据。 */
 export interface Stage3DObjectData {
-  kind: 'person' | 'box' | 'cylinder' | 'sphere'
+  kind: 'person' | 'box' | 'cylinder' | 'sphere' | 'prop' | 'model'
   gender?: 'male' | 'female'
+  /** 场景体块：wall / door / window / desk / bed / car */
+  prop?: string
+  /** 上传的 3D 模型地址（glb/gltf） */
+  url?: string
+  /** 对象显示名（清单里用） */
+  name?: string
+  hidden?: boolean
   color: string
   position: [number, number, number]
   rotation: [number, number, number]
