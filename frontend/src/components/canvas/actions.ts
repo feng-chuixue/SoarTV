@@ -14,6 +14,8 @@ export interface Stage3DObjectData {
   url?: string
   /** 对象显示名（清单里用） */
   name?: string
+  /** 人体姿势：stand/sit/walk/arms/point/lean/crouch/lie */
+  pose?: string
   hidden?: boolean
   color: string
   position: [number, number, number]

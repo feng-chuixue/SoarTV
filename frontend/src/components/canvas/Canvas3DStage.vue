@@ -128,6 +128,20 @@
               颜色
               <input type="color" :value="selectedColor" @input="setColor" />
             </label>
+            <template v-if="selectedPose">
+              <p class="d3-group">姿势</p>
+              <div class="d3-grid">
+                <button
+                  v-for="item in POSES"
+                  :key="item.id"
+                  type="button"
+                  :class="{ on: selectedPose === item.id }"
+                  @click="setPose(item.id)"
+                >
+                  {{ item.label }}
+                </button>
+              </div>
+            </template>
             <p class="d3-row">位置 <span>{{ fmtVec(selected.position) }}</span></p>
             <p class="d3-row">旋转 <span>{{ fmtVec(selected.rotation, true) }}</span></p>
             <p class="d3-row">缩放 <span>{{ fmtVec(selected.scale) }}</span></p>
@@ -196,6 +210,51 @@ const checkedObjects = ref<Set<string>>(new Set())
 const modelUploading = ref(false)
 const modelInput = ref<HTMLInputElement | null>(null)
 const pointerStart = { x: 0, y: 0 }
+
+const POSES: Array<{ id: PersonPose; label: string }> = [
+  { id: 'stand', label: '站' },
+  { id: 'sit', label: '坐' },
+  { id: 'walk', label: '走' },
+  { id: 'arms', label: '抱臂' },
+  { id: 'point', label: '指向' },
+  { id: 'lean', label: '扶墙' },
+  { id: 'crouch', label: '蹲' },
+  { id: 'lie', label: '躺' }
+]
+
+/** 当前选中人物的姿势（不是人物则为空）。 */
+const selectedPose = computed(() => {
+  const object = selected.value
+  if (!object || object.userData.stage3d?.kind !== 'person') {
+    return ''
+  }
+  return String(object.userData.stage3d?.pose ?? 'stand')
+})
+
+/** 换姿势：重建这个人物（保留位置/朝向/颜色/名字）。 */
+function setPose(pose: PersonPose) {
+  const object = selected.value
+  const meta = object?.userData.stage3d
+  if (!object || !meta || meta.kind !== 'person') {
+    return
+  }
+  const replacement = createPerson(meta.gender === 'female' ? 'female' : 'male',
+    new THREE.Color(String(meta.color ?? '#8b8f98')).getHex(), pose)
+  replacement.position.copy(object.position)
+  replacement.rotation.copy(object.rotation)
+  replacement.scale.copy(object.scale)
+  replacement.userData.stage3d = { ...meta, pose }
+  const index = objects.indexOf(object)
+  scene?.remove(object)
+  if (index >= 0) {
+    objects.splice(index, 1, replacement)
+  } else {
+    objects.push(replacement)
+  }
+  scene?.add(replacement)
+  select(replacement)
+  bumpObjects()
+}
 
 /** 对象清单（依赖 objectVersion 才会跟着增删/隐藏刷新）。 */
 const objectRows = computed(() => {
@@ -511,8 +570,10 @@ function material(color = 0x8b8f98) {
   return new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0.05 })
 }
 
-/** 人体素模：头 + 躯干 + 四肢，高度约 1.7m，正面朝 +Z。 */
-function createPerson(gender: 'male' | 'female', color: number) {
+export type PersonPose = 'stand' | 'sit' | 'walk' | 'arms' | 'point' | 'lean' | 'crouch' | 'lie'
+
+/** 人体素模：头 + 躯干 + 四肢，高度约 1.7m，正面朝 +Z；姿势在部件角度上表达。 */
+function createPerson(gender: 'male' | 'female', color: number, pose: PersonPose = 'stand') {
   const group = new THREE.Group()
   const body = material(color)
   const skin = material(0xc9a98f)
@@ -524,32 +585,105 @@ function createPerson(gender: 'male' | 'female', color: number) {
   group.add(head, torso)
 
   const legTop = 1.55 - 0.13 - torsoHeight
+  const legs: THREE.Mesh[] = []
   for (const x of [-0.09, 0.09]) {
     const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.06, legTop - 0.05, 12), body)
     leg.position.set(x, (legTop - 0.05) / 2 + 0.02, 0)
     group.add(leg)
+    legs.push(leg)
   }
   const shoulderY = 1.55 - 0.13 - 0.08
+  const arms: THREE.Mesh[] = []
   for (const x of [-0.24, 0.24]) {
     const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.05, 0.56, 12), body)
     arm.position.set(x, shoulderY - 0.18, 0)
     arm.rotation.z = x > 0 ? -0.12 : 0.12
     group.add(arm)
+    arms.push(arm)
   }
-  // 朝向标记：脚下一个朝向箭头（正面 +Z）
+  // 朝向标记：脸前的小锥体（正面 +Z）
   const nose = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.12, 8), body)
   nose.rotation.x = Math.PI / 2
   nose.position.set(0, 1.55, 0.14)
   group.add(nose)
+
+  applyPose(pose, group, torso, head, legs, arms)
+  group.userData.stage3d = { kind: 'person', gender, color: `#${new THREE.Color(color).getHexString()}`, pose }
   return group
 }
 
-function addPerson(gender: 'male' | 'female', position: [number, number, number] = [0, 0, 0], rotationY = 0) {
+/** 姿势：只调整部件角度与整体高度，够表达构图需要的姿态差异。 */
+function applyPose(pose: PersonPose, group: THREE.Group, torso: THREE.Mesh, head: THREE.Mesh,
+                   legs: THREE.Mesh[], arms: THREE.Mesh[]) {
+  const [leftLeg, rightLeg] = legs
+  const [leftArm, rightArm] = arms
+  switch (pose) {
+    case 'sit':
+      leftLeg.rotation.x = Math.PI / 2
+      rightLeg.rotation.x = Math.PI / 2
+      leftLeg.position.y = 0.42
+      rightLeg.position.y = 0.42
+      torso.position.y -= 0.34
+      head.position.y -= 0.34
+      for (const arm of arms) {
+        arm.position.y -= 0.34
+        arm.rotation.x = -0.5
+      }
+      break
+    case 'walk':
+      leftLeg.rotation.x = -0.55
+      rightLeg.rotation.x = 0.55
+      leftArm.rotation.x = 0.5
+      rightArm.rotation.x = -0.5
+      break
+    case 'arms':
+      leftArm.rotation.z = 1.45
+      rightArm.rotation.z = -1.45
+      leftArm.position.y = 1.06
+      rightArm.position.y = 1.06
+      break
+    case 'point':
+      rightArm.rotation.x = -1.55
+      break
+    case 'lean':
+      group.rotation.x = 0
+      torso.rotation.x = 0.22
+      head.position.z = 0.08
+      leftArm.rotation.x = -1.1
+      leftArm.position.z = 0.16
+      break
+    case 'crouch':
+      leftLeg.rotation.x = 1.1
+      rightLeg.rotation.x = 1.1
+      leftLeg.position.y = 0.3
+      rightLeg.position.y = 0.3
+      torso.position.y -= 0.5
+      head.position.y -= 0.5
+      for (const arm of arms) {
+        arm.position.y -= 0.5
+      }
+      break
+    case 'lie':
+      group.rotation.x = -Math.PI / 2
+      group.position.y = 0.16
+      break
+    default:
+      break
+  }
+}
+
+function addPerson(gender: 'male' | 'female', position: [number, number, number] = [0, 0, 0], rotationY = 0,
+                     pose: PersonPose = 'stand') {
   const color = gender === 'female' ? 0xb05a7a : 0x5a6a8a
-  const person = createPerson(gender, color)
+  const person = createPerson(gender, color, pose)
   person.position.set(...position)
   person.rotation.y = rotationY
-  person.userData.stage3d = { kind: 'person', gender, color: `#${new THREE.Color(color).getHexString()}` }
+  person.userData.stage3d = {
+    kind: 'person',
+    gender,
+    color: `#${new THREE.Color(color).getHexString()}`,
+    pose
+  }
   addObject(person)
   return person
 }
@@ -987,6 +1121,7 @@ function serializeObject(object: THREE.Object3D): Stage3DData['objects'][number]
     prop?: string
     url?: string
     name?: string
+    pose?: string
     hidden?: boolean
     color?: string
   }
@@ -996,6 +1131,7 @@ function serializeObject(object: THREE.Object3D): Stage3DData['objects'][number]
     prop: meta.prop,
     url: meta.url,
     name: meta.name,
+    pose: meta.pose,
     hidden: meta.hidden ?? !object.visible,
     color: meta.color ?? '#8b8f98',
     position: [object.position.x, object.position.y, object.position.z] as [number, number, number],
@@ -1026,7 +1162,7 @@ function buildObject(item: Stage3DData['objects'][number]): THREE.Object3D | nul
   const hex = new THREE.Color(item.color || '#8b8f98').getHex()
   let object: THREE.Object3D | null = null
   if (item.kind === 'person') {
-    object = createPerson(item.gender ?? 'male', hex)
+    object = createPerson(item.gender ?? 'male', hex, (item.pose ?? 'stand') as PersonPose)
   } else if (item.kind === 'box' || item.kind === 'cylinder' || item.kind === 'sphere') {
     object = createShape(item.kind, hex)
   } else if (item.kind === 'prop' && item.prop) {
@@ -1052,6 +1188,7 @@ function buildObject(item: Stage3DData['objects'][number]): THREE.Object3D | nul
     prop: item.prop,
     url: item.url,
     name: item.name,
+    pose: item.pose,
     hidden: item.hidden,
     color: item.color
   }
@@ -1520,6 +1657,12 @@ onBeforeUnmount(() => {
 .d3-grid button {
   padding: 6px 4px;
   text-align: center;
+}
+
+.d3-grid button.on {
+  border-color: rgba(139, 92, 246, 0.85);
+  background: rgba(139, 92, 246, 0.2);
+  color: #fff;
 }
 
 .d3-objects {
