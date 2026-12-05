@@ -12,6 +12,13 @@
       </header>
       <div class="d3-body">
         <aside class="d3-left">
+          <p class="d3-group">场景模板</p>
+          <div class="d3-grid">
+            <button v-for="item in SCENE_TEMPLATES" :key="item.id" type="button" @click="applyTemplate(item.id)">
+              {{ item.label }}
+            </button>
+          </div>
+
           <p class="d3-group">添加</p>
           <button type="button" @click="addPerson('male')">人物（男）</button>
           <button type="button" @click="addPerson('female')">人物（女）</button>
@@ -471,12 +478,14 @@ function createPerson(gender: 'male' | 'female', color: number) {
   return group
 }
 
-function addPerson(gender: 'male' | 'female') {
+function addPerson(gender: 'male' | 'female', position: [number, number, number] = [0, 0, 0], rotationY = 0) {
   const color = gender === 'female' ? 0xb05a7a : 0x5a6a8a
   const person = createPerson(gender, color)
-  person.position.set(0, 0, 0)
+  person.position.set(...position)
+  person.rotation.y = rotationY
   person.userData.stage3d = { kind: 'person', gender, color: `#${new THREE.Color(color).getHexString()}` }
   addObject(person)
+  return person
 }
 
 function addCrowd() {
@@ -555,11 +564,13 @@ function createProp(prop: string) {
   return group
 }
 
-function addProp(prop: string) {
+function addProp(prop: string, position: [number, number, number] = [0, 0, 0], rotationY = 0) {
   const group = createProp(prop)
-  group.position.set(0, 0, 0)
+  group.position.set(...position)
+  group.rotation.y = rotationY
   group.userData.stage3d = { kind: 'prop', prop, color: '#6f7682' }
   addObject(group)
+  return group
 }
 
 /** 上传 glb/gltf：先入库（存 URL），再加载进场景；场景里只保存 URL。 */
@@ -700,6 +711,74 @@ function applyCameraRig() {
   shotCamera.lookAt(cameraRig.target)
   shotCamera.updateProjectionMatrix()
   cameraHelper?.update()
+}
+
+/** 场景模板：一键铺好体块、人物和机位，省掉从空白摆起。 */
+const SCENE_TEMPLATES: Array<{ id: string; label: string }> = [
+  { id: 'office', label: '办公室' },
+  { id: 'living', label: '客厅' },
+  { id: 'bedroom', label: '卧室' },
+  { id: 'street', label: '街道' },
+  { id: 'factory', label: '厂区门口' },
+  { id: 'court', label: '法庭' }
+]
+
+function applyTemplate(id: string) {
+  clearObjects()
+  const place = (): void => undefined
+  switch (id) {
+    case 'office':
+      addProp('wall', [0, 0, -3])
+      addProp('window', [-1.6, 0, -2.9])
+      addProp('window', [1.6, 0, -2.9])
+      addProp('desk', [0, 0, -0.6])
+      addPerson('male', [-0.6, 0, 1.2], Math.PI)
+      addPerson('female', [0.6, 0, 1.2], Math.PI)
+      break
+    case 'living':
+      addProp('wall', [0, 0, -3])
+      addProp('window', [0, 0, -2.9])
+      addProp('desk', [0, 0, -0.8])
+      addPerson('female', [-0.8, 0, 1.1], Math.PI)
+      addPerson('male', [0.8, 0, 1.1], Math.PI)
+      break
+    case 'bedroom':
+      addProp('wall', [0, 0, -3])
+      addProp('bed', [-0.8, 0, -1.6])
+      addProp('window', [1.6, 0, -2.9])
+      addPerson('female', [0.8, 0, 1.2], Math.PI)
+      break
+    case 'street':
+      addProp('wall', [-3, 0, 0], Math.PI / 2)
+      addProp('wall', [3, 0, 0], -Math.PI / 2)
+      addProp('car', [0, 0, -2])
+      addPerson('male', [-1.2, 0, 1], Math.PI)
+      addPerson('female', [1.2, 0, 1], Math.PI)
+      break
+    case 'factory':
+      addProp('wall', [0, 0, -3])
+      addProp('door', [0, 0, -2.9])
+      addProp('wall', [-2.2, 0, -0.5], Math.PI / 2)
+      addPerson('male', [-1, 0, 1.2], Math.PI)
+      addPerson('female', [0.8, 0, 1.2], Math.PI)
+      break
+    case 'court':
+      addProp('wall', [0, 0, -3])
+      addProp('desk', [0, 0, -1.4])
+      addPerson('male', [-0.9, 0, 0.2], Math.PI)
+      addPerson('female', [0.9, 0, 0.2], Math.PI)
+      addPerson('male', [0, 0, 1.8], 0)
+      break
+    default:
+      place()
+  }
+  cameraRig.position.set(0, 1.7, 4.8)
+  cameraRig.target.set(0, 1.2, 0)
+  cameraFov.value = 40
+  applyCameraRig()
+  viewFromCamera()
+  bumpObjects()
+  ElMessage.success('已套用场景模板')
 }
 
 /** 按分镜文字摆机位：解析景别（距离/FOV）、角度（高度）、左右方位。 */
