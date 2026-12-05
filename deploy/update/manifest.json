@@ -1,5 +1,5 @@
 {
-  "version": "2.2.160",
-  "notes": "视频生成超时改为 1.5 小时（5400 秒）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.160.zip"
+  "version": "2.2.161",
+  "notes": "新增 MAGI 官网内置插件（magi-2 视频生成，参考图/视频/音频，4–30 秒，0.5 元/秒）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.161.zip"
 }

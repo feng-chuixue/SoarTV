@@ -1,0 +1,263 @@
+{
+  "apiVersion": "beeftv.plugin/v2",
+  "id": "magi",
+  "name": "MAGI 官网",
+  "version": "1.0.0",
+  "author": "影策 / 三呆科技 MAGI",
+  "description": "MAGI（SandAI）官网原生接口：magi-2 视频生成，支持参考图片/视频/音频。",
+  "documentation": "# MAGI 官网（SandAI）\n\n三呆科技 MAGI 官网原生接口，当前模型 `magi-2`（1080p，0.5 元/秒，按请求秒数计费）。\n\n- 平台：https://platform.sandai.cn\n- 接入地址：`https://api.sandai.cn`\n- 鉴权：`Authorization: Bearer <API Key>`（在控制台 API Key 管理里创建）\n\n## 创建任务\n\n`POST /v2/generations`，JSON：\n\n| 字段 | 类型 | 规则 |\n| --- | --- | --- |\n| `model` | string | 必填，例如 `magi-2` |\n| `parts` | array | 必填，1–21 项，恰好一个非空 `text`（≤15000 字符），其余为参考素材 |\n| `duration` | integer | 必填，输出秒数（magi-2 支持 4–30 秒） |\n| `aspectRatio` | string | 必填，`宽:高`，如 `16:9` |\n| `resolution` | string | 仅 `1080p`，可省略 |\n| `enhancePrompt` | boolean | 提示词增强，可省略 |\n| `generateAudio` | boolean | 默认 `true` |\n| `seed` | integer | 省略或 `-1` 随机 |\n| `watermark` | boolean | 默认 `false` |\n\n`parts[]` 每项按 `type` 取内容字段：\n\n- `{\"type\":\"text\",\"text\":\"...\"}`：恰好 1 项；\n- `{\"type\":\"reference_image\",\"image\":{\"url\":\"https://...\"}}`：最多 10 张；\n- `{\"type\":\"reference_video\",\"video\":{\"url\":\"https://...\"}}`：最多 5 段，单段 2–30 秒、累计 ≤30 秒；\n- `{\"type\":\"reference_audio\",\"audio\":{\"url\":\"https://...\"}}`：最多 5 段，总时长 ≤30 秒。\n\n素材可以是公网 HTTPS 直链，也可以先调 `POST /v1/assets` 上传（multipart，字段 `file`）拿到\n`asset://<id>` 或 `assetId` 再引用。本插件提交的是公网直链（画布素材上云后的地址）。\n\n## 查询结果\n\n`GET /v2/generations/{id}`：\n\n- `status`：`queued` / `processing` 继续轮询（建议 10 秒一次）；`succeeded` 读取\n  `output.videoUrl` 下载（链接 60 分钟有效）；`failed` / `canceled` 停止；\n- 失败原因在 `error.code` / `error.message`。\n\n## 上传素材（可选）\n\n`POST /v1/assets`，`multipart/form-data`，字段 `file`；返回 `{\"id\": 123456789}`。\n图片 ≤30MB（JPEG/PNG/WebP/BMP/TIFF/GIF/HEIC/HEIF，16–10000px，总像素 ≤1600 万）；\n视频 ≤200MB（MP4/MOV，2–30 秒）；音频 ≤15MB（WAV/MP3，2–30 秒）。\n\n## 限速\n\n创建 / 查询 / 上传各 20 次/分钟，组织最多 5 个并发任务；超限返回 429。\n",
+  "permissions": [
+    "generation.run",
+    "media.read"
+  ],
+  "configuration": {
+    "fields": [
+      {
+        "name": "apiKey",
+        "type": "secret",
+        "label": "API Key",
+        "required": true
+      }
+    ]
+  },
+  "contributes": {
+    "providers": [
+      {
+        "id": "magi",
+        "label": "MAGI Video",
+        "capabilities": [
+          "video"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "https://api.sandai.cn",
+        "requiresPublicMediaUrls": true,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "presets": [
+          {
+            "id": "magi",
+            "label": "MAGI 官网",
+            "baseUrl": "https://api.sandai.cn"
+          }
+        ],
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "description": "模型，例如 magi-2。"
+          },
+          {
+            "name": "prompt",
+            "type": "string",
+            "required": true,
+            "description": "提示词，≤15000 字符，会作为 parts 里唯一的 text 项。"
+          },
+          {
+            "name": "images",
+            "type": "media[]",
+            "required": false,
+            "description": "参考图片，最多 10 张（parts.type=reference_image）。"
+          },
+          {
+            "name": "videos",
+            "type": "media[]",
+            "required": false,
+            "description": "参考视频，最多 5 段、单段 2–30 秒、累计 ≤30 秒。"
+          },
+          {
+            "name": "audios",
+            "type": "media[]",
+            "required": false,
+            "description": "参考音频，最多 5 段、总时长 ≤30 秒。"
+          },
+          {
+            "name": "duration",
+            "type": "integer",
+            "required": true,
+            "description": "输出秒数，magi-2 支持 4–30 秒。"
+          },
+          {
+            "name": "aspectRatio",
+            "type": "string",
+            "required": true,
+            "description": "比例，如 16:9 / 9:16 / 1:1。"
+          },
+          {
+            "name": "resolution",
+            "type": "string",
+            "required": false,
+            "description": "分辨率，仅 1080p，可省略。"
+          },
+          {
+            "name": "providerOptions",
+            "type": "object",
+            "required": false,
+            "description": "MAGI 专属字段：enhancePrompt、generateAudio、seed、watermark。"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/v2/generations",
+          "contentType": "application/json",
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "parts": {
+              "$concatArrays": [
+                [
+                  {
+                    "type": "text",
+                    "text": {
+                      "$ref": "request.prompt"
+                    }
+                  }
+                ],
+                {
+                  "$map": {
+                    "from": {
+                      "$sortByOrder": {
+                        "$ref": "request.images"
+                      }
+                    },
+                    "as": "media",
+                    "in": {
+                      "type": "reference_image",
+                      "image": {
+                        "url": {
+                          "$ref": "media.url"
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "$map": {
+                    "from": {
+                      "$sortByOrder": {
+                        "$ref": "request.videos"
+                      }
+                    },
+                    "as": "media",
+                    "in": {
+                      "type": "reference_video",
+                      "video": {
+                        "url": {
+                          "$ref": "media.url"
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "$map": {
+                    "from": {
+                      "$sortByOrder": {
+                        "$ref": "request.audios"
+                      }
+                    },
+                    "as": "media",
+                    "in": {
+                      "type": "reference_audio",
+                      "audio": {
+                        "url": {
+                          "$ref": "media.url"
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "duration": {
+              "$toInt": {
+                "$ref": "request.duration"
+              }
+            },
+            "aspectRatio": {
+              "$ref": "request.aspectRatio"
+            },
+            "resolution": {
+              "$omitEmpty": {
+                "$ref": "request.resolution"
+              }
+            },
+            "enhancePrompt": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.magi.enhancePrompt"
+              }
+            },
+            "generateAudio": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.magi.generateAudio"
+              }
+            },
+            "seed": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.magi.seed"
+              }
+            },
+            "watermark": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.magi.watermark"
+              }
+            }
+          }
+        },
+        "poll": {
+          "method": "GET",
+          "path": "/v2/generations/{{taskId}}"
+        },
+        "response": {
+          "taskId": {
+            "$coalesce": [
+              {
+                "$ref": "response.id"
+              },
+              {
+                "$ref": "taskId"
+              }
+            ]
+          },
+          "status": {
+            "$coalesce": [
+              {
+                "$ref": "response.status"
+              },
+              "pending"
+            ]
+          },
+          "message": {
+            "$coalesce": [
+              {
+                "$ref": "response.error.message"
+              },
+              {
+                "$ref": "response.message"
+              }
+            ]
+          },
+          "videos": {
+            "$ref": "response.output.videoUrl"
+          },
+          "errorPaths": [
+            "error.code"
+          ],
+          "messagePaths": [
+            "error.message"
+          ],
+          "resultEphemeral": true
+        }
+      }
+    ]
+  }
+}

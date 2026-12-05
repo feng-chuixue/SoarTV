@@ -1051,6 +1051,38 @@
     "configFields": 1
   },
   {
+    "dir": "magi",
+    "id": "magi",
+    "name": "MAGI 官网",
+    "version": "1.0.0",
+    "author": "影策 / 三呆科技 MAGI",
+    "description": "MAGI（SandAI）官网原生接口：magi-2 视频生成。",
+    "apiVersion": "beeftv.plugin/v2",
+    "providers": [
+      {
+        "id": "magi",
+        "label": "MAGI Video",
+        "capabilities": [
+          "video"
+        ],
+        "presets": 1,
+        "create": "POST /v2/generations",
+        "authType": "bearer",
+        "baseUrl": "https://api.sandai.cn"
+      }
+    ],
+    "capabilities": [
+      "video"
+    ],
+    "presets": 1,
+    "hasDocumentation": true,
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "configFields": 1
+  },
+  {
     "dir": "minimax-hailuo-video-v2",
     "id": "minimax-hailuo-video-v2",
     "name": "MiniMax Hailuo Video V2 / H3",
