@@ -43,6 +43,13 @@
           <ul class="d3-list">
             <li v-for="row in filteredObjects" :key="row.id">
               <button type="button" class="d3-row" :class="{ on: row.selected, off: row.hidden }" @click="selectAt(row.index)">
+                <input
+                  type="checkbox"
+                  class="d3-check-inline"
+                  :checked="row.checked"
+                  title="勾选后可打组"
+                  @click.stop="toggleChecked(row.uuid)"
+                />
                 <el-icon :size="13"><User /></el-icon>
                 <span>{{ row.name }}</span>
               </button>
@@ -101,6 +108,10 @@
             </button>
           </div>
           <p class="d3-tip">截图和「全部机位截图」按所选画幅输出。</p>
+          <label class="d3-check">
+            <input v-model="showGuides" type="checkbox" />
+            构图参考线（三分线）
+          </label>
         </template>
 
         <template v-else-if="activeTab === 'geom'">
@@ -133,6 +144,33 @@
 
         <template v-else>
           <h4>操作</h4>
+          <div class="d3-grid2">
+            <button type="button" class="d3-preset" :disabled="!history.length" @click="undo">
+              ⟲ 撤销<span v-if="history.length" class="d3-badge">{{ history.length }}</span>
+            </button>
+            <button type="button" class="d3-preset" :disabled="!selected" @click="copySelected">复制</button>
+            <button type="button" class="d3-preset" :disabled="!clipboard" @click="pasteClipboard">粘贴</button>
+            <button type="button" class="d3-preset" :class="{ on: selected?.userData?.stage3d?.locked }" :disabled="!selected" @click="toggleLock">
+              {{ selected?.userData?.stage3d?.locked ? '已锁定' : '锁定' }}
+            </button>
+          </div>
+          <label class="d3-check">
+            <input v-model="snapToGrid" type="checkbox" />
+            网格吸附（0.25 米）
+          </label>
+          <div class="d3-grid2">
+            <button type="button" class="d3-preset" :disabled="checkedCount < 2" @click="groupChecked">
+              打组{{ checkedCount ? `（${checkedCount}）` : '' }}
+            </button>
+            <button
+              type="button"
+              class="d3-preset"
+              :disabled="selected?.userData?.stage3d?.kind !== 'group'"
+              @click="ungroupSelected"
+            >
+              解组
+            </button>
+          </div>
           <button type="button" class="d3-btn" :disabled="!selected" @click="removeSelected">删除选中</button>
           <button type="button" class="d3-btn" @click="clearObjects">清空场景</button>
           <button type="button" class="d3-btn" @click="saveStage">保存场景</button>
@@ -156,7 +194,14 @@
           <div
             class="d3-frame"
             :style="{ left: frameRect.left + 'px', top: frameRect.top + 'px', width: frameRect.w + 'px', height: frameRect.h + 'px' }"
-          />
+          >
+            <template v-if="showGuides">
+              <span class="d3-guide v" style="left: 33.33%" />
+              <span class="d3-guide v" style="left: 66.66%" />
+              <span class="d3-guide h" style="top: 33.33%" />
+              <span class="d3-guide h" style="top: 66.66%" />
+            </template>
+          </div>
         </template>
       </div>
 
@@ -270,6 +315,7 @@
     <footer class="d3-footer">
       <button type="button" class="d3-footbtn" @click="capture">截图到画布</button>
       <button type="button" class="d3-footbtn" :disabled="!shots.length" @click="captureAll">全部机位截图</button>
+      <button type="button" class="d3-footbtn" @click="capture12Views">12 视角</button>
       <button type="button" class="d3-footbtn" :disabled="recording || shots.length < 2" @click="recordPreview">
         {{ recording ? '录制中…' : '预演视频' }}
       </button>
@@ -414,6 +460,7 @@ const selectedPose = computed(() => {
 
 /** 换姿势：重建这个人物（保留位置/朝向/颜色/名字）。 */
 function setPose(pose: PersonPose) {
+  pushHistory()
   const object = selected.value
   const meta = object?.userData.stage3d
   if (!object || !meta || meta.kind !== 'person') {
@@ -472,6 +519,7 @@ function selectAt(index: number) {
 }
 
 function toggleHidden(index: number) {
+  pushHistory()
   const object = objects[index]
   if (!object) {
     return
@@ -524,6 +572,34 @@ function groupChecked() {
   ElMessage.success(`已打组：${members.length} 个对象`)
 }
 
+const checkedCount = computed(() => checkedObjects.value.size)
+
+/** 解组：把子对象放回场景根，保留各自的变换。 */
+function ungroupSelected() {
+  const group = selected.value
+  if (!group || group.userData.stage3d?.kind !== 'group' || !scene) {
+    return
+  }
+  pushHistory()
+  const index = objects.indexOf(group)
+  if (index >= 0) {
+    objects.splice(index, 1)
+  }
+  const children = [...group.children]
+  for (const child of children) {
+    group.remove(child)
+    // 组的变换要吃到子对象上，否则解组后位置会跳
+    child.position.add(group.position)
+    child.rotation.y += group.rotation.y
+    objects.push(child)
+    scene.add(child)
+  }
+  scene.remove(group)
+  select(null)
+  bumpObjects()
+  ElMessage.success(`已解组：${children.length} 个对象`)
+}
+
 function disposeNameLabel(object: THREE.Object3D) {
   const label = object.userData.nameLabel as THREE.Sprite | undefined
   if (label) {
@@ -535,6 +611,7 @@ function disposeNameLabel(object: THREE.Object3D) {
 }
 
 function removeAt(index: number) {
+  pushHistory()
   const object = objects[index]
   if (!object) {
     return
@@ -547,14 +624,27 @@ function removeAt(index: number) {
   bumpObjects()
 }
 
-const objectRows = ref<Array<{ id: string; index: number; name: string; hidden: boolean; selected: boolean; checked: boolean }>>([])
+const objectRows = ref<
+  Array<{
+    id: string
+    uuid: string
+    index: number
+    name: string
+    hidden: boolean
+    selected: boolean
+    checked: boolean
+    locked: boolean
+  }>
+>([])
 
 /** 角色/物体列表：用 ref 数组而不是 computed 读普通数组，避免列表不刷新。 */
 function refreshObjectRows() {
   objectRows.value = objects.map((object, index) => {
-    const meta = (object.userData.stage3d ?? {}) as { name?: string; hidden?: boolean }
+    const meta = (object.userData.stage3d ?? {}) as { name?: string; hidden?: boolean; locked?: boolean }
     return {
       id: object.uuid,
+      uuid: object.uuid,
+      locked: !!meta.locked,
       index,
       name: meta.name ?? `对象 ${index + 1}`,
       hidden: !object.visible || !!meta.hidden,
@@ -617,10 +707,13 @@ function saveCurrentShot() {
 
 let shotHandle: THREE.Object3D | null = null
 
+/** 选中机位时「机位到注视点」的距离：旋转手柄改朝向时用它反算 target。 */
+let shotDistance = 5
+
 function selectShot(shot: ShotDef) {
   select(null)
   selectedShot.value = shot
-  // 选中机位时回到导演视角，方便拖动坐标轴移动机位
+  // 选中机位回到导演视角，方便拖坐标轴
   viewMode.value = 'director'
   setTransformMode('translate')
   if (orbit) {
@@ -629,22 +722,29 @@ function selectShot(shot: ShotDef) {
   if (transform) {
     ;(transform as unknown as { visible: boolean }).visible = true
   }
+  // 选中反馈：贴在机位脚下的圆环（原来直接隐藏，选中了看不出选的是哪台）
   if (selectionRing) {
-    selectionRing.visible = false
+    selectionRing.visible = true
+    ;(selectionRing.material as THREE.MeshBasicMaterial).color.setHex(0xffb020)
+    selectionRing.position.set(shot.position[0], 0.02, shot.position[2])
   }
-  // 只把相机同步到该机位，不切换视角；便于在导演视角里拖动机位
-  cameraRig.position.set(...shot.position)
-  cameraRig.target.set(...shot.target)
-  cameraFov.value = shot.fov
-  applyCameraRig()
+  // 注意：这里【不】同步 cameraRig。原来一选中就把导演相机搬到机位位置，
+  // 视角立刻钻进机位里，看不到场景也没法拖——这是「机位选中一直不对」的主因。
+  const dir = new THREE.Vector3(...shot.target).sub(new THREE.Vector3(...shot.position))
+  shotDistance = Math.max(0.5, dir.length())
   if (scene && transform) {
     if (!shotHandle) {
       shotHandle = new THREE.Object3D()
       scene.add(shotHandle)
     }
     shotHandle.position.set(...shot.position)
+    // 把 position→target 的朝向反算成四元数，旋转手柄才有正确起点
+    if (dir.length() > 1e-4) {
+      shotHandle.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), dir.normalize())
+    }
     transform.attach(shotHandle)
   }
+  rebuildShotMarkers()
 }
 
 function updateShot() {
@@ -660,6 +760,11 @@ function updateShot() {
   saveShots()
   if (shotHandle) {
     shotHandle.position.set(...shot.position)
+    const dir = new THREE.Vector3(...shot.target).sub(new THREE.Vector3(...shot.position))
+    shotDistance = Math.max(0.5, dir.length())
+    if (dir.length() > 1e-4) {
+      shotHandle.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), dir.normalize())
+    }
   }
   rebuildShotMarkers()
 }
@@ -710,6 +815,16 @@ function applyShot(shot: ShotDef) {
 function deleteShot(id: string) {
   shots.value = shots.value.filter((item) => item.id !== id)
   saveShots()
+  if (selectedShot.value?.id === id) {
+    selectedShot.value = null
+    if (transform) {
+      transform.detach()
+    }
+    if (selectionRing) {
+      selectionRing.visible = false
+    }
+  }
+  rebuildShotMarkers()
 }
 
 function init() {
@@ -778,16 +893,36 @@ function init() {
     }
     const shot = selectedShot.value
     shot.position = [shotHandle.position.x, shotHandle.position.y, shotHandle.position.z]
-    cameraRig.position.set(...shot.position)
-    applyCameraRig()
+    // 旋转手柄同样要写回：原来只读 position，切到「旋转」转动机位根本没有效果。
+    // 朝向 = 手柄的 -Z（相机看向的方向），距离沿用选中时的机位-注视点距离。
+    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(shotHandle.quaternion)
+    shot.target = [
+      shot.position[0] + forward.x * shotDistance,
+      shot.position[1] + forward.y * shotDistance,
+      shot.position[2] + forward.z * shotDistance
+    ]
+    if (selectionRing) {
+      selectionRing.position.set(shot.position[0], 0.02, shot.position[2])
+    }
     saveShots()
     rebuildShotMarkers()
   }
 
   transform.addEventListener('objectChange', onGizmoChange)
   transform.addEventListener('dragging-changed', (event) => {
+    const dragging = (event as unknown as { value: boolean }).value
     if (orbit) {
-      orbit.enabled = !(event as unknown as { value: boolean }).value
+      orbit.enabled = !dragging
+    }
+    // 开始拖的那一刻记快照：撤销回到「拖动之前」，而不是拖到一半
+    if (dragging) {
+      pushHistory()
+    } else if (snapToGrid.value) {
+      const object = (transform as unknown as { object?: THREE.Object3D } | null)?.object
+      if (object && object !== shotHandle) {
+        applySnap(object)
+        bumpObjects()
+      }
     }
   })
   scene.add(transform as unknown as THREE.Object3D)
@@ -910,7 +1045,35 @@ function pickObject(event: PointerEvent): THREE.Object3D | null {
   )
   raycaster.setFromCamera(pointer, orbitCamera)
   const hits = raycaster.intersectObjects(objects, true)
-  return hits.map((item) => rootOf(item.object)).find((item) => item && objects.includes(item)) ?? null
+  return (
+    hits
+      .map((item) => rootOf(item.object))
+      .find((item) => item && objects.includes(item) && !item.userData.stage3d?.locked) ?? null
+  )
+}
+
+/** 场景里点中机位标记：返回机位 id（机位不在 objects 里，要单独拾取）。 */
+function pickShot(event: PointerEvent): string | null {
+  if (!raycaster || !orbitCamera || !renderer || !shotMarkers) {
+    return null
+  }
+  const rect = renderer.domElement.getBoundingClientRect()
+  const pointer = new THREE.Vector2(
+    ((event.clientX - rect.left) / rect.width) * 2 - 1,
+    -((event.clientY - rect.top) / rect.height) * 2 + 1
+  )
+  raycaster.setFromCamera(pointer, orbitCamera)
+  const hits = raycaster.intersectObjects(shotMarkers.children, true)
+  for (const hit of hits) {
+    let node: THREE.Object3D | null = hit.object
+    while (node && !node.userData.shotId) {
+      node = node.parent
+    }
+    if (node?.userData.shotId) {
+      return String(node.userData.shotId)
+    }
+  }
+  return null
 }
 
 function onWheel(event: WheelEvent) {
@@ -933,6 +1096,15 @@ function onPointerDown(event: PointerEvent) {
   if ((transform as unknown as { dragging?: boolean } | null)?.dragging) {
     return
   }
+  // 先看有没有点中机位标记：机位不在 objects 里，原来看不到也选不中
+  const shotId = pickShot(event)
+  if (shotId) {
+    const target = shots.value.find((item) => item.id === shotId)
+    if (target) {
+      selectShot(target)
+      return
+    }
+  }
   const hit = pickObject(event)
   if (hit && hit === selected.value && raycaster && orbitCamera && renderer) {
     // 已选中的角色/物体：按住直接拖，沿地面移动
@@ -943,6 +1115,7 @@ function onPointerDown(event: PointerEvent) {
     )
     raycaster.setFromCamera(pointer, orbitCamera)
     if (raycaster.ray.intersectPlane(dragPlane, dragStartPoint)) {
+      pushHistory()
       dragStartPos.copy(hit.position)
       dragTarget = hit
       if (orbit) {
@@ -973,8 +1146,13 @@ function onPointerMove(event: PointerEvent) {
   raycaster.setFromCamera(pointer, orbitCamera)
   if (raycaster.ray.intersectPlane(dragPlane, dragPoint)) {
     // 相对按下点位移：轻点手抖不会把角色瞬移到远处
-    const x = Math.max(-40, Math.min(40, dragStartPos.x + (dragPoint.x - dragStartPoint.x)))
-    const z = Math.max(-40, Math.min(40, dragStartPos.z + (dragPoint.z - dragStartPoint.z)))
+    let x = Math.max(-40, Math.min(40, dragStartPos.x + (dragPoint.x - dragStartPoint.x)))
+    let z = Math.max(-40, Math.min(40, dragStartPos.z + (dragPoint.z - dragStartPoint.z)))
+    if (snapToGrid.value) {
+      const step = 0.25
+      x = Math.round(x / step) * step
+      z = Math.round(z / step) * step
+    }
     dragTarget.position.x = x
     dragTarget.position.z = z
     if (selectionRing) {
@@ -1130,9 +1308,18 @@ function rebuildShotMarkers() {
     marker.add(label)
     const body = new THREE.Mesh(
       new THREE.BoxGeometry(0.1, 0.07, 0.06),
-      new THREE.MeshBasicMaterial({ color: 0xffb020 })
+      new THREE.MeshBasicMaterial({ color: shot.id === selectedShot.value?.id ? 0x3ddc97 : 0xffb020 })
     )
     marker.add(body)
+    // 透明拾取盒：原来的机身只有 0.1×0.07 米，鼠标几乎点不中，
+    // 场景里就一直选不中机位（只能从左侧列表点）
+    const hitBox = new THREE.Mesh(
+      new THREE.BoxGeometry(0.34, 0.34, 0.34),
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+    )
+    hitBox.userData.shotId = shot.id
+    marker.add(hitBox)
+    marker.userData.shotId = shot.id
     const lens = new THREE.Mesh(
       new THREE.ConeGeometry(0.03, 0.06, 8),
       new THREE.MeshBasicMaterial({ color: 0xffb020 })
@@ -2043,6 +2230,7 @@ function applyPersonRot(object: THREE.Object3D, rot: PersonRot) {
 
 function addPerson(gender: 'male' | 'female', position?: [number, number, number], rotationY = 0,
                      pose: PersonPose = 'stand', build: PersonBuild = 'standard') {
+  pushHistory()
   // 默认蓝色（LibTV 风格），第二个红、之后交替（可在右侧属性里改）
   const count = objects.filter((item) => item.userData.stage3d?.kind === 'person').length
   const color = count % 2 === 0 ? 0x4b7bec : 0xd94f4a
@@ -2061,6 +2249,7 @@ function addPerson(gender: 'male' | 'female', position?: [number, number, number
 }
 
 function addCrowd() {
+  pushHistory()
   for (let row = 0; row < 3; row += 1) {
     for (let col = 0; col < 3; col += 1) {
       const gender = row % 2 === 0 ? 'male' : 'female'
@@ -2084,6 +2273,7 @@ function createShape(kind: 'box' | 'cylinder' | 'sphere', color: number) {
 }
 
 function addShape(kind: 'box' | 'cylinder' | 'sphere') {
+  pushHistory()
   const mesh = createShape(kind, 0x6f7682)
   mesh.userData.stage3d = { kind, color: '#6f7682' }
   const [x, , z] = nextSpawnPosition()
@@ -2132,6 +2322,63 @@ function createProp(prop: string) {
       box(4, 1, 1.8, 0, 0.6, 0)
       box(2.2, 0.7, 1.6, 0, 1.45, 0)
       break
+    case 'chair':
+      box(0.5, 0.06, 0.5, 0, 0.45, 0)
+      box(0.5, 0.5, 0.05, 0, 0.7, -0.22)
+      box(0.05, 0.45, 0.05, -0.2, 0.22, -0.2)
+      box(0.05, 0.45, 0.05, 0.2, 0.22, -0.2)
+      box(0.05, 0.45, 0.05, -0.2, 0.22, 0.2)
+      box(0.05, 0.45, 0.05, 0.2, 0.22, 0.2)
+      break
+    case 'sofa':
+      box(2.2, 0.35, 0.9, 0, 0.22, 0)
+      box(2.2, 0.55, 0.22, 0, 0.6, -0.34)
+      box(0.2, 0.5, 0.9, -1, 0.35, 0)
+      box(0.2, 0.5, 0.9, 1, 0.35, 0)
+      break
+    case 'table':
+      box(1.1, 0.06, 1.1, 0, 0.72, 0)
+      box(0.06, 0.7, 0.06, -0.48, 0.35, -0.48)
+      box(0.06, 0.7, 0.06, 0.48, 0.35, -0.48)
+      box(0.06, 0.7, 0.06, -0.48, 0.35, 0.48)
+      box(0.06, 0.7, 0.06, 0.48, 0.35, 0.48)
+      break
+    case 'streetlamp':
+      box(0.08, 4, 0.08, 0, 2, 0)
+      box(0.9, 0.08, 0.08, 0.45, 3.95, 0)
+      box(0.3, 0.12, 0.24, 0.85, 3.88, 0)
+      break
+    case 'trash':
+      box(0.4, 0.7, 0.4, 0, 0.35, 0)
+      break
+    case 'tree':
+      box(0.16, 1.6, 0.16, 0, 0.8, 0)
+      box(1.1, 1.2, 1.1, 0, 2.1, 0)
+      break
+    case 'bush':
+      box(0.9, 0.6, 0.9, 0, 0.3, 0)
+      break
+    case 'rock':
+      box(0.8, 0.5, 0.7, 0, 0.25, 0)
+      break
+    case 'column':
+      box(0.4, 3, 0.4, 0, 1.5, 0)
+      break
+    case 'stairs':
+      for (let i = 0; i < 5; i += 1) {
+        box(1.2, 0.16, 0.3, 0, 0.08 + i * 0.16, i * 0.3)
+      }
+      break
+    case 'bench':
+      box(1.6, 0.08, 0.45, 0, 0.45, 0)
+      box(0.08, 0.45, 0.45, -0.7, 0.22, 0)
+      box(0.08, 0.45, 0.45, 0.7, 0.22, 0)
+      break
+    case 'bicycle':
+      box(0.06, 0.9, 0.06, -0.4, 0.55, 0)
+      box(0.06, 0.9, 0.06, 0.4, 0.55, 0)
+      box(1.0, 0.06, 0.06, 0, 0.75, 0)
+      break
     default:
       box(1, 1, 1, 0, 0.5, 0)
   }
@@ -2139,6 +2386,7 @@ function createProp(prop: string) {
 }
 
 function addProp(prop: string, position?: [number, number, number], rotationY = 0) {
+  pushHistory()
   const group = createProp(prop)
   group.position.set(...(position ?? nextSpawnPosition()))
   group.rotation.y = rotationY
@@ -2234,6 +2482,7 @@ function nextObjectName(kind: string) {
 }
 
 function removeSelected() {
+  pushHistory()
   if (selectedShot.value) {
     return
   }
@@ -2259,6 +2508,7 @@ function removeSelected() {
 }
 
 function clearObjects() {
+  pushHistory()
   select(null)
   for (const object of [...objects]) {
     removeSelectedByObject(object)
@@ -2314,6 +2564,7 @@ const SCENE_TEMPLATES: Array<{ id: string; label: string }> = [
 ]
 
 function applyTemplate(id: string) {
+  pushHistory()
   clearObjects()
   const place = (): void => undefined
   switch (id) {
@@ -2628,6 +2879,114 @@ async function restoreStage(data: Stage3DData) {
   select(null)
 }
 
+/* ---------- 撤销 / 复制粘贴 / 锁定 / 网格吸附 ---------- */
+/** 撤销栈：存整场快照（角色带姿势、机位都在里面）。场景不大，比逐操作反向补丁稳。 */
+const history = ref<Stage3DData[]>([])
+const HISTORY_MAX = 30
+/** 撤销/恢复期间不再记快照，否则撤销本身会被记成一步。 */
+let restoring = false
+
+function pushHistory() {
+  if (restoring || !scene) {
+    return
+  }
+  try {
+    history.value.push(JSON.parse(JSON.stringify(serializeStage())) as Stage3DData)
+    if (history.value.length > HISTORY_MAX) {
+      history.value.shift()
+    }
+  } catch {
+    // 序列化失败不阻塞操作
+  }
+}
+
+async function undo() {
+  if (!history.value.length) {
+    ElMessage.info('没有可撤销的操作')
+    return
+  }
+  const prev = history.value.pop()
+  if (!prev) {
+    return
+  }
+  restoring = true
+  try {
+    await restoreStage(prev)
+  } finally {
+    restoring = false
+  }
+}
+
+/** 剪贴板：只存序列化结果，粘贴时重建（骨骼/几何不能直接 clone）。 */
+const clipboard = ref<Stage3DData['objects'][number] | null>(null)
+
+function copySelected() {
+  if (!selected.value) {
+    ElMessage.info('先选中一个对象')
+    return
+  }
+  clipboard.value = JSON.parse(JSON.stringify(serializeObject(selected.value))) as Stage3DData['objects'][number]
+  ElMessage.success('已复制')
+}
+
+function pasteClipboard() {
+  const item = clipboard.value
+  if (!item || !scene) {
+    ElMessage.info('剪贴板是空的')
+    return
+  }
+  pushHistory()
+  const cloned = JSON.parse(JSON.stringify(item)) as Stage3DData['objects'][number]
+  // 错开一点，避免和原件完全重合看不出来
+  cloned.position = [cloned.position[0] + 0.6, cloned.position[1], cloned.position[2] + 0.6]
+  cloned.name = `${cloned.name ?? '对象'} 副本`
+  if (cloned.kind === 'model' && cloned.url) {
+    void addModel(cloned.url, cloned.name ?? '模型', {
+      position: cloned.position,
+      rotation: cloned.rotation,
+      scale: cloned.scale
+    })
+    return
+  }
+  const object = buildObject(cloned)
+  if (!object) {
+    return
+  }
+  objects.push(object)
+  scene.add(object)
+  select(object)
+  bumpObjects()
+  ElMessage.success('已粘贴')
+}
+
+/** 锁定：锁定后点不中、拖不动，防止误碰（摆好机位/站位后用）。 */
+function toggleLock() {
+  const object = selected.value
+  if (!object) {
+    return
+  }
+  const locked = !object.userData.stage3d?.locked
+  if (locked && transform) {
+    transform.detach()
+  }
+  object.userData.stage3d = { ...(object.userData.stage3d ?? {}), locked }
+  ElMessage.success(locked ? '已锁定' : '已解锁')
+}
+
+/** 网格吸附：拖动后把水平位置对齐到 0.25 米，摆位不再歪。 */
+const snapToGrid = ref(false)
+/** 机位视角的构图三分线开关 */
+const showGuides = ref(true)
+
+function applySnap(object: THREE.Object3D) {
+  if (!snapToGrid.value) {
+    return
+  }
+  const step = 0.25
+  object.position.x = Math.round(object.position.x / step) * step
+  object.position.z = Math.round(object.position.z / step) * step
+}
+
 function saveStage() {
   emit('save', serializeStage())
 }
@@ -2869,6 +3228,55 @@ function capture() {
   emit('capture', { blob, name: `3D 导演台 ${stamp}.png` })
 }
 
+/**
+ * 12 大视角截图：以场景中心为圆心、绕一圈每 30° 渲一张。
+ * 找不到角色/道具时退回原点，保证总有东西可拍。
+ */
+function capture12Views() {
+  if (!cameraRig) {
+    return
+  }
+  const center = new THREE.Vector3()
+  let count = 0
+  for (const object of objects) {
+    if (object.userData.stage3d?.kind === 'model' || object.userData.stage3d?.kind === 'person') {
+      center.add(object.position)
+      count += 1
+    }
+  }
+  if (count === 0 && objects.length) {
+    for (const object of objects) {
+      center.add(object.position)
+      count += 1
+    }
+  }
+  if (count > 0) {
+    center.divideScalar(count)
+  }
+  const radius = 6
+  const height = 1.8
+  const saved = cameraRig.position.clone()
+  const savedTarget = cameraRig.target.clone()
+  for (let i = 0; i < 12; i += 1) {
+    const angle = (i / 12) * Math.PI * 2
+    cameraRig.position.set(
+      center.x + Math.cos(angle) * radius,
+      height,
+      center.z + Math.sin(angle) * radius
+    )
+    cameraRig.target.set(center.x, 1, center.z)
+    applyCameraRig()
+    const blob = renderShotBlob(`视角${i + 1}`, currentRatio())
+    if (blob) {
+      emit('capture', { blob, name: `3D 视角${i + 1}.png` })
+    }
+  }
+  cameraRig.position.copy(saved)
+  cameraRig.target.copy(savedTarget)
+  applyCameraRig()
+  ElMessage.success('已生成 12 个视角')
+}
+
 /** 机位库批量截图：每个机位渲一张，父组件逐个插入画布。 */
 function captureAll() {
   if (!shots.value.length) {
@@ -2884,8 +3292,68 @@ function captureAll() {
   }
 }
 
+/** 快捷键（LibTV 同款）：1 正面 / 7 俯视 / 0 重置视角 / Del 删除 / Ctrl+Z 撤销 / Ctrl+D 复制。 */
+function onKeyDown(event: KeyboardEvent) {
+  const tag = (event.target as HTMLElement | null)?.tagName?.toLowerCase()
+  if (tag === 'input' || tag === 'textarea') {
+    return
+  }
+  const mod = event.metaKey || event.ctrlKey
+  if (mod && event.key.toLowerCase() === 'z') {
+    event.preventDefault()
+    void undo()
+    return
+  }
+  if (mod && event.key.toLowerCase() === 'd') {
+    event.preventDefault()
+    copySelected()
+    pasteClipboard()
+    return
+  }
+  if (event.key === 'Delete' || event.key === 'Backspace') {
+    if (selected.value || selectedShot.value) {
+      event.preventDefault()
+      if (selectedShot.value) {
+        deleteShot(selectedShot.value.id)
+      } else {
+        removeSelected()
+      }
+    }
+    return
+  }
+  if (event.key === '1') {
+    frontView()
+  } else if (event.key === '7') {
+    topView()
+  } else if (event.key === '0') {
+    resetView()
+  }
+}
+
+/** 正面视角 / 俯视视角（快捷键用，和 LibTV 一致）。 */
+function frontView() {
+  if (!orbit || !orbitCamera) {
+    return
+  }
+  orbitCamera.position.set(0, 1.6, 7)
+  orbit.target.set(0, 1, 0)
+  orbit.update()
+  viewMode.value = 'director'
+}
+
+function topView() {
+  if (!orbit || !orbitCamera) {
+    return
+  }
+  orbitCamera.position.set(0, 9, 0.01)
+  orbit.target.set(0, 0.5, 0)
+  orbit.update()
+  viewMode.value = 'director'
+}
+
 onMounted(() => {
   init()
+  window.addEventListener('keydown', onKeyDown)
   void ensurePersonTemplate()
   // 新建导演台：等骨骼模型加载完再放默认角色（否则会回退成几何素模）
   void (async () => {
@@ -2912,6 +3380,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeyDown)
   cancelAnimationFrame(animation)
   observer?.disconnect()
   renderer?.domElement.removeEventListener('wheel', onWheel)
@@ -3045,9 +3514,21 @@ const PROPS: Array<{ id: string; label: string }> = [
   { id: 'wall', label: '墙' },
   { id: 'door', label: '门' },
   { id: 'window', label: '窗' },
-  { id: 'desk', label: '桌' },
+  { id: 'desk', label: '书桌' },
+  { id: 'table', label: '圆桌' },
+  { id: 'chair', label: '椅子' },
+  { id: 'sofa', label: '沙发' },
+  { id: 'bench', label: '长椅' },
   { id: 'bed', label: '床' },
-  { id: 'car', label: '车' }
+  { id: 'car', label: '轿车' },
+  { id: 'bicycle', label: '自行车' },
+  { id: 'tree', label: '大树' },
+  { id: 'bush', label: '灌木' },
+  { id: 'rock', label: '石头' },
+  { id: 'column', label: '柱子' },
+  { id: 'streetlamp', label: '路灯' },
+  { id: 'trash', label: '垃圾桶' },
+  { id: 'stairs', label: '楼梯' }
 ]
 
 function applyPreset(preset: { id: string; label?: string; x?: number; y?: number; z?: number; fov?: number; roll?: number }) {
@@ -3123,6 +3604,7 @@ function renameSelected(event: Event) {
 }
 
 function setAxis(kind: 'position' | 'rotation' | 'scale', axis: 'x' | 'y' | 'z', event: Event) {
+  pushHistory()
   const object = selected.value
   if (!object) {
     return
@@ -3140,6 +3622,7 @@ function setAxis(kind: 'position' | 'rotation' | 'scale', axis: 'x' | 'y' | 'z',
 }
 
 function setUniformScale(event: Event) {
+  pushHistory()
   const object = selected.value
   if (!object) {
     return
@@ -3380,6 +3863,32 @@ function setUniformScale(event: Event) {
   color: #6f7582;
   font-size: 11.5px;
   line-height: 1.55;
+}
+
+.d3-guide {
+  position: absolute;
+  background: rgba(255, 255, 255, 0.22);
+  pointer-events: none;
+}
+
+.d3-guide.v {
+  top: 0;
+  width: 1px;
+  height: 100%;
+}
+
+.d3-guide.h {
+  left: 0;
+  height: 1px;
+  width: 100%;
+}
+
+.d3-badge {
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.16);
+  font-size: 10px;
 }
 
 .d3-credit {
