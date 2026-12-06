@@ -235,7 +235,12 @@ export class CanvasCollab {
         // 服务端 seq 回退＝服务端重启或房间被回收后重建：旧 seq 空间作废，
         // 不能再 Math.max 留住大值（那样重连永远带超大 since，既不补发也不 resync）。
         const regressed = serverSeq < this.appliedSeq
-        this.appliedSeq = regressed ? serverSeq : Math.max(this.appliedSeq, serverSeq)
+        // 只有「首次进房」和「整图对齐」才把游标直接推到服务端 seq。
+        // 断线重连（带 since 进来、服务端会紧接着补发 since+1..serverSeq）绝对不能提前推：
+        // 一旦推上去，补发的 op 会被当成「已应用」丢掉，断线期间别人的编辑就永久缺失。
+        if (this.appliedSeq === 0 || regressed || payload.resync) {
+          this.appliedSeq = serverSeq
+        }
         this.clearPendingOps()
         this.roleValue = payload.role || this.roleValue
         this.emitPeers()

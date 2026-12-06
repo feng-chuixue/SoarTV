@@ -541,7 +541,8 @@ public class CanvasCollabHub {
     }
 
     /** 收到任何消息都算一次心跳，用来清理“拔网线”留下的幽灵成员。 */
-    public void touch(Long canvasId, String clientId) {        Room room = rooms.get(canvasId);
+    public void touch(Long canvasId, String clientId) {
+        Room room = rooms.get(canvasId);
         Member member = room == null ? null : room.members.get(clientId);
         if (member != null) {
             member.lastSeen = System.currentTimeMillis();

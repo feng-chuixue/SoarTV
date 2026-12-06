@@ -1,5 +1,5 @@
 {
-  "version": "2.2.232",
-  "notes": "修复导演台人物手臂被抬平（角度单位错误）；修复协同断线重连补发；生成前拦截缺失素材",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.232.zip"
+  "version": "2.2.233",
+  "notes": "导演台全部姿势修正（模型朝向差90°导致前后/左右反）；修复断线重连丢编辑；重复添加成员不再踢人",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.233.zip"
 }

@@ -41,7 +41,8 @@
                   {{ updateAvailable ? '重启更新' : '检查更新' }}
                   <span v-if="updateAvailable" class="dot" />
                 </el-dropdown-item>
-                <el-dropdown-item divided command="logout">退出登录</el-dropdown-item>
+                <el-dropdown-item divided command="profile">个人中心</el-dropdown-item>
+                <el-dropdown-item command="logout">退出登录</el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
@@ -129,6 +130,9 @@ async function handleCommand(command: string) {
   }
   if (command === 'update') {
     await checkUpdate()
+  }
+  if (command === 'profile') {
+    router.push('/profile').catch(() => {})
   }
 }
 

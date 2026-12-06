@@ -139,7 +139,8 @@ public class RemoteJobMirror {
     }
 
     /** 同一画布同一节点上还没结束的镜像（终态之后再来事件就当新任务）。 */
-    private GenerationJob findOpen(Long canvasId, String nodeKey) {        return jobMapper.selectOne(new LambdaQueryWrapper<GenerationJob>()
+    private GenerationJob findOpen(Long canvasId, String nodeKey) {
+        return jobMapper.selectOne(new LambdaQueryWrapper<GenerationJob>()
                 .eq(GenerationJob::getCanvasId, canvasId)
                 .eq(GenerationJob::getNodeKey, nodeKey)
                 .eq(GenerationJob::getRemote, 1)

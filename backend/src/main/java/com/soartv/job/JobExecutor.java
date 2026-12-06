@@ -414,7 +414,11 @@ public class JobExecutor {
         List<String> images = new java.util.ArrayList<>();
         java.nio.file.Path root = storageService.root();
         for (Object item : items) {
-            String url = item instanceof Map<?, ?> map ? String.valueOf(map.get("url")) : String.valueOf(item);
+            // 用 stringValue 而不是 String.valueOf(map.get("url"))：后者在没有 url 键时
+            // 得到字符串 "null"，会走到下面的「地址不可用」分支报一个假错误
+            String url = item instanceof Map<?, ?> map
+                    ? stringValue(map.get("url"), map.get("value"))
+                    : String.valueOf(item);
             String name = item instanceof Map<?, ?> map ? stringValue(map.get("name"), map.get("title")) : "";
             String label = name.isBlank() ? "参考素材" : "参考素材「" + name + "」";
             if (url == null || url.isBlank()) {

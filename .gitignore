@@ -32,3 +32,9 @@ frontend/src-tauri/bin/
 
 # 热更包本地产物（发版时上传七牛，manifest 指向云端）
 deploy/update/webui.zip
+
+# 本地调试产物（模型/视频/参数转储/pnpm 缓存）
+.body.params.images
+c1a9d59d.mp4
+user.fbx
+.pnpm-store/

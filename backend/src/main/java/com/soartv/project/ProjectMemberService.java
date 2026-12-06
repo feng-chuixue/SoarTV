@@ -89,11 +89,14 @@ public class ProjectMemberService {
                 .eq(ProjectMember::getUserId, target.getId())
                 .last("limit 1"));
         if (existing != null) {
+            boolean roleChanged = !role.equals(existing.getRole());
             existing.setRole(role);
             memberMapper.updateById(existing);
-            // 复用分支同样是「角色变更」：不踢连接的话，长连接里的 role 还是握手时的旧值，
-            // 被降成 VIEWER 的人仍然能继续写（Hub 只按 Member.role 拦截）。
-            collabHub.evictUser(projectId, target.getId(), "你在项目里的角色已变更，请重新进入画布");
+            // 角色真变了才踢：长连接里的 role 是握手时的旧值，不踢的话被降成 VIEWER 还能继续写。
+            // 但重复「添加成员」而角色没变时没有任何理由踢人 —— 那会让正在画布上编辑的人无故掉线。
+            if (roleChanged) {
+                collabHub.evictUser(projectId, target.getId(), "你在项目里的角色已变更，请重新进入画布");
+            }
             return viewOf(target.getId(), role, Map.of(target.getId(), target), existing);
         }
         ProjectMember member = new ProjectMember();
