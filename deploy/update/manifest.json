@@ -1,5 +1,5 @@
 {
-  "version": "2.2.192",
-  "notes": "3D 导演台姿势按 LibTV 列表逐个重映射：骨骼改用世界轴旋转计算（腿臂前摆/外展/前倾/点头等）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.192.zip"
+  "version": "2.2.193",
+  "notes": "3D 导演台上传模型支持 fbx（FBXLoader），静态模型可摆位/缩放/旋转",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.193.zip"
 }

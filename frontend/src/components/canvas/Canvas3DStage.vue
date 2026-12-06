@@ -58,9 +58,9 @@
         <template v-else-if="activeTab === 'role'">
           <h4>添加角色</h4>
           <button type="button" class="d3-btn" :disabled="modelUploading" @click="modelInput?.click()">
-            <el-icon :size="14"><Upload /></el-icon> {{ modelUploading ? '上传中…' : '本地上传' }}
+            <el-icon :size="14"><Upload /></el-icon> {{ modelUploading ? '上传中…' : '本地上传（glb / gltf / fbx）' }}
           </button>
-          <input ref="modelInput" type="file" accept=".glb,.gltf" hidden @change="onModelPicked" />
+          <input ref="modelInput" type="file" accept=".glb,.gltf,.fbx" hidden @change="onModelPicked" />
           <button
             v-for="item in ROLE_PRESETS"
             :key="item.id"
@@ -253,6 +253,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js'
+import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js'
 import { agentApi, assetApi } from '@/api'
 import { ElMessage } from 'element-plus'
 import type { Stage3DData } from './actions'
@@ -1633,8 +1634,12 @@ async function addModel(url: string, name: string, restore?: { position: [number
   if (!scene) {
     return
   }
-  const gltf = await modelLoader.loadAsync(url)
-  const model = gltf.scene
+  let model: THREE.Object3D
+  if (/\.fbx(\?|$)/i.test(url)) {
+    model = await new FBXLoader().loadAsync(url)
+  } else {
+    model = (await modelLoader.loadAsync(url)).scene
+  }
   // 按包围盒缩放到 1.8m 高，放到地面
   const box = new THREE.Box3().setFromObject(model)
   const size = new THREE.Vector3()
