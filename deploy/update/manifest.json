@@ -1,5 +1,5 @@
 {
-  "version": "2.2.207",
-  "notes": "修复 41 骨模型与网格错位（脚底归零）、角色消失问题",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.207.zip"
+  "version": "2.2.208",
+  "notes": "导演台新增机位可视化（相机图标+名称+取景框）与画幅比例预览框",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.208.zip"
 }

@@ -148,6 +148,7 @@
         <div ref="host" class="d3-host" />
         <button type="button" class="d3-reset" title="重置视角" @click="resetView">⟲</button>
         <div class="d3-viewlabel">{{ viewMode === 'director' ? '导演视角' : '机位视角' }}</div>
+        <div v-if="aspect !== 'auto'" class="d3-frame" :style="frameStyle" />
       </div>
 
       <aside class="d3-props">
@@ -843,6 +844,93 @@ function updateBoneVisuals() {
 }
 
 /** 选中人物时按需显示骨骼（粗线 + 关节球，不受模型遮挡）。 */
+/** 生成文字标签 Sprite（相机图标/机位名）。 */
+function makeLabelSprite(text: string, color = '#ffb020'): THREE.Sprite {
+  const canvas = document.createElement('canvas')
+  canvas.width = 512
+  canvas.height = 128
+  const ctx = canvas.getContext('2d')!
+  ctx.fillStyle = 'rgba(20,22,28,0.85)'
+  ctx.beginPath()
+  ctx.roundRect(0, 20, 512, 88, 20)
+  ctx.fill()
+  ctx.fillStyle = color
+  ctx.font = 'bold 44px system-ui, -apple-system, sans-serif'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(text, 256, 64)
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
+  const material = new THREE.SpriteMaterial({ map: texture, depthTest: false, transparent: true })
+  const sprite = new THREE.Sprite(material)
+  sprite.scale.set(1.6, 0.4, 1)
+  return sprite
+}
+
+let shotMarkers: THREE.Group | null = null
+
+/** 在场景里给每个机位画相机图标 + 名称 + 取景框。 */
+function rebuildShotMarkers() {
+  if (shotMarkers) {
+    scene?.remove(shotMarkers)
+    shotMarkers.traverse((child) => {
+      const mesh = child as THREE.Mesh
+      mesh.geometry?.dispose?.()
+      if (!Array.isArray(mesh.material) && mesh.material) {
+        mesh.material.dispose()
+      }
+    })
+    shotMarkers = null
+  }
+  if (!scene) {
+    return
+  }
+  const group = new THREE.Group()
+  for (const shot of shots.value) {
+    const marker = new THREE.Group()
+    marker.position.set(...shot.position)
+    const dir = new THREE.Vector3(...shot.target).sub(marker.position).normalize()
+    marker.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), dir)
+    // 名称标签
+    const label = makeLabelSprite(`🎥 ${shot.name}`)
+    label.position.set(0, 0.35, 0)
+    marker.add(label)
+    // 取景框（机位前方 1.4m，16:9）
+    const h = 0.55
+    const w = (h * 16) / 9
+    const z = -1.4
+    const points = [
+      new THREE.Vector3(-w / 2, -h / 2, z),
+      new THREE.Vector3(w / 2, -h / 2, z),
+      new THREE.Vector3(w / 2, h / 2, z),
+      new THREE.Vector3(-w / 2, h / 2, z)
+    ]
+    const frame = new THREE.LineLoop(
+      new THREE.BufferGeometry().setFromPoints(points),
+      new THREE.LineBasicMaterial({ color: 0xffb020, transparent: true, opacity: 0.85 })
+    )
+    marker.add(frame)
+    // 相机小图标：方块 + 镜头锥
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.12, 0.1),
+      new THREE.MeshBasicMaterial({ color: 0xffb020 })
+    )
+    marker.add(body)
+    const lens = new THREE.Mesh(
+      new THREE.ConeGeometry(0.05, 0.1, 8),
+      new THREE.MeshBasicMaterial({ color: 0xffb020 })
+    )
+    lens.rotation.x = Math.PI / 2
+    lens.position.set(0, 0, -0.12)
+    marker.add(lens)
+    group.add(marker)
+  }
+  scene.add(group)
+  shotMarkers = group
+}
+
+watch(shots, () => rebuildShotMarkers(), { deep: true })
+
 function refreshSkeletonHelper() {
   clearBoneVisuals()
   const object = selected.value
@@ -2577,6 +2665,11 @@ function ratioBoxStyle(id: string) {
   return { width: `${Math.max(8, Math.round(max * ratio))}px`, height: `${max}px` }
 }
 
+const frameStyle = computed(() => {
+  const ratio = currentRatio()
+  return ratio > 0 ? { aspectRatio: String(ratio), height: '82%' } : undefined
+})
+
 function currentRatio(): number {
   return ASPECTS.find((item) => item.id === aspect.value)?.ratio ?? 0
 }
@@ -3049,6 +3142,17 @@ function setUniformScale(event: Event) {
 
 .d3-reset:hover {
   border-color: rgba(139, 92, 246, 0.7);
+}
+
+.d3-frame {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  border: 2px solid rgba(255, 255, 255, 0.55);
+  border-radius: 4px;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
 }
 
 .d3-viewlabel {
