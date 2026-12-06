@@ -1010,19 +1010,19 @@ function ensurePersonTemplate(): Promise<void> {
 }
 
 const BONE = {
-  hips: 'Hips',
-  spine: 'Spine',
-  chest: 'Spine1',
-  neck: 'Neck',
+  hips: 'Hip',
+  spine: 'Spine01',
+  chest: 'Spine02',
+  neck: 'NeckTwist01',
   head: 'Head',
-  legR: 'RightUpLeg',
-  kneeR: 'RightLeg',
-  legL: 'LeftUpLeg',
-  kneeL: 'LeftLeg',
-  armR: 'RightArm',
-  elbowR: 'RightForeArm',
-  armL: 'LeftArm',
-  elbowL: 'LeftForeArm'
+  legR: 'R_Thigh',
+  kneeR: 'R_Calf',
+  legL: 'L_Thigh',
+  kneeL: 'L_Calf',
+  armR: 'R_Upperarm',
+  elbowR: 'R_Forearm',
+  armL: 'L_Upperarm',
+  elbowL: 'L_Forearm'
 }
 
 const WORLD_AXES = {
@@ -1389,8 +1389,8 @@ function createPersonModel(gender: 'male' | 'female', color: number, pose: Perso
       }
       return lowest
     }
-    const feet = lowestOf(['LeftFoot', 'RightFoot'])
-    const knees = lowestOf(['LeftLeg', 'RightLeg'])
+    const feet = lowestOf(['L_Foot', 'R_Foot'])
+    const knees = lowestOf(['L_Calf', 'R_Calf'])
     const lowest = Math.min(feet, knees)
     if (Number.isFinite(lowest)) {
       // 骨骼在关节内部，留 5cm 让脚/膝贴地

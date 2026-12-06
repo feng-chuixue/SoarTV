@@ -1,5 +1,5 @@
 {
-  "version": "2.2.205",
-  "notes": "行走/跑步摆臂幅度收小：外展和前摆减弱，手臂贴近身体两侧",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.205.zip"
+  "version": "2.2.206",
+  "notes": "人模重绑 41 根 LibTV 同款骨架（Hip/Spine01/Spine02/Neck/Head/Clavicle/Upperarm/Forearm/Thigh/Calf/Foot+ToeBase+twist），姿势角度直接对齐 LibTV",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.206.zip"
 }
