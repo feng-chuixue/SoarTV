@@ -674,6 +674,9 @@ function resize() {
 let dragTarget: THREE.Object3D | null = null
 const dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
 const dragPoint = new THREE.Vector3()
+/** 按下时的地面交点与对象原位置：拖动按相对位移算，避免一点击就跳到很远。 */
+const dragStartPoint = new THREE.Vector3()
+const dragStartPos = new THREE.Vector3()
 
 function pickObject(event: PointerEvent): THREE.Object3D | null {
   if (!raycaster || !orbitCamera || !renderer) {
@@ -697,11 +700,20 @@ function onPointerDown(event: PointerEvent) {
     return
   }
   const hit = pickObject(event)
-  if (hit && hit === selected.value) {
+  if (hit && hit === selected.value && raycaster && orbitCamera && renderer) {
     // 已选中的角色/物体：按住直接拖，沿地面移动
-    dragTarget = hit
-    if (orbit) {
-      orbit.enabled = false
+    const rect = renderer.domElement.getBoundingClientRect()
+    const pointer = new THREE.Vector2(
+      ((event.clientX - rect.left) / rect.width) * 2 - 1,
+      -((event.clientY - rect.top) / rect.height) * 2 + 1
+    )
+    raycaster.setFromCamera(pointer, orbitCamera)
+    if (raycaster.ray.intersectPlane(dragPlane, dragStartPoint)) {
+      dragStartPos.copy(hit.position)
+      dragTarget = hit
+      if (orbit) {
+        orbit.enabled = false
+      }
     }
   }
 }
@@ -726,10 +738,13 @@ function onPointerMove(event: PointerEvent) {
   )
   raycaster.setFromCamera(pointer, orbitCamera)
   if (raycaster.ray.intersectPlane(dragPlane, dragPoint)) {
-    dragTarget.position.x = dragPoint.x
-    dragTarget.position.z = dragPoint.z
+    // 相对按下点位移：轻点手抖不会把角色瞬移到远处
+    const x = Math.max(-40, Math.min(40, dragStartPos.x + (dragPoint.x - dragStartPoint.x)))
+    const z = Math.max(-40, Math.min(40, dragStartPos.z + (dragPoint.z - dragStartPoint.z)))
+    dragTarget.position.x = x
+    dragTarget.position.z = z
     if (selectionRing) {
-      selectionRing.position.set(dragPoint.x, 0.02, dragPoint.z)
+      selectionRing.position.set(x, 0.02, z)
     }
   }
 }
