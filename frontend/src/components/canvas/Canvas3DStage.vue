@@ -649,10 +649,51 @@ function init() {
   observer = new ResizeObserver(() => resize())
   observer.observe(el)
 
+  /** 站立呼吸、行走/跑步循环摆臂摆腿（程序化微动作）。 */
+  const animatePeople = (time: number) => {
+    for (const object of objects) {
+      const meta = object.userData.stage3d as { kind?: string; pose?: string } | undefined
+      if (!meta || meta.kind !== 'person') {
+        continue
+      }
+      const pose = (meta.pose ?? 'stand') as PersonPose
+      if (pose !== 'walk' && pose !== 'run' && pose !== 'stand') {
+        continue
+      }
+      const body = object.children[0] as THREE.Group | undefined
+      if (!body) {
+        continue
+      }
+      const seed = (object.id % 97) / 97
+      const speed = pose === 'run' ? 7 : pose === 'walk' ? 4.5 : 1.2
+      const phase = time * speed + seed * Math.PI * 2
+      applyModelPose(object, body, pose, phase)
+      // 重新记录姿势基准，再叠加用户的滑块调节（避免每帧覆盖滑块）
+      const parts = object.userData.parts as
+        | { body: THREE.Group; torso: THREE.Object3D; head: THREE.Object3D }
+        | undefined
+      if (parts) {
+        object.userData.baseRot = {
+          body: parts.body.rotation.clone(),
+          torso: parts.torso.rotation.clone(),
+          head: parts.head.rotation.clone()
+        }
+      }
+      const rot = object.userData.stage3d?.rot as PersonRot | undefined
+      if (rot) {
+        applyPersonRot(object, rot)
+      }
+      const baseY = Number(object.userData.baseBodyY ?? 0)
+      const bob = pose === 'stand' ? Math.sin(phase * 2) * 0.006 : Math.abs(Math.sin(phase)) * 0.02
+      body.position.y = baseY + bob
+    }
+  }
+
   const tick = () => {
     animation = requestAnimationFrame(tick)
     orbit?.update()
     updateBoneVisuals()
+    animatePeople(performance.now() / 1000)
     if (renderer && scene) {
       renderer.render(scene, orbitCamera!)
     }
@@ -1191,11 +1232,12 @@ const LIBTV_POSES: Record<string, Record<string, number[]>> = {
 const LIBTV_DEG = Math.PI / 180
 
 /** 按 LibTV 的角度表应用姿势（模型 T-pose：先放下手臂再叠加 raise/straddle）。 */
-function applyLibTvPose(root: THREE.Object3D, body: THREE.Group, pose: PersonPose): boolean {
+function applyLibTvPose(root: THREE.Object3D, body: THREE.Group, pose: PersonPose, phase = 0): boolean {
   const table = LIBTV_POSES[pose]
   if (!table) {
     return false
   }
+  const swing = pose === 'run' ? 15 : pose === 'walk' ? 8 : 0
   const apply = (bone: string, values: number[] | undefined, signs: [number, number, number] = [1, 1, 1]) => {
     if (!values) {
       return
@@ -1225,7 +1267,8 @@ function applyLibTvPose(root: THREE.Object3D, body: THREE.Group, pose: PersonPos
   const arm = (side: 'L' | 'R', values: number[] | undefined, elbow: number[] | undefined) => {
     const armBone = side === 'L' ? BONE.armL : BONE.armR
     const elbowBone = side === 'L' ? BONE.elbowL : BONE.elbowR
-    const raise = (values?.[0] ?? 0) * LIBTV_DEG
+    const armSwing = swing ? (side === 'L' ? -Math.sin(phase) : Math.sin(phase)) * swing * 0.8 : 0
+    const raise = ((values?.[0] ?? 0) + armSwing) * LIBTV_DEG
     const straddle = (values?.[1] ?? 0) * LIBTV_DEG
     const drop = side === 'L' ? -1.5 : 1.5
     const zAngle = side === 'L' ? drop + straddle : drop - straddle
@@ -1248,7 +1291,8 @@ function applyLibTvPose(root: THREE.Object3D, body: THREE.Group, pose: PersonPos
     const legBone = side === 'L' ? BONE.legL : BONE.legR
     const kneeBone = side === 'L' ? BONE.kneeL : BONE.kneeR
     if (values) {
-      poseBoneWorld(root, legBone, 'x', -values[0] * LIBTV_DEG)
+      const raise = values[0] + (swing ? (side === 'L' ? Math.sin(phase) : -Math.sin(phase)) * swing : 0)
+      poseBoneWorld(root, legBone, 'x', -raise * LIBTV_DEG)
       if (values.length > 1) {
         poseBoneWorld(root, legBone, 'z', (side === 'L' ? 1 : -1) * values[1] * LIBTV_DEG)
       }
@@ -1265,7 +1309,7 @@ function applyLibTvPose(root: THREE.Object3D, body: THREE.Group, pose: PersonPos
   return true
 }
 
-function applyModelPose(root: THREE.Object3D, body: THREE.Group, pose: PersonPose) {
+function applyModelPose(root: THREE.Object3D, body: THREE.Group, pose: PersonPose, phase = 0) {
   // 世界轴约定：模型面向 +Z，腿/臂自然向下。
   // 腿臂前摆 = 绕 X 负角度；前倾 = 绕 X 正角度；外展/举高 = 绕 Z（右正左负）。
   root.traverse((child) => {
@@ -1276,7 +1320,7 @@ function applyModelPose(root: THREE.Object3D, body: THREE.Group, pose: PersonPos
       }
     }
   })
-  if (applyLibTvPose(root, body, pose)) {
+  if (applyLibTvPose(root, body, pose, phase)) {
     return
   }
   // 模型是 T-pose：除 T 型外，先把双臂绕 Z 放下，再叠加姿势角度
@@ -1505,6 +1549,7 @@ function createPersonModel(gender: 'male' | 'female', color: number, pose: Perso
     build,
     rot: rot ?? defaultRot()
   }
+  group.userData.baseBodyY = bodyGroup.position.y
   applyPersonRot(group, group.userData.stage3d.rot)
   return group
 }

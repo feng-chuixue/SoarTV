@@ -1,5 +1,5 @@
 {
-  "version": "2.2.208",
-  "notes": "导演台新增机位可视化（相机图标+名称+取景框）与画幅比例预览框",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.208.zip"
+  "version": "2.2.209",
+  "notes": "程序化微动作：站立呼吸、行走/跑步循环摆臂摆腿（相位错开），滑块调节保留",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.209.zip"
 }
