@@ -66,7 +66,7 @@
             :key="item.id"
             type="button"
             class="d3-btn"
-            @click="addPerson(item.gender, [0, 0, 0], 0, 'stand', item.build)"
+            @click="addPerson(item.gender, undefined, 0, 'stand', item.build)"
           >
             <el-icon :size="14"><User /></el-icon> {{ item.label }}
           </button>
@@ -398,6 +398,14 @@ watch(selected, (object) => {
   currentRot.value = rot ? (JSON.parse(JSON.stringify(rot)) as PersonRot) : defaultRot()
 })
 
+/** 新对象的默认位置：按已有对象数量铺开，避免全部叠在原点。 */
+function nextSpawnPosition(): [number, number, number] {
+  const index = objects.length
+  const col = index % 4
+  const row = Math.floor(index / 4)
+  return [(col - 1.5) * 1.3, 0, 1.6 + row * 1.3]
+}
+
 /** 对象清单（依赖 objectVersion 才会跟着增删/隐藏刷新）。 */
 const objectRows = computed(() => {
   objectVersion.value
@@ -693,6 +701,10 @@ function onPointerDown(event: PointerEvent) {
 
 function onPointerMove(event: PointerEvent) {
   if (!dragTarget || !raycaster || !orbitCamera || !renderer) {
+    return
+  }
+  // 轻微抖动不算拖动：避免点一下就把角色拖走
+  if (Math.abs(event.clientX - pointerStart.x) < 4 && Math.abs(event.clientY - pointerStart.y) < 4) {
     return
   }
   // 拖坐标轴时 TransformControls 自己接管，别再整体移动
@@ -1303,11 +1315,11 @@ function applyPersonRot(object: THREE.Object3D, rot: PersonRot) {
   )
 }
 
-function addPerson(gender: 'male' | 'female', position: [number, number, number] = [0, 0, 0], rotationY = 0,
+function addPerson(gender: 'male' | 'female', position?: [number, number, number], rotationY = 0,
                      pose: PersonPose = 'stand', build: PersonBuild = 'standard') {
   const color = gender === 'female' ? 0xb05a7a : 0x5a6a8a
   const person = createPersonV2(gender, color, pose, undefined, build)
-  person.position.set(...position)
+  person.position.set(...(position ?? nextSpawnPosition()))
   person.rotation.y = rotationY
   person.userData.stage3d = {
     kind: 'person',
@@ -1346,6 +1358,8 @@ function createShape(kind: 'box' | 'cylinder' | 'sphere', color: number) {
 function addShape(kind: 'box' | 'cylinder' | 'sphere') {
   const mesh = createShape(kind, 0x6f7682)
   mesh.userData.stage3d = { kind, color: '#6f7682' }
+  const [x, , z] = nextSpawnPosition()
+  mesh.position.set(x, mesh.position.y, z)
   addObject(mesh)
 }
 
@@ -1396,9 +1410,9 @@ function createProp(prop: string) {
   return group
 }
 
-function addProp(prop: string, position: [number, number, number] = [0, 0, 0], rotationY = 0) {
+function addProp(prop: string, position?: [number, number, number], rotationY = 0) {
   const group = createProp(prop)
-  group.position.set(...position)
+  group.position.set(...(position ?? nextSpawnPosition()))
   group.rotation.y = rotationY
   group.userData.stage3d = { kind: 'prop', prop, color: '#6f7682' }
   addObject(group)

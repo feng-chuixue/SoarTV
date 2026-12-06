@@ -1,5 +1,5 @@
 {
-  "version": "2.2.183",
-  "notes": "3D 导演台 UI 按 LibTV 布局重做：左侧图标导航、场景/添加角色/添加机位/画幅比例、右侧属性与姿势 Tab、顶部视角切换、导演视角/机位视角",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.183.zip"
+  "version": "2.2.184",
+  "notes": "3D 导演台：新增角色/物体自动错开位置，点击不再容易误触拖动",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.184.zip"
 }
