@@ -148,7 +148,16 @@
         <div ref="host" class="d3-host" />
         <button type="button" class="d3-reset" title="重置视角" @click="resetView">⟲</button>
         <div class="d3-viewlabel">{{ viewMode === 'director' ? '导演视角' : '机位视角' }}</div>
-        <div v-if="aspect !== 'auto'" class="d3-frame" :style="frameStyle" />
+        <template v-if="frameRect">
+          <div class="d3-blur" :style="{ top: '0px', left: '0px', width: '100%', height: frameRect.top + 'px' }" />
+          <div class="d3-blur" :style="{ top: (frameRect.top + frameRect.h) + 'px', left: '0px', width: '100%', height: (stageSize.h - frameRect.top - frameRect.h) + 'px' }" />
+          <div class="d3-blur" :style="{ top: frameRect.top + 'px', left: '0px', width: frameRect.left + 'px', height: frameRect.h + 'px' }" />
+          <div class="d3-blur" :style="{ top: frameRect.top + 'px', left: (frameRect.left + frameRect.w) + 'px', width: (stageSize.w - frameRect.left - frameRect.w) + 'px', height: frameRect.h + 'px' }" />
+          <div
+            class="d3-frame"
+            :style="{ left: frameRect.left + 'px', top: frameRect.top + 'px', width: frameRect.w + 'px', height: frameRect.h + 'px' }"
+          />
+        </template>
       </div>
 
       <aside class="d3-props">
@@ -773,7 +782,11 @@ function init() {
   renderer.domElement.addEventListener('pointermove', onPointerMove)
   renderer.domElement.addEventListener('pointerup', onPointerUp)
 
-  observer = new ResizeObserver(() => resize())
+  stageSize.value = { w: el.clientWidth, h: el.clientHeight }
+  observer = new ResizeObserver(() => {
+    resize()
+    stageSize.value = { w: el.clientWidth, h: el.clientHeight }
+  })
   observer.observe(el)
 
   /** 站立呼吸、行走/跑步循环摆臂摆腿（程序化微动作）。 */
@@ -2896,9 +2909,23 @@ function ratioBoxStyle(id: string) {
   return { width: `${Math.max(8, Math.round(max * ratio))}px`, height: `${max}px` }
 }
 
-const frameStyle = computed(() => {
+const stageSize = ref({ w: 0, h: 0 })
+
+const frameRect = computed(() => {
   const ratio = currentRatio()
-  return ratio > 0 ? { aspectRatio: String(ratio), height: '82%' } : undefined
+  if (!ratio || !stageSize.value.w || !stageSize.value.h) {
+    return null
+  }
+  const maxH = stageSize.value.h * 0.82
+  const maxW = stageSize.value.w * 0.92
+  const h = Math.min(maxH, maxW / ratio)
+  const w = h * ratio
+  return {
+    left: (stageSize.value.w - w) / 2,
+    top: (stageSize.value.h - h) / 2,
+    w,
+    h
+  }
 })
 
 function currentRatio(): number {
@@ -3375,14 +3402,17 @@ function setUniformScale(event: Event) {
   border-color: rgba(139, 92, 246, 0.7);
 }
 
+.d3-blur {
+  position: absolute;
+  pointer-events: none;
+  backdrop-filter: blur(8px) brightness(0.5);
+  -webkit-backdrop-filter: blur(8px) brightness(0.5);
+}
+
 .d3-frame {
   position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  border: 2px solid rgba(255, 255, 255, 0.55);
+  border: 2px solid rgba(255, 255, 255, 0.65);
   border-radius: 4px;
-  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.35);
   pointer-events: none;
 }
 

@@ -1,5 +1,5 @@
 {
-  "version": "2.2.219",
-  "notes": "去掉机位取景框（只留相机图标+名称）；新建导演台等模型加载后再创建默认角色",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.219.zip"
+  "version": "2.2.220",
+  "notes": "画幅框内清晰、框外模糊变暗（同 LibTV）；机位取景框已移除（仅图标+名称）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.220.zip"
 }
