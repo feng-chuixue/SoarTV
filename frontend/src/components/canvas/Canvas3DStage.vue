@@ -524,6 +524,16 @@ function groupChecked() {
   ElMessage.success(`已打组：${members.length} 个对象`)
 }
 
+function disposeNameLabel(object: THREE.Object3D) {
+  const label = object.userData.nameLabel as THREE.Sprite | undefined
+  if (label) {
+    scene?.remove(label)
+    label.material?.map?.dispose?.()
+    label.material?.dispose?.()
+    object.userData.nameLabel = undefined
+  }
+}
+
 function removeAt(index: number) {
   const object = objects[index]
   if (!object) {
@@ -531,16 +541,9 @@ function removeAt(index: number) {
   }
   select(null)
   scene?.remove(object)
+  disposeNameLabel(object)
   objects.splice(index, 1)
-  object.traverse((child) => {
-    const mesh = child as THREE.Mesh
-    mesh.geometry?.dispose?.()
-    if (Array.isArray(mesh.material)) {
-      mesh.material.forEach((item) => item.dispose())
-    } else {
-      mesh.material?.dispose?.()
-    }
-  })
+  // 不要 dispose 几何/材质：骨骼模型克隆体共享 geometry，释放后其他角色会消失
   bumpObjects()
 }
 
@@ -802,6 +805,24 @@ function init() {
   })
   observer.observe(el)
 
+  /** 名称浮标跟随对象（头顶 2.05m）。 */
+  const updateNameLabels = () => {
+    for (const object of objects) {
+      const label = object.userData.nameLabel as THREE.Sprite | undefined
+      if (!label) {
+        continue
+      }
+      const p = new THREE.Vector3()
+      object.getWorldPosition(p)
+      label.position.set(p.x, p.y + 2.05, p.z)
+      const meta = object.userData.stage3d as { name?: string } | undefined
+      const text = meta?.name
+      if (text && label.userData.text !== text) {
+        label.userData.text = text
+      }
+    }
+  }
+
   /** 站立呼吸、行走/跑步循环摆臂摆腿（程序化微动作）。 */
   const animatePeople = (time: number) => {
     for (const object of objects) {
@@ -846,6 +867,7 @@ function init() {
     animation = requestAnimationFrame(tick)
     orbit?.update()
     updateBoneVisuals()
+    updateNameLabels()
     animatePeople(performance.now() / 1000)
     if (renderer && scene) {
       renderer.render(scene, orbitCamera!)
@@ -2154,6 +2176,12 @@ function addObject(object: THREE.Object3D) {
   }
   objects.push(object)
   scene.add(object)
+  // 头顶名称浮标（取消选中后也能看到角色名字）
+  const label = makeLabelSprite(String(object.userData.stage3d?.name ?? ''), '#ffffff')
+  label.scale.set(1.2, 0.3, 1)
+  label.userData.isNameLabel = true
+  scene.add(label)
+  object.userData.nameLabel = label
   bumpObjects()
   select(object)
 }
@@ -2203,6 +2231,7 @@ function clearObjects() {
 
 function removeSelectedByObject(object: THREE.Object3D) {
   scene?.remove(object)
+  disposeNameLabel(object)
   const index = objects.indexOf(object)
   if (index >= 0) {
     objects.splice(index, 1)
