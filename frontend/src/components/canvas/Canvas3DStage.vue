@@ -1066,8 +1066,9 @@ function applyModelPose(root: THREE.Object3D, body: THREE.Group, pose: PersonPos
   })
   // 模型是 T-pose：除 T 型外，先把双臂绕 Z 放下，再叠加姿势角度
   const dropArms = () => {
-    poseBoneWorld(root, BONE.armR, 'z', -1.5)
-    poseBoneWorld(root, BONE.armL, 'z', 1.5)
+    // 实测模型手臂沿 -X/+X 的方向与坐标轴相反：用 +1.5 / -1.5 才会向下垂
+    poseBoneWorld(root, BONE.armR, 'z', 1.5)
+    poseBoneWorld(root, BONE.armL, 'z', -1.5)
   }
   if (pose !== 'tpose') {
     dropArms()
