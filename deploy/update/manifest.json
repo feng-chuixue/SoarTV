@@ -1,5 +1,5 @@
 {
-  "version": "2.2.226",
-  "notes": "画幅尺寸框只在机位视角显示，导演视角不显示",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.226.zip"
+  "version": "2.2.227",
+  "notes": "机位视角切导演视角时保持当前相机位置，不跳回俯视",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.227.zip"
 }

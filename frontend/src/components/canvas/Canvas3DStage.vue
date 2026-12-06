@@ -5,7 +5,7 @@
       <strong>3D导演台</strong>
       <span class="d3-spacer" />
       <div class="d3-viewtoggle">
-        <button type="button" :class="{ on: viewMode === 'director' }" @click="viewDirector(); viewMode = 'director'">导演视角</button>
+        <button type="button" :class="{ on: viewMode === 'director' }" @click="enterDirectorView">导演视角</button>
         <button type="button" :class="{ on: viewMode === 'camera' }" @click="viewFromCamera(); viewMode = 'camera'">机位视角</button>
       </div>
       <button type="button" class="d3-iconbtn" title="收起并保存" @click="saveAndClose">⤢</button>
@@ -2993,6 +2993,22 @@ function applyPreset(preset: { id: string; label?: string; x?: number; y?: numbe
   viewMode.value = 'camera'
   activeTab.value = 'scene'
   ElMessage.success(`已添加机位：${name}`)
+}
+
+/** 切到导演视角：只解锁操作，保持当前相机位置/朝向不变。 */
+function enterDirectorView() {
+  viewMode.value = 'director'
+  if (orbit) {
+    orbit.enabled = true
+    orbit.enableZoom = true
+  }
+  const gizmo = transform as unknown as { visible: boolean } | null
+  if (gizmo) {
+    gizmo.visible = true
+  }
+  if (selectionRing) {
+    selectionRing.visible = !!selected.value
+  }
 }
 
 function resetView() {
