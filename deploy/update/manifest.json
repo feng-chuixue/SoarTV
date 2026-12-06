@@ -1,5 +1,5 @@
 {
-  "version": "2.2.227",
-  "notes": "机位视角切导演视角时保持当前相机位置，不跳回俯视",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.227.zip"
+  "version": "2.2.228",
+  "notes": "角色/物体属性面板新增移动/旋转/缩放模式切换（可转向）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.228.zip"
 }

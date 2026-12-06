@@ -188,6 +188,11 @@
           <button type="button" class="d3-btn" @click="deleteShot(selectedShot.id)">删除该机位</button>
         </template>
         <template v-else-if="selected">
+          <div class="d3-modes">
+            <button type="button" :class="{ on: transformMode === 'translate' }" @click="setTransformMode('translate')">移动</button>
+            <button type="button" :class="{ on: transformMode === 'rotate' }" @click="setTransformMode('rotate')">旋转</button>
+            <button type="button" :class="{ on: transformMode === 'scale' }" @click="setTransformMode('scale')">缩放</button>
+          </div>
           <template v-if="propTab === 'attr'">
             <label class="d3-field">名称
               <input :value="selectedName" @change="renameSelected" />
@@ -378,6 +383,15 @@ const ROT_AXES: Record<'body' | 'torso' | 'head', Array<{ key: 'x' | 'y' | 'z'; 
 const currentRot = ref<PersonRot>(defaultRot())
 /** 选中的机位（右侧显示摄像机配置） */
 const selectedShot = ref<{ id: string; name: string; position: [number, number, number]; target: [number, number, number]; fov: number } | null>(null)
+/** 变换模式：移动 / 旋转 / 缩放 */
+const transformMode = ref<'translate' | 'rotate' | 'scale'>('translate')
+
+function setTransformMode(mode: 'translate' | 'rotate' | 'scale') {
+  transformMode.value = mode
+  if (transform) {
+    transform.setMode(mode)
+  }
+}
 
 /** 选中对象的类型标签：角色 / 物体 / 场景体块 / 分组 / 模型。 */
 const selectedKindLabel = computed(() => {
@@ -605,6 +619,7 @@ function selectShot(shot: ShotDef) {
   selectedShot.value = shot
   // 选中机位时回到导演视角，方便拖动坐标轴移动机位
   viewMode.value = 'director'
+  setTransformMode('translate')
   if (orbit) {
     orbit.enabled = true
   }
@@ -3476,6 +3491,29 @@ function setUniformScale(event: Event) {
   color: #8d93a1;
   font-size: 12px;
   cursor: pointer;
+}
+
+.d3-modes {
+  display: flex;
+  gap: 4px;
+  margin: 2px 0 6px;
+}
+
+.d3-modes button {
+  flex: 1;
+  padding: 5px 0;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  background: transparent;
+  color: #9aa0ac;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.d3-modes button.on {
+  border-color: rgba(139, 92, 246, 0.8);
+  background: rgba(139, 92, 246, 0.2);
+  color: #fff;
 }
 
 .d3-proptabs button.on {
