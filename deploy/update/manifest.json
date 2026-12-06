@@ -1,5 +1,5 @@
 {
-  "version": "2.2.236",
-  "notes": "修复机位选中/移动/转向；新增撤销、复制粘贴、锁定、网格吸附、快捷键、构图参考线、12视角截图；道具库扩到18种",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.236.zip"
+  "version": "2.2.237",
+  "notes": "抱臂改为两臂横抱胸前",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.237.zip"
 }

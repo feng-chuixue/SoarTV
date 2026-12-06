@@ -1596,7 +1596,8 @@ const LIBTV_POSES: Record<string, Record<string, number[]>> = {
   kneel: { torso: [21, 0, 0], l_leg: [90, 0, 4], r_leg: [27, 0, 0], l_knee: [74], r_knee: [89] },
   kneel2: { torso: [0, 0, 0], l_leg: [0, 0, 0], r_leg: [0, 0, 0], l_knee: [95], r_knee: [95] },
   hips: { l_arm: [-15, 20, 0], r_arm: [-15, 20, 0], l_elbow: [55], r_elbow: [55] },
-  arms: { l_arm: [0, -70, 0], r_arm: [0, -70, 0], l_elbow: [120], r_elbow: [120] },
+  // 抱臂：两条前臂横抱在胸前（肘弯 110° + 绕上下轴 90° 把前臂转成横向）
+  arms: { l_arm: [10, 10, 0], r_arm: [10, 10, 0], l_elbow: [110, -90], r_elbow: [110, -90] },
   wave: { head: [-5, 15, 5], r_arm: [160, -20, 0], r_elbow: [40] },
   reach: { r_arm: [90, 0, 0], r_elbow: [0] },
   phone: { head: [17, 0, 0], l_arm: [40, -40, 0], r_arm: [30, -40, 0], l_elbow: [110], r_elbow: [120] },
@@ -1691,11 +1692,17 @@ function applyLibTvPose(root: THREE.Object3D, body: THREE.Group, pose: PersonPos
     }
     poseBoneWorldQuat(root, armBone, worldQuat)
     const bend = Math.max(elbow?.[0] ?? 0, pose === 'tpose' ? 0 : 12)
-    if (bend) {
-      // 肘部必须绕「世界左右轴」弯（poseBoneWorld），不能用局部轴：
-      // 局部 Z 在手肘骨骼上是斜向外上方的，弯 80° 会把前臂往外推开 0.18 米、
-      // 抬高 0.23 米——所有带肘弯的姿势看起来都是「胳膊肘外撇」，根因就在这里。
-      poseBoneWorld(root, elbowBone, 'z', bend * LIBTV_DEG)
+    // elbow[1]：前臂绕上下轴转，把前臂从「朝前伸」转到「横向」。抱臂这种
+    // 需要两条前臂横抱在胸前的姿势光靠弯肘做不出来（弯肘只能让前臂前后摆）。
+    const twist = (elbow?.[1] ?? 0) * (side === 'L' ? 1 : -1) * LIBTV_DEG
+    if (bend || twist) {
+      // 肘部必须绕「世界左右轴」弯，不能用局部轴：局部 Z 在手肘骨骼上是斜向外
+      // 上方的，弯 80° 会把前臂往外推开 0.18 米、抬高 0.23 米（「胳膊肘外撇」的根因）。
+      // 顺序是「先弯再绕上下轴转」——反过来转完再弯，横向效果会被弯肘抵消。
+      const q = new THREE.Quaternion()
+        .setFromAxisAngle(AX_VERTICAL, twist)
+        .multiply(new THREE.Quaternion().setFromAxisAngle(AX_LATERAL, bend * LIBTV_DEG))
+      poseBoneWorldQuat(root, elbowBone, q)
     }
   }
   arm('L', table.l_arm, table.l_elbow)
