@@ -1207,7 +1207,7 @@ function poseBone(root: THREE.Object3D, name: string, x = 0, y = 0, z = 0) {
 /** LibTV 导演台的姿势角度表（度）：body/torso=[bend,turn,tilt] head=[nod,turn,tilt]
  *  arm=[raise,straddle,turn] elbow/knee=[bend] leg=[raise,straddle,turn] */
 const LIBTV_POSES: Record<string, Record<string, number[]>> = {
-  stand: { head: [-10, 0, 0], l_arm: [-5, 12, 0], r_arm: [-5, 14, 0], l_elbow: [15], r_elbow: [15] },
+  stand: { head: [-10, 0, 0], l_arm: [0, 22, 0], r_arm: [0, 24, 0], l_elbow: [24], r_elbow: [24] },
   walk: { torso: [3, 5, 0], l_arm: [26, 6, 0], r_arm: [-6, 10, -2], l_elbow: [20], r_elbow: [15], l_leg: [-10, 0, 0], r_leg: [36, -2, 0], l_knee: [22], r_knee: [41] },
   run: { body: [-2, 0, 0], l_arm: [-18, 12, 8], r_arm: [16, 10, 10], l_elbow: [40], r_elbow: [50], l_leg: [50, 0, 0], r_leg: [-20, 0, 0], l_knee: [18], r_knee: [36] },
   sit: { body: [-5, 0, 0], torso: [5, 0, 0], l_elbow: [80], r_elbow: [80], l_leg: [90, 5, 0], r_leg: [90, 5, 0], l_knee: [90], r_knee: [90] },

@@ -1,5 +1,5 @@
 {
-  "version": "2.2.209",
-  "notes": "程序化微动作：站立呼吸、行走/跑步循环摆臂摆腿（相位错开），滑块调节保留",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.209.zip"
+  "version": "2.2.210",
+  "notes": "站立手臂更自然：外展 22/24 度、肘弯 24 度",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.210.zip"
 }
