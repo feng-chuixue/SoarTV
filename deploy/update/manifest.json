@@ -1,5 +1,5 @@
 {
-  "version": "2.2.198",
-  "notes": "按 LibTV 校准姿势：自动贴地（脚/膝落地）、坐姿/蹲下/跪姿/鞠躬/倚靠/思考重新调角度",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.198.zip"
+  "version": "2.2.199",
+  "notes": "修正跑步姿势：减小步幅、加膝弯、落地贴地、身体前倾",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.199.zip"
 }

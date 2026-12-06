@@ -1105,11 +1105,15 @@ function applyModelPose(root: THREE.Object3D, body: THREE.Group, pose: PersonPos
       arm('L', -0.35)
       break
     case 'run':
-      leg('R', -0.85)
-      leg('L', 0.85)
-      arm('R', 0.7)
-      arm('L', -0.7)
-      poseBoneWorld(root, BONE.spine, 'x', 0.12)
+      leg('R', -0.6)
+      leg('L', 0.6)
+      knee('R', 0.45)
+      knee('L', 0.95)
+      arm('R', 0.55)
+      arm('L', -0.55)
+      elbow('R', -0.5)
+      elbow('L', -0.5)
+      poseBoneWorld(root, BONE.spine, 'x', 0.18)
       break
     case 'sit':
       leg('R', -1.5)
@@ -1234,7 +1238,7 @@ function createPersonModel(gender: 'male' | 'female', color: number, pose: Perso
   group.scale.setScalar(cfg.scale)
   applyModelPose(clone, bodyGroup, pose)
   // 自动贴地：按脚踝（跪姿含膝盖）最低点把整个人放到地面，避免悬空/穿地
-  if (pose !== 'lie' && pose !== 'run') {
+  if (pose !== 'lie') {
     clone.updateMatrixWorld(true)
     const lowestOf = (names: string[]) => {
       let lowest = Infinity
