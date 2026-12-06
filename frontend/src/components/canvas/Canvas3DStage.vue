@@ -1198,6 +1198,7 @@ function select(object: THREE.Object3D | null) {
     return
   }
   if (object) {
+    ;(transform as unknown as { visible: boolean }).visible = true
     transform.attach(object)
     const color = findColor(object)
     selectedColor.value = color ? `#${color.getHexString()}` : '#8b8f98'
@@ -2624,13 +2625,13 @@ function viewFromCamera() {
   if (orbit) {
     orbit.enabled = false
   }
-  // 机位视角是"拍摄画面"：隐藏选中环和变换手柄，避免巨大圆环挡住镜头
-  if (selectionRing) {
-    selectionRing.visible = false
-  }
+  // 机位视角只锁相机；选中高亮环和变换手柄保留，便于在机位视角里调整对象
   const cameraGizmo = transform as unknown as { visible: boolean } | null
   if (cameraGizmo) {
-    cameraGizmo.visible = false
+    cameraGizmo.visible = true
+  }
+  if (selectionRing) {
+    selectionRing.visible = !!selected.value
   }
 }
 

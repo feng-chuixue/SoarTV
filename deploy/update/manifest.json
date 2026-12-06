@@ -1,5 +1,5 @@
 {
-  "version": "2.2.228",
-  "notes": "角色/物体属性面板新增移动/旋转/缩放模式切换（可转向）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.228.zip"
+  "version": "2.2.229",
+  "notes": "机位视角也显示坐标轴手柄，可在任意视角旋转/移动对象；机位仍锁定相机",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.229.zip"
 }
