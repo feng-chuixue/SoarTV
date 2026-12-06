@@ -1,5 +1,5 @@
 {
-  "version": "2.2.204",
-  "notes": "手臂改用世界四元数复合旋转：放下+前摆+外展一次算好，不再穿躯干",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.204.zip"
+  "version": "2.2.205",
+  "notes": "行走/跑步摆臂幅度收小：外展和前摆减弱，手臂贴近身体两侧",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.205.zip"
 }

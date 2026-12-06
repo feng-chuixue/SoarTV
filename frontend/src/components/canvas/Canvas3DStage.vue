@@ -1079,8 +1079,8 @@ function poseBone(root: THREE.Object3D, name: string, x = 0, y = 0, z = 0) {
  *  arm=[raise,straddle,turn] elbow/knee=[bend] leg=[raise,straddle,turn] */
 const LIBTV_POSES: Record<string, Record<string, number[]>> = {
   stand: { head: [-10, 0, 0], l_arm: [-5, 12, 0], r_arm: [-5, 14, 0], l_elbow: [15], r_elbow: [15] },
-  walk: { torso: [3, 5, 0], l_arm: [40, 9, 0], r_arm: [-8, 27, -4], l_elbow: [37], r_elbow: [26], l_leg: [-10, 0, 0], r_leg: [36, -2, 0], l_knee: [22], r_knee: [41] },
-  run: { body: [-2, 0, 0], l_arm: [-26, 23, 14], r_arm: [23, 14, 19], l_elbow: [60], r_elbow: [89], l_leg: [50, 0, 0], r_leg: [-20, 0, 0], l_knee: [18], r_knee: [36] },
+  walk: { torso: [3, 5, 0], l_arm: [26, 6, 0], r_arm: [-6, 10, -2], l_elbow: [20], r_elbow: [15], l_leg: [-10, 0, 0], r_leg: [36, -2, 0], l_knee: [22], r_knee: [41] },
+  run: { body: [-2, 0, 0], l_arm: [-18, 12, 8], r_arm: [16, 10, 10], l_elbow: [40], r_elbow: [50], l_leg: [50, 0, 0], r_leg: [-20, 0, 0], l_knee: [18], r_knee: [36] },
   sit: { body: [-5, 0, 0], torso: [5, 0, 0], l_elbow: [80], r_elbow: [80], l_leg: [90, 5, 0], r_leg: [90, 5, 0], l_knee: [90], r_knee: [90] },
   crouch: { torso: [45, 0, 0], head: [-15, 0, 0], l_arm: [39, 8, 26], r_arm: [20, 15, 30], l_elbow: [87], r_elbow: [100], l_leg: [100, 15, 16], r_leg: [90, 15, 16], l_knee: [104], r_knee: [97] },
   kneel: { torso: [21, 0, 0], l_leg: [90, 0, 4], r_leg: [27, 0, 0], l_knee: [74], r_knee: [89] },
