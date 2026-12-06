@@ -1316,6 +1316,17 @@ function poseBoneWorldQuat(root: THREE.Object3D, name: string, worldQuat: THREE.
   bone.quaternion.copy(restLocal ?? bone.quaternion).multiply(localDelta)
 }
 
+/** 绕骨骼自身局部轴旋转（前臂等沿 X 的骨骼用世界轴会变成自转）。 */
+function poseBoneLocal(root: THREE.Object3D, name: string, axis: 'x' | 'y' | 'z', angle: number) {
+  const bone = root.getObjectByName(name)
+  if (!bone) {
+    return
+  }
+  const restLocal = BONE_REST.get(name)
+  const delta = new THREE.Quaternion().setFromAxisAngle(WORLD_AXES[axis], angle)
+  bone.quaternion.copy(restLocal ?? bone.quaternion).multiply(delta)
+}
+
 function poseBone(root: THREE.Object3D, name: string, x = 0, y = 0, z = 0) {
   const bone = root.getObjectByName(name)
   if (!bone) {
@@ -1411,7 +1422,8 @@ function applyLibTvPose(root: THREE.Object3D, body: THREE.Group, pose: PersonPos
     poseBoneWorldQuat(root, armBone, worldQuat)
     const bend = Math.max(elbow?.[0] ?? 0, pose === 'tpose' ? 0 : 12)
     if (bend) {
-      poseBoneWorld(root, elbowBone, 'x', -bend * LIBTV_DEG)
+      // 前臂骨骼沿 X（rest 水平）：绕局部 Z 轴才是向前弯曲（实测手 z 向前）
+      poseBoneLocal(root, elbowBone, 'z', (side === 'L' ? -1 : 1) * bend * LIBTV_DEG)
     }
   }
   arm('L', table.l_arm, table.l_elbow)

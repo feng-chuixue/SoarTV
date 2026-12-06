@@ -1,5 +1,5 @@
 {
-  "version": "2.2.214",
-  "notes": "机位可拖动：导演视角选中机位后用坐标轴上下左右移动，实时更新机位位置与标记",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.214.zip"
+  "version": "2.2.215",
+  "notes": "修复肘部弯曲不生效：前臂绕局部 Z 轴弯曲（绕世界 X 实际是自转），站立/所有姿势手肘都会弯",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.215.zip"
 }
