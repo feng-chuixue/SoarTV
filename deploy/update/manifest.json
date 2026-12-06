@@ -1,5 +1,5 @@
 {
-  "version": "2.2.223",
-  "notes": "移除相机视锥辅助线（青色三角与黄色矩形），场景不再有多余线框",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.223.zip"
+  "version": "2.2.224",
+  "notes": "站立手臂按正面绿线改为竖直下垂（外展 6/8 度），肘部保留微弯",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.224.zip"
 }
