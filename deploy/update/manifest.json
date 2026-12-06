@@ -1,5 +1,5 @@
 {
-  "version": "2.2.193",
-  "notes": "3D 导演台上传模型支持 fbx（FBXLoader），静态模型可摆位/缩放/旋转",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.193.zip"
+  "version": "2.2.194",
+  "notes": "3D 导演台素模换成你上传的人模（绑定 19 根骨骼）：T-pose 自动绑骨、刚性权重、姿势系统适配、骨骼默认显示",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.194.zip"
 }

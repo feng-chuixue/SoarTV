@@ -974,9 +974,12 @@ async function ensurePersonTemplate() {
   }
   personTemplateLoading = true
   try {
-    const gltf = await modelLoader.loadAsync('/models/CesiumMan.glb')
-    // 必须用整个 scene：CesiumMan 的根节点 Z_UP 带 -90° 旋转，只取 Armature 会丢这层，
-    // 人物就会横躺在地上。
+    let gltf
+    try {
+      gltf = await modelLoader.loadAsync('/models/user.glb')
+    } catch {
+      gltf = await modelLoader.loadAsync('/models/CesiumMan.glb')
+    }
     const root = gltf.scene
     root.updateMatrixWorld(true)
     const rootInverse = new THREE.Quaternion()
@@ -999,19 +1002,19 @@ async function ensurePersonTemplate() {
 }
 
 const BONE = {
-  hips: 'torso_joint_1',
-  spine: 'torso_joint_2',
-  chest: 'torso_joint_3',
-  neck: 'neck_joint_1',
-  head: 'neck_joint_2',
-  legR: 'leg_joint_R_1',
-  kneeR: 'leg_joint_R_2',
-  legL: 'leg_joint_L_1',
-  kneeL: 'leg_joint_L_2',
-  armR: 'arm_joint_R',
-  elbowR: 'arm_joint_R__2_',
-  armL: 'arm_joint_L__4_',
-  elbowL: 'arm_joint_L__3_'
+  hips: 'Hips',
+  spine: 'Spine',
+  chest: 'Spine1',
+  neck: 'Neck',
+  head: 'Head',
+  legR: 'RightUpLeg',
+  kneeR: 'RightLeg',
+  legL: 'LeftUpLeg',
+  kneeL: 'LeftLeg',
+  armR: 'RightArm',
+  elbowR: 'RightForeArm',
+  armL: 'LeftArm',
+  elbowL: 'LeftForeArm'
 }
 
 const WORLD_AXES = {
@@ -1061,6 +1064,14 @@ function applyModelPose(root: THREE.Object3D, body: THREE.Group, pose: PersonPos
       }
     }
   })
+  // 模型是 T-pose：除 T 型外，先把双臂绕 Z 放下，再叠加姿势角度
+  const dropArms = () => {
+    poseBoneWorld(root, BONE.armR, 'z', -1.5)
+    poseBoneWorld(root, BONE.armL, 'z', 1.5)
+  }
+  if (pose !== 'tpose') {
+    dropArms()
+  }
   const leg = (side: 'R' | 'L', angleX: number, angleZ = 0) => {
     const name = side === 'R' ? BONE.legR : BONE.legL
     poseBoneWorld(root, name, 'x', angleX)
@@ -1175,7 +1186,7 @@ function applyModelPose(root: THREE.Object3D, body: THREE.Group, pose: PersonPos
       poseBoneWorld(root, BONE.spine, 'x', 0.25)
       break
     case 'wave':
-      arm('R', 0, 2.4)
+      arm('R', 0, 2.6)
       elbow('R', -0.7)
       break
     case 'reach':
