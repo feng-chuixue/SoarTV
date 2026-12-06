@@ -200,22 +200,26 @@
                   {{ item.label }}
                 </button>
               </div>
+              <label class="d3-check">
+                <input v-model="showBones" type="checkbox" @change="refreshSkeletonHelper" />
+                显示骨骼
+              </label>
               <p class="d3-label">身体</p>
               <label v-for="item in ROT_AXES.body" :key="`body-${item.key}`" class="d3-slider">
                 <span>{{ item.label }}</span>
-                <input type="range" min="-90" max="90" step="1" :value="currentRot.body[item.key]" @input="setRot('body', item.key, $event)" />
+                <input type="range" min="-360" max="360" step="1" :value="currentRot.body[item.key]" @input="setRot('body', item.key, $event)" />
                 <em>{{ Math.round(currentRot.body[item.key]) }}</em>
               </label>
               <p class="d3-label">躯干</p>
               <label v-for="item in ROT_AXES.torso" :key="`torso-${item.key}`" class="d3-slider">
                 <span>{{ item.label }}</span>
-                <input type="range" min="-90" max="90" step="1" :value="currentRot.torso[item.key]" @input="setRot('torso', item.key, $event)" />
+                <input type="range" min="-360" max="360" step="1" :value="currentRot.torso[item.key]" @input="setRot('torso', item.key, $event)" />
                 <em>{{ Math.round(currentRot.torso[item.key]) }}</em>
               </label>
               <p class="d3-label">头部</p>
               <label v-for="item in ROT_AXES.head" :key="`head-${item.key}`" class="d3-slider">
                 <span>{{ item.label }}</span>
-                <input type="range" min="-90" max="90" step="1" :value="currentRot.head[item.key]" @input="setRot('head', item.key, $event)" />
+                <input type="range" min="-360" max="360" step="1" :value="currentRot.head[item.key]" @input="setRot('head', item.key, $event)" />
                 <em>{{ Math.round(currentRot.head[item.key]) }}</em>
               </label>
             </template>
@@ -274,6 +278,8 @@ const emit = defineEmits<{
 const host = ref<HTMLDivElement | null>(null)
 const cameraFov = ref(40)
 const cameraRoll = ref(0)
+/** 显示选中人物的骨骼线框（看清关节与骨骼朝向） */
+const showBones = ref(false)
 const selected = shallowRef<THREE.Object3D | null>(null)
 const selectedColor = ref('#8b8f98')
 
@@ -292,6 +298,7 @@ const cameraRig = {
 }
 let cameraHelper: THREE.CameraHelper | null = null
 let selectionRing: THREE.Mesh | null = null
+let skeletonHelper: THREE.SkeletonHelper | null = null
 let shotCamera: THREE.PerspectiveCamera | null = null
 let orbitCamera: THREE.PerspectiveCamera | null = null
 
@@ -766,6 +773,27 @@ function rootOf(object: THREE.Object3D): THREE.Object3D | null {
   return null
 }
 
+/** 选中人物时可按需显示骨骼线框。 */
+function refreshSkeletonHelper() {
+  if (skeletonHelper) {
+    scene?.remove(skeletonHelper)
+    skeletonHelper.geometry?.dispose?.()
+    ;(skeletonHelper.material as THREE.Material)?.dispose?.()
+    skeletonHelper = null
+  }
+  const object = selected.value
+  if (!showBones.value || !object || !scene) {
+    return
+  }
+  if (object.userData.stage3d?.kind !== 'person') {
+    return
+  }
+  skeletonHelper = new THREE.SkeletonHelper(object)
+  ;(skeletonHelper.material as THREE.LineBasicMaterial).depthTest = false
+  skeletonHelper.renderOrder = 999
+  scene.add(skeletonHelper)
+}
+
 function select(object: THREE.Object3D | null) {
   selected.value = object
   if (selectionRing) {
@@ -789,6 +817,7 @@ function select(object: THREE.Object3D | null) {
   } else {
     transform.detach()
   }
+  refreshSkeletonHelper()
 }
 
 function findColor(object: THREE.Object3D): THREE.Color | null {
@@ -2125,6 +2154,12 @@ onBeforeUnmount(() => {
   renderer?.domElement.removeEventListener('pointerdown', onPointerDown)
   renderer?.domElement.removeEventListener('pointermove', onPointerMove)
   renderer?.domElement.removeEventListener('pointerup', onPointerUp)
+  if (skeletonHelper) {
+    scene?.remove(skeletonHelper)
+    skeletonHelper.geometry?.dispose?.()
+    ;(skeletonHelper.material as THREE.Material)?.dispose?.()
+    skeletonHelper = null
+  }
   transform?.dispose()
   orbit?.dispose()
   scene?.traverse((child) => {
@@ -2796,6 +2831,16 @@ function setUniformScale(event: Event) {
   border-color: #8b5cf6;
   background: rgba(139, 92, 246, 0.18);
   color: #fff;
+}
+
+.d3-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+  color: #9aa0ac;
+  font-size: 11.5px;
+  cursor: pointer;
 }
 
 .d3-slider {
