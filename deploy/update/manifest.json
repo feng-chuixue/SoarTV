@@ -1,5 +1,5 @@
 {
-  "version": "2.2.195",
-  "notes": "修复人模手臂方向：竖直下垂（实测验证 +1.5/-1.5 世界轴旋转）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.195.zip"
+  "version": "2.2.196",
+  "notes": "3D 导演台：人模默认白色，骨骼线/关节改细",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.196.zip"
 }

@@ -880,12 +880,12 @@ function refreshSkeletonHelper() {
   for (const bone of bones) {
     const parent = bone.parent as THREE.Bone | null
     if (parent && (parent as THREE.Bone).isBone) {
-      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 1, 8), lineMaterial)
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 1, 8), lineMaterial)
       mesh.renderOrder = 999
       group.add(mesh)
       bonePairs.push({ bone, parent, mesh })
     }
-    const joint = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 8), jointMaterial)
+    const joint = new THREE.Mesh(new THREE.SphereGeometry(0.016, 10, 8), jointMaterial)
     joint.renderOrder = 1000
     group.add(joint)
     boneJoints.push({ bone, mesh: joint })
@@ -1517,7 +1517,8 @@ function applyPersonRot(object: THREE.Object3D, rot: PersonRot) {
 
 function addPerson(gender: 'male' | 'female', position?: [number, number, number], rotationY = 0,
                      pose: PersonPose = 'stand', build: PersonBuild = 'standard') {
-  const color = gender === 'female' ? 0xb05a7a : 0x5a6a8a
+  // 默认白模：颜色可在右侧属性里改
+  const color = 0xffffff
   const person = createPersonV2(gender, color, pose, undefined, build)
   person.position.set(...(position ?? nextSpawnPosition()))
   person.rotation.y = rotationY
