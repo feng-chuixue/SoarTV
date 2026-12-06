@@ -1046,6 +1046,20 @@ function poseBoneWorld(root: THREE.Object3D, name: string, axis: 'x' | 'y' | 'z'
   bone.quaternion.multiply(localDelta)
 }
 
+/** 直接用世界四元数旋转骨骼（用于手臂/腿的多轴复合，避免多次单轴累积穿插）。 */
+function poseBoneWorldQuat(root: THREE.Object3D, name: string, worldQuat: THREE.Quaternion) {
+  const bone = root.getObjectByName(name)
+  if (!bone) {
+    return
+  }
+  const restWorld = BONE_REST_WORLD.get(name)
+  const restLocal = BONE_REST.get(name)
+  const localDelta = restWorld
+    ? restWorld.clone().invert().multiply(worldQuat).multiply(restWorld)
+    : worldQuat.clone()
+  bone.quaternion.copy(restLocal ?? bone.quaternion).multiply(localDelta)
+}
+
 function poseBone(root: THREE.Object3D, name: string, x = 0, y = 0, z = 0) {
   const bone = root.getObjectByName(name)
   if (!bone) {
@@ -1123,17 +1137,18 @@ function applyLibTvPose(root: THREE.Object3D, body: THREE.Group, pose: PersonPos
   const arm = (side: 'L' | 'R', values: number[] | undefined, elbow: number[] | undefined) => {
     const armBone = side === 'L' ? BONE.armL : BONE.armR
     const elbowBone = side === 'L' ? BONE.elbowL : BONE.elbowR
-    // 模型是 T-pose，先放到自然下垂；LibTV 数据没写 arm 的姿势也要放下来
-    poseBoneWorld(root, armBone, 'z', side === 'L' ? -1.5 : 1.5)
-    if (values) {
-      poseBoneWorld(root, armBone, 'x', -values[0] * LIBTV_DEG)
-      if (values.length > 1) {
-        poseBoneWorld(root, armBone, 'z', (side === 'L' ? -1 : 1) * values[1] * LIBTV_DEG)
-      }
-      if (values.length > 2) {
-        poseBoneWorld(root, armBone, 'y', values[2] * LIBTV_DEG)
-      }
+    const raise = (values?.[0] ?? 0) * LIBTV_DEG
+    const straddle = (values?.[1] ?? 0) * LIBTV_DEG
+    const drop = side === 'L' ? -1.5 : 1.5
+    const zAngle = side === 'L' ? drop + straddle : drop - straddle
+    // 世界复合：先把水平手臂放下（Z），再前摆（X），一次算好避免累积穿插
+    const worldQuat = new THREE.Quaternion()
+      .setFromAxisAngle(new THREE.Vector3(1, 0, 0), -raise)
+      .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), zAngle))
+    if (values && values.length > 2 && values[2]) {
+      worldQuat.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), values[2] * LIBTV_DEG))
     }
+    poseBoneWorldQuat(root, armBone, worldQuat)
     if (elbow) {
       poseBoneWorld(root, elbowBone, 'x', -elbow[0] * LIBTV_DEG)
     }

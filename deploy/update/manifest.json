@@ -1,5 +1,5 @@
 {
-  "version": "2.2.203",
-  "notes": "修复所有姿势手臂保持 T-pose：LibTV 数据没写手臂的姿势也要先放下手臂",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.203.zip"
+  "version": "2.2.204",
+  "notes": "手臂改用世界四元数复合旋转：放下+前摆+外展一次算好，不再穿躯干",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.204.zip"
 }
