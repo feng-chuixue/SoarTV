@@ -1,5 +1,5 @@
 {
-  "version": "2.2.218",
-  "notes": "新建导演台默认机位后移（z=6.5），角色居中在画面中央",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.218.zip"
+  "version": "2.2.219",
+  "notes": "去掉机位取景框（只留相机图标+名称）；新建导演台等模型加载后再创建默认角色",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.219.zip"
 }

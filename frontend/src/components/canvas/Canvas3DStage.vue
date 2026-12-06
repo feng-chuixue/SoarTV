@@ -1077,33 +1077,7 @@ function rebuildShotMarkers() {
     const label = makeLabelSprite(`🎥 ${shot.name}`)
     label.position.set(0, 0.35, 0)
     marker.add(label)
-    // 取景框（机位前方 1.4m，16:9）
-    const h = 0.55
-    const w = (h * 16) / 9
-    const z = -1.4
-    const points = [
-      new THREE.Vector3(-w / 2, -h / 2, z),
-      new THREE.Vector3(w / 2, -h / 2, z),
-      new THREE.Vector3(w / 2, h / 2, z),
-      new THREE.Vector3(-w / 2, h / 2, z)
-    ]
-    const frameMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(w, h),
-      new THREE.MeshBasicMaterial({
-        color: 0xffb020,
-        transparent: true,
-        opacity: 0.12,
-        side: THREE.DoubleSide,
-        depthWrite: false
-      })
-    )
-    frameMesh.position.z = z
-    marker.add(frameMesh)
-    const frame = new THREE.LineLoop(
-      new THREE.BufferGeometry().setFromPoints(points),
-      new THREE.LineBasicMaterial({ color: 0xffb020, transparent: true, opacity: 0.85 })
-    )
-    marker.add(frame)
+    // 只保留相机图标与名称，不画取景框（避免大片黄色遮挡画面）
     // 相机小图标：方块 + 镜头锥
     const body = new THREE.Mesh(
       new THREE.BoxGeometry(0.18, 0.12, 0.1),
@@ -2820,20 +2794,23 @@ function captureAll() {
 onMounted(() => {
   init()
   void ensurePersonTemplate()
-  // 新建导演台：默认一个蓝色角色 + 一个机位
-  if (!props.initial || (!props.initial.objects?.length && !props.initial.shots?.length)) {
-    if (!objects.length) {
-      addPerson('male', [0, 0, 0], 0, 'stand')
+  // 新建导演台：等骨骼模型加载完再放默认角色（否则会回退成几何素模）
+  void (async () => {
+    await ensurePersonTemplate()
+    if (!props.initial || (!props.initial.objects?.length && !props.initial.shots?.length)) {
+      if (!objects.length) {
+        addPerson('male', [0, 0, 0], 0, 'stand')
+      }
+      if (!shots.value.length) {
+        // 机位退远一点，把角色完整放在画面中间
+        cameraRig.position.set(0, 1.6, 6.5)
+        cameraRig.target.set(0, 0.95, 0)
+        cameraFov.value = 40
+        applyCameraRig()
+        saveCurrentShot()
+      }
     }
-    if (!shots.value.length) {
-      // 机位退远一点，把角色完整放在画面中间
-      cameraRig.position.set(0, 1.6, 6.5)
-      cameraRig.target.set(0, 0.95, 0)
-      cameraFov.value = 40
-      applyCameraRig()
-      saveCurrentShot()
-    }
-  }
+  })()
   if (props.initial) {
     void restoreStage(props.initial)
   } else {
