@@ -1053,6 +1053,107 @@ function poseBone(root: THREE.Object3D, name: string, x = 0, y = 0, z = 0) {
 }
 
 /** 骨骼姿势表（CesiumMan 骨架）：角度为弧度，在 rest 上叠加。 */
+/** LibTV 导演台的姿势角度表（度）：body/torso=[bend,turn,tilt] head=[nod,turn,tilt]
+ *  arm=[raise,straddle,turn] elbow/knee=[bend] leg=[raise,straddle,turn] */
+const LIBTV_POSES: Record<string, Record<string, number[]>> = {
+  stand: { head: [-10, 0, 0], l_arm: [-5, 12, 0], r_arm: [-5, 14, 0], l_elbow: [15], r_elbow: [15] },
+  walk: { torso: [3, 5, 0], l_arm: [40, 9, 0], r_arm: [-8, 27, -4], l_elbow: [37], r_elbow: [26], l_leg: [-10, 0, 0], r_leg: [36, -2, 0], l_knee: [22], r_knee: [41] },
+  run: { body: [-2, 0, 0], l_arm: [-26, 23, 14], r_arm: [23, 14, 19], l_elbow: [60], r_elbow: [89], l_leg: [50, 0, 0], r_leg: [-20, 0, 0], l_knee: [18], r_knee: [36] },
+  sit: { body: [-5, 0, 0], torso: [5, 0, 0], l_elbow: [80], r_elbow: [80], l_leg: [90, 5, 0], r_leg: [90, 5, 0], l_knee: [90], r_knee: [90] },
+  crouch: { torso: [45, 0, 0], head: [-15, 0, 0], l_arm: [39, 8, 26], r_arm: [20, 15, 30], l_elbow: [87], r_elbow: [100], l_leg: [100, 15, 16], r_leg: [90, 15, 16], l_knee: [104], r_knee: [97] },
+  kneel: { torso: [21, 0, 0], l_leg: [90, 0, 4], r_leg: [27, 0, 0], l_knee: [74], r_knee: [89] },
+  kneel2: { torso: [0, 0, 0], l_leg: [0, 0, 0], r_leg: [0, 0, 0], l_knee: [95], r_knee: [95] },
+  hips: { l_arm: [15, 31, -9], r_arm: [21, 31, 3], l_elbow: [80], r_elbow: [80] },
+  arms: { l_arm: [7, 22, 17], r_arm: [8, 22, 39], l_elbow: [107], r_elbow: [107] },
+  wave: { head: [-5, 15, 5], r_arm: [62, -10, 90], r_elbow: [94] },
+  reach: { r_arm: [90, 0, 0], r_elbow: [0] },
+  phone: { head: [17, 0, 0], l_arm: [55, -10, -4], r_arm: [24, -10, -13], l_elbow: [89], r_elbow: [43] },
+  push: { torso: [19, 0, 0], l_arm: [100, 6, 5], r_arm: [101, 11, 0], l_elbow: [14], r_elbow: [0] },
+  bow: { torso: [45, 0, 0], head: [20, 0, 0] },
+  think: { head: [10, -10, 5], r_arm: [87, -10, 90], r_elbow: [122] },
+  tpose: { l_arm: [90, 0, 0], r_arm: [90, 0, 0] },
+  lean: { torso: [0, 0, 15], l_arm: [20, 15, 0], r_arm: [10, 10, 0] },
+  fight: { torso: [10, 0, 0], l_arm: [60, 10, 0], r_arm: [60, 10, 0], l_elbow: [80], r_elbow: [80] },
+  kick: { l_leg: [80, 0, 0], r_knee: [20], l_arm: [20, 20, 0], r_arm: [20, 20, 0] },
+  throw: { r_arm: [150, 10, 0], r_elbow: [30], torso: [0, 10, 0] }
+}
+
+const LIBTV_DEG = Math.PI / 180
+
+/** 按 LibTV 的角度表应用姿势（模型 T-pose：先放下手臂再叠加 raise/straddle）。 */
+function applyLibTvPose(root: THREE.Object3D, body: THREE.Group, pose: PersonPose): boolean {
+  const table = LIBTV_POSES[pose]
+  if (!table) {
+    return false
+  }
+  const apply = (bone: string, values: number[] | undefined, signs: [number, number, number] = [1, 1, 1]) => {
+    if (!values) {
+      return
+    }
+    poseBoneWorld(root, bone, 'x', values[0] * LIBTV_DEG * signs[0])
+    if (values.length > 1) {
+      poseBoneWorld(root, bone, 'y', values[1] * LIBTV_DEG * signs[1])
+    }
+    if (values.length > 2) {
+      poseBoneWorld(root, bone, 'z', values[2] * LIBTV_DEG * signs[2])
+    }
+  }
+  if (table.body) {
+    body.rotation.x = table.body[0] * LIBTV_DEG
+    body.rotation.y = table.body[1] * LIBTV_DEG
+    body.rotation.z = table.body[2] * LIBTV_DEG
+  }
+  // 躯干：bend 前倾（世界 X 正）、turn 左转（Y）、tilt 左倾（Z）
+  apply(BONE.spine, table.torso)
+  // 头：nod 抬头正 → 世界 X 负为抬头
+  if (table.head) {
+    poseBoneWorld(root, BONE.head, 'x', -table.head[0] * LIBTV_DEG)
+    poseBoneWorld(root, BONE.head, 'y', table.head[1] * LIBTV_DEG)
+    poseBoneWorld(root, BONE.head, 'z', table.head[2] * LIBTV_DEG)
+  }
+  // 手臂：先放下（T-pose → 自然下垂），再叠加 raise 前抬、straddle 外展、turn
+  const arm = (side: 'L' | 'R', values: number[] | undefined, elbow: number[] | undefined) => {
+    const armBone = side === 'L' ? BONE.armL : BONE.armR
+    const elbowBone = side === 'L' ? BONE.elbowL : BONE.elbowR
+    const drop = side === 'L' ? -1.5 : 1.5
+    if (values) {
+      poseBoneWorld(root, armBone, 'z', drop)
+      poseBoneWorld(root, armBone, 'x', -values[0] * LIBTV_DEG)
+      if (values.length > 1) {
+        poseBoneWorld(root, armBone, 'z', (side === 'L' ? -1 : 1) * values[1] * LIBTV_DEG)
+      }
+      if (values.length > 2) {
+        poseBoneWorld(root, armBone, 'y', values[2] * LIBTV_DEG)
+      }
+    }
+    if (elbow) {
+      poseBoneWorld(root, elbowBone, 'x', -elbow[0] * LIBTV_DEG)
+    }
+  }
+  arm('L', table.l_arm, table.l_elbow)
+  arm('R', table.r_arm, table.r_elbow)
+  // 腿：raise 前抬（世界 X 负）、straddle 外展、turn
+  const leg = (side: 'L' | 'R', values: number[] | undefined, knee: number[] | undefined) => {
+    const legBone = side === 'L' ? BONE.legL : BONE.legR
+    const kneeBone = side === 'L' ? BONE.kneeL : BONE.kneeR
+    if (values) {
+      poseBoneWorld(root, legBone, 'x', -values[0] * LIBTV_DEG)
+      if (values.length > 1) {
+        poseBoneWorld(root, legBone, 'z', (side === 'L' ? 1 : -1) * values[1] * LIBTV_DEG)
+      }
+      if (values.length > 2) {
+        poseBoneWorld(root, legBone, 'y', values[2] * LIBTV_DEG)
+      }
+    }
+    if (knee) {
+      poseBoneWorld(root, kneeBone, 'x', knee[0] * LIBTV_DEG)
+    }
+  }
+  leg('L', table.l_leg, table.l_knee)
+  leg('R', table.r_leg, table.r_knee)
+  return true
+}
+
 function applyModelPose(root: THREE.Object3D, body: THREE.Group, pose: PersonPose) {
   // 世界轴约定：模型面向 +Z，腿/臂自然向下。
   // 腿臂前摆 = 绕 X 负角度；前倾 = 绕 X 正角度；外展/举高 = 绕 Z（右正左负）。
@@ -1064,6 +1165,9 @@ function applyModelPose(root: THREE.Object3D, body: THREE.Group, pose: PersonPos
       }
     }
   })
+  if (applyLibTvPose(root, body, pose)) {
+    return
+  }
   // 模型是 T-pose：除 T 型外，先把双臂绕 Z 放下，再叠加姿势角度
   const dropArms = () => {
     // 实测模型手臂沿 -X/+X 的方向与坐标轴相反：用 +1.5 / -1.5 才会向下垂
