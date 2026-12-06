@@ -148,7 +148,7 @@
         <div ref="host" class="d3-host" />
         <button type="button" class="d3-reset" title="重置视角" @click="resetView">⟲</button>
         <div class="d3-viewlabel">{{ viewMode === 'director' ? '导演视角' : '机位视角' }}</div>
-        <template v-if="frameRect">
+        <template v-if="frameRect && viewMode === 'camera'">
           <div class="d3-blur" :style="{ top: '0px', left: '0px', width: '100%', height: frameRect.top + 'px' }" />
           <div class="d3-blur" :style="{ top: (frameRect.top + frameRect.h) + 'px', left: '0px', width: '100%', height: (stageSize.h - frameRect.top - frameRect.h) + 'px' }" />
           <div class="d3-blur" :style="{ top: frameRect.top + 'px', left: '0px', width: frameRect.left + 'px', height: frameRect.h + 'px' }" />

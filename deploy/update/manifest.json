@@ -1,5 +1,5 @@
 {
-  "version": "2.2.225",
-  "notes": "恢复机位小图标（🎥+名称），不带取景框，不遮挡画面",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.225.zip"
+  "version": "2.2.226",
+  "notes": "画幅尺寸框只在机位视角显示，导演视角不显示",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.226.zip"
 }
