@@ -279,7 +279,7 @@ const host = ref<HTMLDivElement | null>(null)
 const cameraFov = ref(40)
 const cameraRoll = ref(0)
 /** 显示选中人物的骨骼线框（看清关节与骨骼朝向） */
-const showBones = ref(false)
+const showBones = ref(true)
 const selected = shallowRef<THREE.Object3D | null>(null)
 const selectedColor = ref('#8b8f98')
 
@@ -298,7 +298,9 @@ const cameraRig = {
 }
 let cameraHelper: THREE.CameraHelper | null = null
 let selectionRing: THREE.Mesh | null = null
-let skeletonHelper: THREE.SkeletonHelper | null = null
+let boneVisuals: THREE.Group | null = null
+const bonePairs: Array<{ bone: THREE.Bone; parent: THREE.Bone; mesh: THREE.Mesh }> = []
+const boneJoints: Array<{ bone: THREE.Bone; mesh: THREE.Mesh }> = []
 let shotCamera: THREE.PerspectiveCamera | null = null
 let orbitCamera: THREE.PerspectiveCamera | null = null
 
@@ -648,6 +650,7 @@ function init() {
   const tick = () => {
     animation = requestAnimationFrame(tick)
     orbit?.update()
+    updateBoneVisuals()
     if (renderer && scene) {
       renderer.render(scene, orbitCamera!)
     }
@@ -795,14 +798,52 @@ function onToggleBones() {
   refreshSkeletonHelper()
 }
 
-/** 选中人物时可按需显示骨骼线框。 */
-function refreshSkeletonHelper() {
-  if (skeletonHelper) {
-    scene?.remove(skeletonHelper)
-    skeletonHelper.geometry?.dispose?.()
-    ;(skeletonHelper.material as THREE.Material)?.dispose?.()
-    skeletonHelper = null
+function clearBoneVisuals() {
+  if (boneVisuals) {
+    scene?.remove(boneVisuals)
+    boneVisuals.traverse((child) => {
+      const mesh = child as THREE.Mesh
+      mesh.geometry?.dispose?.()
+      if (Array.isArray(mesh.material)) {
+        mesh.material.forEach((item) => item.dispose())
+      } else {
+        mesh.material?.dispose?.()
+      }
+    })
+    boneVisuals = null
   }
+  bonePairs.length = 0
+  boneJoints.length = 0
+}
+
+/** 每帧更新骨骼线：按骨骼世界坐标画粗圆柱 + 关节球。 */
+function updateBoneVisuals() {
+  if (!boneVisuals) {
+    return
+  }
+  const pa = new THREE.Vector3()
+  const pb = new THREE.Vector3()
+  const dir = new THREE.Vector3()
+  const up = new THREE.Vector3(0, 1, 0)
+  for (const pair of bonePairs) {
+    pair.parent.getWorldPosition(pa)
+    pair.bone.getWorldPosition(pb)
+    dir.subVectors(pb, pa)
+    const length = dir.length()
+    pair.mesh.position.copy(pa).addScaledVector(dir, 0.5)
+    pair.mesh.scale.set(1, Math.max(0.001, length), 1)
+    if (length > 0.0001) {
+      pair.mesh.quaternion.setFromUnitVectors(up, dir.clone().normalize())
+    }
+  }
+  for (const joint of boneJoints) {
+    joint.bone.getWorldPosition(joint.mesh.position)
+  }
+}
+
+/** 选中人物时按需显示骨骼（粗线 + 关节球，不受模型遮挡）。 */
+function refreshSkeletonHelper() {
+  clearBoneVisuals()
   const object = selected.value
   if (!showBones.value || !object || !scene) {
     return
@@ -810,17 +851,47 @@ function refreshSkeletonHelper() {
   if (object.userData.stage3d?.kind !== 'person') {
     return
   }
-  // 骨骼矩阵要先算一遍：克隆出来的骨架在创建 helper 前还没有世界矩阵
   object.updateMatrixWorld(true)
-  skeletonHelper = new THREE.SkeletonHelper(object)
-  const lineMaterial = skeletonHelper.material as THREE.LineBasicMaterial
-  lineMaterial.depthTest = false
-  lineMaterial.depthWrite = false
-  lineMaterial.transparent = true
-  lineMaterial.opacity = 0.95
-  lineMaterial.color.setHex(0x00e5a0)
-  skeletonHelper.renderOrder = 999
-  scene.add(skeletonHelper)
+  const bones: THREE.Bone[] = []
+  object.traverse((child) => {
+    if ((child as THREE.Bone).isBone) {
+      bones.push(child as THREE.Bone)
+    }
+  })
+  if (!bones.length) {
+    return
+  }
+  const group = new THREE.Group()
+  const lineMaterial = new THREE.MeshBasicMaterial({
+    color: 0x00e5a0,
+    depthTest: false,
+    depthWrite: false,
+    transparent: true,
+    opacity: 0.95
+  })
+  const jointMaterial = new THREE.MeshBasicMaterial({
+    color: 0x7dfad2,
+    depthTest: false,
+    depthWrite: false,
+    transparent: true,
+    opacity: 0.95
+  })
+  for (const bone of bones) {
+    const parent = bone.parent as THREE.Bone | null
+    if (parent && (parent as THREE.Bone).isBone) {
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 1, 8), lineMaterial)
+      mesh.renderOrder = 999
+      group.add(mesh)
+      bonePairs.push({ bone, parent, mesh })
+    }
+    const joint = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 8), jointMaterial)
+    joint.renderOrder = 1000
+    group.add(joint)
+    boneJoints.push({ bone, mesh: joint })
+  }
+  scene.add(group)
+  boneVisuals = group
+  updateBoneVisuals()
 }
 
 function select(object: THREE.Object3D | null) {
@@ -2183,12 +2254,7 @@ onBeforeUnmount(() => {
   renderer?.domElement.removeEventListener('pointerdown', onPointerDown)
   renderer?.domElement.removeEventListener('pointermove', onPointerMove)
   renderer?.domElement.removeEventListener('pointerup', onPointerUp)
-  if (skeletonHelper) {
-    scene?.remove(skeletonHelper)
-    skeletonHelper.geometry?.dispose?.()
-    ;(skeletonHelper.material as THREE.Material)?.dispose?.()
-    skeletonHelper = null
-  }
+  clearBoneVisuals()
   transform?.dispose()
   orbit?.dispose()
   scene?.traverse((child) => {

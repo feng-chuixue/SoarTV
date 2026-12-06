@@ -1,5 +1,5 @@
 {
-  "version": "2.2.190",
-  "notes": "修复骨骼显示：创建骨骼线框前先更新世界矩阵，勾选未选人物时提示",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.190.zip"
+  "version": "2.2.191",
+  "notes": "3D 导演台骨骼默认显示并改为粗线+关节球",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.191.zip"
 }
