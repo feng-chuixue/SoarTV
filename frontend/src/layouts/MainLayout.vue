@@ -36,9 +36,9 @@
             </button>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item v-if="isDesktop" command="update" :disabled="!updateAvailable">
+                <el-dropdown-item v-if="isDesktop" command="update">
                   <el-icon style="margin-right: 6px"><Download /></el-icon>
-                  重启更新
+                  {{ updateAvailable ? '重启更新' : '检查更新' }}
                   <span v-if="updateAvailable" class="dot" />
                 </el-dropdown-item>
                 <el-dropdown-item divided command="logout">退出登录</el-dropdown-item>

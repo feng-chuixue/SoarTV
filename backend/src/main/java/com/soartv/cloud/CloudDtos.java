@@ -21,6 +21,10 @@ public final class CloudDtos {
                                 Long uploadedBy, LocalDateTime createdAt) {
     }
 
+    /** 分页的版本列表：历史版本多时按页取，前端一次只渲染一页。 */
+    public record SnapshotPage(java.util.List<SnapshotBrief> records, long total, int page, int size) {
+    }
+
     public record SnapshotPushResult(Integer version, boolean accepted, String reason) {
     }
 }

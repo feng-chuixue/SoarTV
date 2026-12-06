@@ -61,7 +61,7 @@ public class CollabHandshakeInterceptor implements HandshakeInterceptor {
             attributes.put("nickname", nickname);
             attributes.put("role", role);
             attributes.put("color", CanvasCollabHub.colorFor(user.id()));
-            attributes.put("clientId", clientId == null ? "c-" + user.id() + "-" + System.nanoTime() : clientId);
+            attributes.put("clientId", normalizeClientId(clientId, user.id()));
             attributes.put("sinceSeq", parseLong(first(query.getFirst("since"))));
             return true;
         } catch (Exception ex) {
@@ -92,6 +92,19 @@ public class CollabHandshakeInterceptor implements HandshakeInterceptor {
 
     private String first(String value) {
         return value == null || value.isBlank() ? null : value;
+    }
+
+    /**
+     * 客户端自带 id 只用于「同一标签页重连顶掉旧连接」。
+     * 限制长度，避免有人拿超长 clientId 把每一帧广播都放大一次；
+     * 空值/超长时退回服务端生成的 id。
+     */
+    private String normalizeClientId(String value, Long userId) {
+        String fallback = "c-" + userId + "-" + System.nanoTime();
+        if (value == null || value.isBlank()) {
+            return fallback;
+        }
+        return value.length() > 64 ? fallback : value;
     }
 
     private Long parseLong(String value) {

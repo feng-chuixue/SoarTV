@@ -20,6 +20,7 @@ const router = createRouter({
         { path: 'skills', name: 'skills', component: () => import('@/pages/SkillsPage.vue') },
         { path: 'plugins', name: 'plugins', component: () => import('@/pages/PluginCenterPage.vue') },
         { path: 'settings', name: 'settings', component: () => import('@/pages/SettingsPage.vue') },
+        { path: 'profile', name: 'profile', component: () => import('@/pages/ProfilePage.vue') },
         { path: 'jobs', name: 'jobs', component: () => import('@/pages/JobsPage.vue') },
         { path: 'models', redirect: { path: '/settings', query: { tab: 'channels' } } },
         {

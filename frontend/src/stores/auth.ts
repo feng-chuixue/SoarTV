@@ -15,6 +15,10 @@ export const useAuthStore = defineStore('auth', () => {
     setAccessToken(accessToken)
   }
 
+  function applyProfile(profile: UserView) {
+    user.value = profile
+  }
+
   function clear() {
     token.value = null
     user.value = null
@@ -54,5 +58,5 @@ export const useAuthStore = defineStore('auth', () => {
 
   const isAdmin = () => user.value?.roles?.includes('ADMIN') ?? false
 
-  return { user, token, ready, bootstrap, login, register, logout, clear, isAdmin }
+  return { user, token, ready, bootstrap, login, register, logout, clear, applyProfile, isAdmin }
 })

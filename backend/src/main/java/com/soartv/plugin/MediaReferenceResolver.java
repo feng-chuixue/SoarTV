@@ -87,11 +87,13 @@ public class MediaReferenceResolver {
             String raw = item instanceof Map<?, ?> map
                     ? text(map.get("url"), map.get("value"))
                     : (item == null ? "" : String.valueOf(item));
+            String name = item instanceof Map<?, ?> map ? text(map.get("name")) : "";
             if (raw.isBlank()) {
+                // 没有地址的引用不是素材（前端生成前会删掉，这里兜底）：跳过不提交；
+                // 有地址但取不到文件的由 JobExecutor 提交前校验并阻断，列表保持原样。
                 continue;
             }
             String role = item instanceof Map<?, ?> map ? text(map.get("role")) : "";
-            String name = item instanceof Map<?, ?> map ? text(map.get("name")) : "";
             // 前端提交的素材类型（IMAGE/VIDEO/AUDIO）：后面按它分 images/videos/audios，
             // 不能只靠扩展名判断（云端地址可能带 query 或没有后缀）。
             String type = item instanceof Map<?, ?> map ? text(map.get("type")) : "";

@@ -1,14 +1,19 @@
 package com.soartv.collab;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.soartv.project.mapper.CanvasMapper;
 import org.junit.jupiter.api.Test;
+import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 
 import java.util.ArrayList;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -39,6 +44,64 @@ class CanvasCollabHubTest {
 
         assertTrue(events.stream().anyMatch(event -> event.contains("\"t\":\"op\"")),
                 "房间空过一轮再重进，桥接监听器仍然要收到本机 op");
+    }
+
+    @Test
+    void resyncsWhenClientSeqIsAheadOfServer() throws Exception {
+        CanvasCollabHub hub = new CanvasCollabHub(new ObjectMapper(), mock(CanvasMapper.class));
+        List<String> inbox = new ArrayList<>();
+        WebSocketSession session = mock(WebSocketSession.class);
+        when(session.getId()).thenReturn("c1");
+        when(session.isOpen()).thenReturn(true);
+        doAnswer(inv -> {
+            inbox.add(((TextMessage) inv.getArgument(0)).getPayload());
+            return null;
+        }).when(session).sendMessage(any());
+
+        hub.join(200L, new CanvasCollabHub.Member("c1", 1L, "u", "nick", "#fff", "EDITOR", session), null);
+        inbox.clear();
+
+        // 服务端重启后 seq 归零，客户端却还带着旧的大 since：必须回 resync，让前端重新拉整图。
+        // 旧实现只在 since < seq 时处理，这里会既不补发也不 resync → 断线期间的 op 永久缺失。
+        hub.join(200L, new CanvasCollabHub.Member("c1", 1L, "u", "nick", "#fff", "EDITOR", session), 500L);
+
+        assertTrue(inbox.stream().anyMatch(m -> m.contains("\"t\":\"welcome\"") && m.contains("\"resync\":true")),
+                "客户端 since 大于服务端 seq 时必须 resync");
+    }
+
+    @Test
+    void oversizedOpIsRejectedInsteadOfBroadcast() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        CanvasCollabHub hub = new CanvasCollabHub(mapper, mock(CanvasMapper.class));
+        List<String> editorInbox = new ArrayList<>();
+        List<String> peerInbox = new ArrayList<>();
+        hub.join(300L, member("editor", editorInbox), null);
+        hub.join(300L, member("peer", peerInbox), null);
+        peerInbox.clear();
+
+        String big = "x".repeat(300 * 1024);
+        JsonNode op = mapper.readTree("{\"k\":\"node.add\",\"id\":\"n1\",\"node\":{\"data\":{\"text\":\"" + big + "\"}}}");
+        hub.publishOp(300L, "editor", op);
+
+        assertFalse(peerInbox.stream().anyMatch(m -> m.contains("\"t\":\"op\"")),
+                "超过单条上限的 op 不能进广播和历史（否则 400 条历史能把堆打爆）");
+        assertTrue(editorInbox.stream().anyMatch(m -> m.contains("OP_TOO_LARGE")),
+                "发送方要收到明确错误，而不是静默丢包");
+    }
+
+    private CanvasCollabHub.Member member(String clientId, List<String> inbox) {
+        WebSocketSession session = mock(WebSocketSession.class);
+        when(session.getId()).thenReturn(clientId);
+        when(session.isOpen()).thenReturn(true);
+        try {
+            doAnswer(inv -> {
+                inbox.add(((TextMessage) inv.getArgument(0)).getPayload());
+                return null;
+            }).when(session).sendMessage(any());
+        } catch (Exception ignored) {
+            // mock 不会真的写，这里的受检异常只在编译期需要处理
+        }
+        return new CanvasCollabHub.Member(clientId, 1L, "u", "nick", "#fff", "EDITOR", session);
     }
 
     private CanvasCollabHub.Member member(String clientId) {

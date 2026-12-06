@@ -65,6 +65,10 @@ public class RemoteJobMirror {
         if (canvasId == null || nodeKey == null || nodeKey.isBlank() || status == null || status.isBlank()) {
             return;
         }
+        // node 通道送的是节点状态（RUNNING/DONE/ERROR/IDLE），任务表要的是任务状态
+        // （RUNNING/SUCCEEDED/FAILED/CANCELED）。不转换的话镜像行永远不进入终态：
+        // findOpen 每次都复用旧行、finishedAt 不写、任务中心显示英文 DONE/ERROR 且无法清除。
+        String taskStatus = taskStatusOf(status);
         try {
             GenerationJob job = findOpen(canvasId, nodeKey);
             boolean inserted = false;
@@ -90,7 +94,7 @@ public class RemoteJobMirror {
                 job.setStartedAt(LocalDateTime.now());
                 inserted = true;
             }
-            job.setStatus(status);
+            job.setStatus(taskStatus);
             if (progress != null) {
                 job.setProgress(Math.max(0, Math.min(100, progress)));
             }
@@ -108,10 +112,10 @@ public class RemoteJobMirror {
                     job.setResultText(text);
                 }
             }
-            if (TERMINAL.contains(status)) {
+            if (TERMINAL.contains(taskStatus)) {
                 job.setFinishedAt(LocalDateTime.now());
                 if (job.getProgress() == null || job.getProgress() < 100) {
-                    job.setProgress("SUCCEEDED".equals(status) ? 100 : job.getProgress());
+                    job.setProgress("SUCCEEDED".equals(taskStatus) ? 100 : job.getProgress());
                 }
             }
             if (inserted) {
@@ -124,9 +128,18 @@ public class RemoteJobMirror {
         }
     }
 
+    /** 节点状态 → 任务状态。未知值原样保留，至少不丢事件。 */
+    private static String taskStatusOf(String nodeStatus) {
+        return switch (nodeStatus) {
+            case "DONE" -> "SUCCEEDED";
+            case "ERROR" -> "FAILED";
+            case "IDLE" -> "CANCELED";
+            default -> nodeStatus;
+        };
+    }
+
     /** 同一画布同一节点上还没结束的镜像（终态之后再来事件就当新任务）。 */
-    private GenerationJob findOpen(Long canvasId, String nodeKey) {
-        return jobMapper.selectOne(new LambdaQueryWrapper<GenerationJob>()
+    private GenerationJob findOpen(Long canvasId, String nodeKey) {        return jobMapper.selectOne(new LambdaQueryWrapper<GenerationJob>()
                 .eq(GenerationJob::getCanvasId, canvasId)
                 .eq(GenerationJob::getNodeKey, nodeKey)
                 .eq(GenerationJob::getRemote, 1)

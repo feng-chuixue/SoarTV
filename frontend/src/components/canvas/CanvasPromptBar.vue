@@ -103,7 +103,7 @@
         :key="`${item.id}-${index}`"
         class="ref-chip"
         :class="{ 'ref-hot': hoverChipUrl && item.url === hoverChipUrl }"
-        :title="item.name || '点击放大查看'"
+        :title="item.name || (item.type === 'IMAGE' ? '点击放大查看' : '点击播放')"
       >
         <img
           v-if="item.type === 'IMAGE'"
@@ -112,8 +112,15 @@
           class="zoomable"
           @click.stop="emit('preview', item)"
         />
-        <video v-else-if="item.type === 'VIDEO'" :src="item.url" preload="metadata" />
-        <span v-else class="ref-ph"><el-icon :size="16"><Headset /></el-icon></span>
+        <video
+          v-else-if="item.type === 'VIDEO'"
+          :src="item.url"
+          preload="metadata"
+          @click.stop="emit('preview', item)"
+        />
+        <span v-else class="ref-ph" @click.stop="emit('preview', item)">
+          <el-icon :size="16"><Headset /></el-icon>
+        </span>
         <em>{{ index + 1 }}</em>
         <span v-if="item.linked" class="ref-linked-tag">关联</span>
         <span class="ref-kind">{{ mediaLabel(item.type) }}</span>

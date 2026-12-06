@@ -90,6 +90,44 @@ class RemoteJobMirrorTest {
         verify(jobMapper, never()).updateById(any(GenerationJob.class));
     }
 
+    @Test
+    void mapsNodeStatusToTaskStatus() throws Exception {
+        stubCanvas(100L, 7L);
+        stubNodeData(100L, "n1", "{\"type\":\"VIDEO\"}");
+        when(jobMapper.selectOne(any())).thenReturn(null);
+
+        // node 通道送的是节点状态 DONE，任务表必须落成 SUCCEEDED；
+        // 否则镜像行永远不是终态：findOpen 一直复用、finishedAt 不写、任务中心无法清除。
+        mirror.mirror(100L, "n1", "DONE", 100, null);
+
+        ArgumentCaptor<GenerationJob> captor = ArgumentCaptor.forClass(GenerationJob.class);
+        verify(jobMapper).insert(captor.capture());
+        GenerationJob job = captor.getValue();
+        assertEquals("SUCCEEDED", job.getStatus());
+        assertEquals(100, job.getProgress());
+        assertNotNull(job.getFinishedAt(), "节点 DONE 必须当成任务终态收尾");
+    }
+
+    @Test
+    void mapsNodeErrorToTaskFailed() throws Exception {
+        stubCanvas(100L, 7L);
+        stubNodeData(100L, "n1", "{\"type\":\"IMAGE\"}");
+        GenerationJob open = new GenerationJob();
+        open.setId(9L);
+        open.setCanvasId(100L);
+        open.setNodeKey("n1");
+        open.setRemote(1);
+        open.setStatus("RUNNING");
+        when(jobMapper.selectOne(any())).thenReturn(open);
+
+        mirror.mirror(100L, "n1", "ERROR", 30, mapper.readTree("{\"error\":\"超时\"}"));
+
+        ArgumentCaptor<GenerationJob> captor = ArgumentCaptor.forClass(GenerationJob.class);
+        verify(jobMapper).updateById(captor.capture());
+        assertEquals("FAILED", captor.getValue().getStatus());
+        assertNotNull(captor.getValue().getFinishedAt());
+    }
+
     private void stubCanvas(long canvasId, long ownerId) {
         Canvas canvas = new Canvas();
         canvas.setId(canvasId);

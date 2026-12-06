@@ -23,6 +23,11 @@ public class Canvas {
     private Integer cloudPushedVersion;
     /** 上次同步成功时各节点的内容时间戳（JSON: nodeKey → updatedAt），用于判断“谁改过” */
     private String syncBase;
+    /**
+     * 最近一次成功推送的内容指纹（规范化 SHA-256 前 16 位）。
+     * 用于排查「版本涨了但内容没变」，也是推送端内容判重的记录；null = 老数据还没算过。
+     */
+    private String contentHash;
     private String name;
     private String viewport;
     private Integer sort;

@@ -48,7 +48,7 @@ public class CanvasCollabWebSocketHandler extends TextWebSocketHandler {
         // 同一 session 可能被广播线程和心跳同时写，装饰器负责串行化
         WebSocketSession safe = new ConcurrentWebSocketSessionDecorator(session, 8000, 512 * 1024);
         CanvasCollabHub.Member member = new CanvasCollabHub.Member(
-                String.valueOf(attrs.get("clientId")),
+                String.valueOf(attrs.getOrDefault("clientId", "c-unknown")),
                 (Long) attrs.get("userId"),
                 String.valueOf(attrs.get("username")),
                 String.valueOf(attrs.get("nickname")),
@@ -82,7 +82,7 @@ public class CanvasCollabWebSocketHandler extends TextWebSocketHandler {
             case "op" -> hub.publishOp(canvasId, clientId, payload.get("op"));
             case "presence" -> hub.publishPresence(canvasId, clientId, payload.get("cursor"), payload.get("selection"));
             case "node" -> hub.publishForwardedNodeState(canvasId, clientId, payload);
-            case "ping" -> sendPong(session);
+            case "ping" -> sendPong(attrs);
             default -> {
                 // 未知消息直接忽略，避免旧客户端把连接搞挂
             }
@@ -105,11 +105,20 @@ public class CanvasCollabWebSocketHandler extends TextWebSocketHandler {
         closeQuietly(session);
     }
 
-    private void sendPong(WebSocketSession session) {
+    /**
+     * pong 必须走 Member 里那个 ConcurrentWebSocketSessionDecorator：
+     * 容器给的原始 session 可能与广播线程并发写（Tomcat 的 remote endpoint 同一时刻只允许一个写），
+     * 并发写抛异常被吞掉后，客户端 55s 收不到任何消息就会判定半开连接并重连。
+     */
+    private void sendPong(Map<String, Object> attrs) {
+        Object value = attrs.get("member");
+        if (!(value instanceof CanvasCollabHub.Member member)) {
+            return;
+        }
         Map<String, Object> pong = new LinkedHashMap<>();
         pong.put("t", "pong");
         try {
-            session.sendMessage(new TextMessage(objectMapper.writeValueAsString(pong)));
+            member.session().sendMessage(new TextMessage(objectMapper.writeValueAsString(pong)));
         } catch (Exception ignored) {
             // 连接已经断了，交给 afterConnectionClosed 收尾
         }

@@ -46,12 +46,15 @@ public class ProjectController {
     private final CanvasCollabHub collabHub;
     /** 云端画布列表同步按条件装配（服务端部署/未开云同步时不存在），延迟取。 */
     private final ObjectProvider<CloudCanvasSyncService> cloudCanvasSyncProvider;
+    /** 云桥接：删除画布时要停掉它的连接，否则桥接会一直重连、房间也回收不了。 */
+    private final ObjectProvider<com.soartv.cloud.client.CloudBridgeService> cloudBridgeProvider;
 
     public ProjectController(ProjectService projectService, ProjectMemberService memberService,
                              CanvasExportService exportService, CanvasMapper canvasMapper,
                              CanvasNodeMapper nodeMapper, CanvasEdgeMapper edgeMapper,
                              CanvasCollabHub collabHub,
-                             ObjectProvider<CloudCanvasSyncService> cloudCanvasSyncProvider) {
+                             ObjectProvider<CloudCanvasSyncService> cloudCanvasSyncProvider,
+                             ObjectProvider<com.soartv.cloud.client.CloudBridgeService> cloudBridgeProvider) {
         this.projectService = projectService;
         this.memberService = memberService;
         this.exportService = exportService;
@@ -60,6 +63,7 @@ public class ProjectController {
         this.edgeMapper = edgeMapper;
         this.collabHub = collabHub;
         this.cloudCanvasSyncProvider = cloudCanvasSyncProvider;
+        this.cloudBridgeProvider = cloudBridgeProvider;
     }
 
     @GetMapping("/projects")
@@ -84,7 +88,21 @@ public class ProjectController {
 
     @DeleteMapping("/projects/{id}")
     public ApiResponse<Void> delete(@PathVariable Long id) {
-        projectService.delete(SecurityUtils.currentUserId(), id);
+        Long userId = SecurityUtils.currentUserId();
+        // 先校验权限再做级联清理：否则非 owner 也能触发踢人和停桥接
+        projectService.requireProject(userId, id, ProjectService.ROLE_OWNER);
+        List<Canvas> canvases = canvasMapper.selectList(
+                new LambdaQueryWrapper<Canvas>().eq(Canvas::getProjectId, id));
+        for (Canvas canvas : canvases) {
+            // 项目要删了：先把这些画布的在线成员踢掉、桥接停掉，
+            // 否则删库后连接还在广播、桥接还会一直重连（房间也回收不了）。
+            collabHub.closeRoom(canvas.getId(), "项目已被删除");
+            com.soartv.cloud.client.CloudBridgeService bridge = cloudBridgeProvider.getIfAvailable();
+            if (bridge != null) {
+                bridge.stopBridge(canvas.getId());
+            }
+        }
+        projectService.delete(userId, id);
         return ApiResponse.ok();
     }
 
@@ -169,6 +187,13 @@ public class ProjectController {
         nodeMapper.delete(new LambdaQueryWrapper<CanvasNode>().eq(CanvasNode::getCanvasId, canvas.getId()));
         edgeMapper.delete(new LambdaQueryWrapper<CanvasEdge>().eq(CanvasEdge::getCanvasId, canvas.getId()));
         canvasMapper.deleteById(canvas.getId());
+        // 先停协同：踢掉在线成员、停桥接，否则已删画布的连接还会继续收发 op，
+        // 桥接也会一直重连、把这张房间永远挂住。
+        collabHub.closeRoom(canvas.getId(), "画布已被删除");
+        com.soartv.cloud.client.CloudBridgeService bridge = cloudBridgeProvider.getIfAvailable();
+        if (bridge != null) {
+            bridge.stopBridge(canvas.getId());
+        }
         // 协同画布：云端同步删，否则下次拉列表又会把这张补建回本地
         if (cloudCanvasId != null) {
             CloudCanvasSyncService cloudSync = cloudCanvasSyncProvider.getIfAvailable();

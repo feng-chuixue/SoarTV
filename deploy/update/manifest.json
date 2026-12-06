@@ -1,5 +1,5 @@
 {
-  "version": "2.2.231",
-  "notes": "修复角色消失：删除对象不再释放克隆体共享的几何；新增角色头顶名称浮标",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.231.zip"
+  "version": "2.2.232",
+  "notes": "修复导演台人物手臂被抬平（角度单位错误）；修复协同断线重连补发；生成前拦截缺失素材",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.232.zip"
 }

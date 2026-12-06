@@ -32,6 +32,8 @@ export interface CollabHandlers {
   onSaved?: (version: number, by: number, nodeCount: number) => void
   /** 每次进房成功（首次连接 / 断线重连）都会调一次：用于补发断线期间的本地改动 */
   onJoined?: () => void
+  /** 别的成员进房：用于在线端先把本地未保存改动落库推云，别让对方拉到旧数据 */
+  onPeerJoined?: (peer: CollabPeer) => void
   /** 服务端没能补发（离线太久），本地要么重新拉整图，要么继续用当前内存里的图 */
   onResync?: () => void
   onEvicted?: (message: string) => void
@@ -79,7 +81,11 @@ export class CanvasCollab {
   private pingTimer: ReturnType<typeof setInterval> | null = null
   private lastSeenAt = 0
   private lastPresenceAt = 0
-  private seq = 0
+  /** 已应用到的服务端 seq：既用于重连 since，也用于丢弃重复/乱序的旧 op。 */
+  private appliedSeq = 0
+  /** seq 有缺口时先暂存的 op，等补齐或超时后再按序应用。 */
+  private pendingOps = new Map<number, { op: CollabOp; from: string }>()
+  private pendingTimer: ReturnType<typeof setTimeout> | null = null
   private self: CollabPeer | null = null
   private peers = new Map<string, CollabPeer>()
   private statusValue: CollabStatus = 'offline'
@@ -127,6 +133,8 @@ export class CanvasCollab {
     }
     this.peers.clear()
     this.self = null
+    this.appliedSeq = 0
+    this.clearPendingOps()
     this.emitPeers()
     this.setStatus('offline')
   }
@@ -184,7 +192,7 @@ export class CanvasCollab {
     const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
     const url =
       `${scheme}://${location.host}/ws/canvas/${this.canvasId}` +
-      `?ticket=${encodeURIComponent(ticket.ticket)}&client=${encodeURIComponent(this.clientId)}&since=${this.seq}`
+      `?ticket=${encodeURIComponent(ticket.ticket)}&client=${encodeURIComponent(this.clientId)}&since=${this.appliedSeq}`
     const ws = new WebSocket(url)
     this.ws = ws
     ws.onmessage = (event) => this.onMessage(event)
@@ -223,20 +231,29 @@ export class CanvasCollab {
         for (const peer of payload.peers ?? []) {
           this.peers.set(peer.clientId, normalizePeer(peer))
         }
-        this.seq = Math.max(this.seq, Number(payload.seq) || 0)
+        const serverSeq = Number(payload.seq) || 0
+        // 服务端 seq 回退＝服务端重启或房间被回收后重建：旧 seq 空间作废，
+        // 不能再 Math.max 留住大值（那样重连永远带超大 since，既不补发也不 resync）。
+        const regressed = serverSeq < this.appliedSeq
+        this.appliedSeq = regressed ? serverSeq : Math.max(this.appliedSeq, serverSeq)
+        this.clearPendingOps()
         this.roleValue = payload.role || this.roleValue
         this.emitPeers()
         // 每次进房（首次连接 / 断线重连）都通知一次：页面据此补发断线期间的本地差异
         this.handlers.onJoined?.()
-        if (payload.resync) {
+        if (payload.resync || regressed) {
           this.handlers.onResync?.()
         }
         break
       }
       case 'join':
         if (payload.user?.clientId) {
-          this.peers.set(payload.user.clientId, normalizePeer(payload.user))
+          const peer = normalizePeer(payload.user)
+          this.peers.set(peer.clientId, peer)
           this.emitPeers()
+          if (peer.clientId !== this.clientId) {
+            this.handlers.onPeerJoined?.(peer)
+          }
         }
         break
       case 'leave':
@@ -269,10 +286,22 @@ export class CanvasCollab {
         break
       }
       case 'op': {
-        this.seq = Math.max(this.seq, Number(payload.seq) || 0)
-        if (payload.op) {
-          this.handlers.onOp?.(payload.op as CollabOp, String(payload.from ?? ''))
+        const seq = Number(payload.seq) || 0
+        const from = String(payload.from ?? '')
+        if (!payload.op) {
+          break
         }
+        // 重复投递（replay 与实时广播交错）或已经应用过：丢弃，避免旧值覆盖新值
+        if (seq > 0 && seq <= this.appliedSeq) {
+          break
+        }
+        // 有缺口：先暂存，等缺失的 op 补到；超时仍未补齐就直接应用并请求整图对齐
+        if (seq > 0 && this.appliedSeq > 0 && seq > this.appliedSeq + 1) {
+          this.pendingOps.set(seq, { op: payload.op as CollabOp, from })
+          this.schedulePendingFlush()
+          break
+        }
+        this.applyOp(seq, payload.op as CollabOp, from)
         break
       }
       case 'node': {
@@ -346,6 +375,53 @@ export class CanvasCollab {
     if (this.retryTimer) {
       clearTimeout(this.retryTimer)
       this.retryTimer = null
+    }
+  }
+
+  /** 应用一条 op，并按 seq 把暂存区里已经接上的依次放出来。 */
+  private applyOp(seq: number, op: CollabOp, from: string) {
+    if (seq > 0) {
+      this.appliedSeq = seq
+    }
+    this.handlers.onOp?.(op, from)
+    while (true) {
+      const next = this.pendingOps.get(this.appliedSeq + 1)
+      if (!next) {
+        break
+      }
+      this.pendingOps.delete(this.appliedSeq + 1)
+      this.appliedSeq += 1
+      this.handlers.onOp?.(next.op, next.from)
+    }
+  }
+
+  /** 缺口等待窗口：服务端补发通常几十毫秒内到；400ms 还不够就不等了。 */
+  private schedulePendingFlush() {
+    if (this.pendingTimer) {
+      return
+    }
+    this.pendingTimer = setTimeout(() => {
+      this.pendingTimer = null
+      if (!this.pendingOps.size) {
+        return
+      }
+      // 缺口一直补不上（服务端历史被裁 / 真丢包）：把最小的先应用，避免整个房间卡住，
+      // 同时请求一次整图对齐把缺口补齐。
+      const smallest = Math.min(...this.pendingOps.keys())
+      const entry = this.pendingOps.get(smallest)
+      this.pendingOps.delete(smallest)
+      if (entry) {
+        this.applyOp(smallest, entry.op, entry.from)
+      }
+      this.handlers.onResync?.()
+    }, 400)
+  }
+
+  private clearPendingOps() {
+    this.pendingOps.clear()
+    if (this.pendingTimer) {
+      clearTimeout(this.pendingTimer)
+      this.pendingTimer = null
     }
   }
 

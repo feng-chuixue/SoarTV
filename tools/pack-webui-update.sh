@@ -53,6 +53,25 @@ if [ "$with_backend" = 1 ]; then
     jar_src="$(ls "$root"/backend/target/soartv-backend-*.jar 2>/dev/null | head -1)"
   fi
   cp "$jar_src" "$frontend/dist/soartv-backend.jar"
+  # 发布前硬校验：同一迁移目录里不能有两个同版本号的脚本。
+  # 迁移脚本改名后 target/classes 的旧文件会残留，打进来就是 Flyway
+  # "Found more than one migration with version X" → 后端启动失败（2.2.121 事故）。
+  python3 - "$frontend/dist/soartv-backend.jar" <<'PYCHECK'
+import collections, re, sys, zipfile
+jar = zipfile.ZipFile(sys.argv[1])
+found = collections.defaultdict(list)
+for name in jar.namelist():
+    m = re.match(r'BOOT-INF/classes/db/([^/]+)/(V[0-9]+)__.*\.sql$', name)
+    if m:
+        found[(m.group(1), m.group(2))].append(name)
+bad = {k: v for k, v in found.items() if len(v) > 1}
+if bad:
+    print('迁移脚本版本号重复，拒绝打包：', file=sys.stderr)
+    for (dir_name, version), names in sorted(bad.items()):
+        print(' - %s %s: %s' % (dir_name, version, names), file=sys.stderr)
+    sys.exit(1)
+print('==> 迁移脚本校验通过：%d 个脚本，无重号' % sum(len(v) for v in found.values()))
+PYCHECK
   echo "==> 更新包包含后端 jar：$(basename "$jar_src")（$(du -h "$jar_src" | cut -f1 | tr -d ' ')）"
 fi
 

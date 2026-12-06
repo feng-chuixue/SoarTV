@@ -34,7 +34,13 @@ public class CanvasCollabHub {
 
     /** 断线重连最多补发这么多条操作；更旧的就让客户端重新拉整图，避免无限内存。 */
     private static final int HISTORY_LIMIT = 400;
+    /** 历史只按条数限还不够：一条大 op（带整段文本）就能占满堆，这里再按字节兜一层。 */
+    private static final long HISTORY_BYTE_LIMIT = 8L * 1024 * 1024;
+    /** 单条 op 的上限。容器允许 2MB，但实时通道不是传大包的地方，超限直接拒绝。 */
+    private static final int MAX_OP_CHARS = 256 * 1024;
     private static final int MAX_SELECTION_ITEMS = 400;
+    /** 选区里单个节点 id 的长度上限，防止有人拿超长字符串当广播管道。 */
+    private static final int MAX_SELECTION_KEY_CHARS = 128;
     /** 桥接转发的节点状态：nodeKey 与 data 的体积上限，防止一个客户端把房间当广播管道用。 */
     private static final int MAX_NODE_KEY_CHARS = 128;
     private static final int MAX_NODE_DATA_CHARS = 64 * 1024;
@@ -121,6 +127,8 @@ public class CanvasCollabHub {
         private final Long canvasId;
         private final Map<String, Member> members = new ConcurrentHashMap<>();
         private final ArrayDeque<HistoryEntry> history = new ArrayDeque<>();
+        /** history 里所有 json 的总字符数，用于按字节裁剪（只在 room 锁内读写）。 */
+        private long historyBytes;
         private final java.util.concurrent.CopyOnWriteArrayList<RoomListener> listeners =
                 new java.util.concurrent.CopyOnWriteArrayList<>();
         private long seq;
@@ -156,9 +164,52 @@ public class CanvasCollabHub {
      * sinceSeq 太旧时会带上 resync=true，前端据此重新拉一次整图。
      */
     public void join(Long canvasId, Member member, Long sinceSeq) {
-        Room room = rooms.computeIfAbsent(canvasId, Room::new);
-        // 同一个标签页重连（旧连接还没被回收）时顶掉旧的，避免在线人数虚高
-        Member previous = room.members.put(member.clientId(), member);
+        Room room;
+        Member previous;
+        long welcomeSeq;
+        List<Map<String, Object>> peers = new ArrayList<>();
+        List<HistoryEntry> replay = new ArrayList<>();
+        boolean resync = false;
+
+        // 入表 + 取「当前 seq / 待补发快照」放在同一把房间锁里完成：
+        // 否则实时广播可能抢在 welcome 之前发给新成员，随后 replay 又补一遍（重复/乱序）；
+        // 房间若在此期间被回收，就重来一次，避免新成员落进一个不在 rooms 表里的房间。
+        while (true) {
+            Room candidate = rooms.computeIfAbsent(canvasId, Room::new);
+            synchronized (candidate) {
+                if (rooms.get(canvasId) != candidate) {
+                    continue;
+                }
+                room = candidate;
+                previous = room.members.put(member.clientId(), member);
+                peers.clear();
+                room.members.values().stream()
+                        .filter(other -> !other.clientId().equals(member.clientId()))
+                        .sorted(Comparator.comparing(Member::clientId))
+                        .forEach(other -> peers.add(other.brief()));
+                welcomeSeq = room.seq;
+                if (sinceSeq != null && sinceSeq > 0) {
+                    if (sinceSeq > room.seq) {
+                        // 客户端序号比服务端还大：服务端重启 / 房间被回收后 seq 归零，
+                        // 这段历史已经不存在。必须让客户端重新拉整图，不能当成「已同步」。
+                        resync = true;
+                    } else if (sinceSeq < room.seq) {
+                        long oldest = room.history.isEmpty() ? room.seq : room.history.peekFirst().seq();
+                        if (sinceSeq < oldest - 1) {
+                            resync = true;
+                        } else {
+                            for (HistoryEntry entry : room.history) {
+                                if (entry.seq() > sinceSeq) {
+                                    replay.add(entry);
+                                }
+                            }
+                        }
+                    }
+                }
+                break;
+            }
+        }
+        // 旧连接关闭放到锁外：close 可能阻塞，不能占着房间锁。
         if (previous != null && previous != member) {
             try {
                 previous.session().close();
@@ -171,39 +222,19 @@ public class CanvasCollabHub {
         welcome.put("t", "welcome");
         welcome.put("self", member.brief());
         welcome.put("role", member.role());
-        List<Map<String, Object>> peers = new ArrayList<>();
-        room.members.values().stream()
-                .filter(other -> !other.clientId().equals(member.clientId()))
-                .sorted(Comparator.comparing(Member::clientId))
-                .forEach(other -> peers.add(other.brief()));
         welcome.put("peers", peers);
-        welcome.put("seq", room.seq);
-
-        List<HistoryEntry> replay = new ArrayList<>();
-        boolean resync = false;
-        synchronized (room) {
-            if (sinceSeq != null && sinceSeq > 0 && sinceSeq < room.seq) {
-                long oldest = room.history.isEmpty() ? room.seq : room.history.peekFirst().seq();
-                if (sinceSeq < oldest - 1) {
-                    resync = true;
-                } else {
-                    for (HistoryEntry entry : room.history) {
-                        if (entry.seq() > sinceSeq) {
-                            replay.add(entry);
-                        }
-                    }
-                }
-            }
-        }
+        welcome.put("seq", welcomeSeq);
         welcome.put("resync", resync);
 
         Map<String, Object> joined = new LinkedHashMap<>();
         joined.put("t", "join");
         joined.put("user", member.brief());
-        broadcast(canvasId, joined, member.clientId());
-        notifyListeners(room, write(joined));
+        // 顺序固定为 welcome → replay → join 广播：先给新成员房间上下文，
+        // 再按 seq 顺序补齐历史，最后通知其他人。
         send(member.session(), welcome);
         replay.forEach(entry -> sendRaw(member.session(), entry.json()));
+        broadcast(canvasId, joined, member.clientId());
+        notifyListeners(room, write(joined));
     }
 
     public void leave(Long canvasId, String clientId) {
@@ -240,8 +271,12 @@ public class CanvasCollabHub {
         notifyListeners(room, write(left));
         // 还有旁听者（桌面 ↔ 云桥接）时不能回收房间：listener 注册在 Room 实例上，
         // 房间一删它就跟着丢了，用户关掉画布再进来，本机 op 就再也转发不到云端。
-        if (room.members.isEmpty() && room.listeners.isEmpty()) {
-            rooms.remove(room.canvasId, room);
+        // 判空与移除必须和 join 用同一把房间锁：否则「判空 → 新成员入表 → 移除」
+        // 会把新成员丢进一个不在 rooms 表里的房间，之后他的 op 全部静默丢弃。
+        synchronized (room) {
+            if (room.members.isEmpty() && room.listeners.isEmpty()) {
+                rooms.remove(room.canvasId, room);
+            }
         }
     }
 
@@ -266,6 +301,17 @@ public class CanvasCollabHub {
         if (op == null || !op.isObject()) {
             return;
         }
+        // 单条 op 设硬上限：容器允许 2MB，但这里没有上限的话，
+        // 400 条历史最坏能常驻几百 MB，一个协作者就能把后端打到 OOM。
+        String opJson = write(op);
+        if (opJson.length() > MAX_OP_CHARS) {
+            Map<String, Object> denied = new LinkedHashMap<>();
+            denied.put("t", "error");
+            denied.put("code", "OP_TOO_LARGE");
+            denied.put("message", "这次改动太大，未能实时同步（保存时会整图同步）");
+            send(member.session(), denied);
+            return;
+        }
         String json;
         synchronized (room) {
             long seq = ++room.seq;
@@ -277,10 +323,7 @@ public class CanvasCollabHub {
             envelope.put("user", member.brief());
             envelope.put("op", op);
             json = write(envelope);
-            room.history.addLast(new HistoryEntry(seq, json));
-            while (room.history.size() > HISTORY_LIMIT) {
-                room.history.removeFirst();
-            }
+            appendHistory(room, seq, json);
         }
         broadcastRaw(canvasId, json, clientId);
         notifyListeners(room, json);
@@ -297,8 +340,17 @@ public class CanvasCollabHub {
             return;
         }
         if (cursor != null && cursor.isObject()) {
-            member.cursorX = cursor.path("x").asDouble(Double.NaN);
-            member.cursorY = cursor.path("y").asDouble(Double.NaN);
+            double x = cursor.path("x").asDouble(Double.NaN);
+            double y = cursor.path("y").asDouble(Double.NaN);
+            if (Double.isFinite(x) && Double.isFinite(y)) {
+                member.cursorX = x;
+                member.cursorY = y;
+            } else {
+                // 只带 x 或坐标不是数字时整体清掉：否则 y 是 NaN，
+                // Jackson 会把它序列化成字符串 "NaN"，对端光标直接算出无效坐标。
+                member.cursorX = Double.NaN;
+                member.cursorY = Double.NaN;
+            }
         } else if (cursor != null && cursor.isNull()) {
             member.cursorX = Double.NaN;
             member.cursorY = Double.NaN;
@@ -309,7 +361,10 @@ public class CanvasCollabHub {
                 if (ids.size() >= MAX_SELECTION_ITEMS) {
                     break;
                 }
-                ids.add(item.asText());
+                String value = item.asText("");
+                if (!value.isEmpty() && value.length() <= MAX_SELECTION_KEY_CHARS) {
+                    ids.add(value);
+                }
             }
             member.selection = ids;
         }
@@ -319,7 +374,8 @@ public class CanvasCollabHub {
         message.put("userId", member.userId);
         // 带上成员简介：对端前端要靠昵称/颜色画远端光标
         message.put("user", member.brief());
-        message.put("cursor", Double.isNaN(member.cursorX) ? null : Map.of("x", member.cursorX, "y", member.cursorY));
+        boolean hasCursor = Double.isFinite(member.cursorX) && Double.isFinite(member.cursorY);
+        message.put("cursor", hasCursor ? Map.of("x", member.cursorX, "y", member.cursorY) : null);
         message.put("selection", member.selection);
         String json = write(message);
         broadcast(canvasId, message, clientId);
@@ -454,15 +510,38 @@ public class CanvasCollabHub {
                     } catch (IOException ignored) {
                         // 已经断开就不用管
                     }
-                    leave(room.canvasId, member.clientId());
+                    // 按对象身份删，避免误删同 clientId 的新连接
+                    leaveMember(room.canvasId, member);
                 }
             }
         }
     }
 
+    /**
+     * 关闭整张画布的房间（画布被删除）：踢掉所有成员并回收房间。
+     * 否则房间会被成员/桥接 listener 挂住，已删画布上的编辑还会继续广播。
+     */
+    public void closeRoom(long canvasId, String message) {
+        Room room = rooms.remove(canvasId);
+        if (room == null) {
+            return;
+        }
+        for (Member member : room.members.values()) {
+            Map<String, Object> notice = new LinkedHashMap<>();
+            notice.put("t", "evicted");
+            notice.put("message", message == null || message.isBlank() ? "画布已删除" : message);
+            send(member.session(), notice);
+            try {
+                member.session().close();
+            } catch (IOException ignored) {
+                // 已经断开就不用管
+            }
+        }
+        room.members.clear();
+    }
+
     /** 收到任何消息都算一次心跳，用来清理“拔网线”留下的幽灵成员。 */
-    public void touch(Long canvasId, String clientId) {
-        Room room = rooms.get(canvasId);
+    public void touch(Long canvasId, String clientId) {        Room room = rooms.get(canvasId);
         Member member = room == null ? null : room.members.get(clientId);
         if (member != null) {
             member.lastSeen = System.currentTimeMillis();
@@ -484,7 +563,9 @@ public class CanvasCollabHub {
                     } catch (IOException ignored) {
                         // 已经断了
                     }
-                    leave(room.canvasId, member.clientId());
+                    // 按对象身份删：这里如果按 clientId 无条件删，
+                    // 会把同一标签页刚重连上来的新连接一起删掉。
+                    leaveMember(room.canvasId, member);
                 }
             }
         }
@@ -493,6 +574,19 @@ public class CanvasCollabHub {
     public int onlineCount(Long canvasId) {
         Room room = rooms.get(canvasId);
         return room == null ? 0 : room.members.size();
+    }
+
+    /** 追加一条历史并按「条数 + 字节」双上限裁剪。调用方必须持有 room 锁。 */
+    private void appendHistory(Room room, long seq, String json) {
+        room.history.addLast(new HistoryEntry(seq, json));
+        room.historyBytes += json.length();
+        while (room.history.size() > HISTORY_LIMIT || room.historyBytes > HISTORY_BYTE_LIMIT) {
+            HistoryEntry dropped = room.history.pollFirst();
+            if (dropped == null) {
+                break;
+            }
+            room.historyBytes -= dropped.json().length();
+        }
     }
 
     /**
@@ -508,6 +602,11 @@ public class CanvasCollabHub {
         if (room == null || op == null || !op.isObject()) {
             return;
         }
+        // 云端注入的 op 同样有体积上限：桥接只做白名单转发，不代表上游一定守规矩
+        if (write(op).length() > MAX_OP_CHARS) {
+            log.warn("丢弃超大的远端 op canvas={} from={}", canvasId, pseudoFrom);
+            return;
+        }
         String json;
         synchronized (room) {
             long seq = ++room.seq;
@@ -519,10 +618,7 @@ public class CanvasCollabHub {
             envelope.put("user", userBrief);
             envelope.put("op", op);
             json = write(envelope);
-            room.history.addLast(new HistoryEntry(seq, json));
-            while (room.history.size() > HISTORY_LIMIT) {
-                room.history.removeFirst();
-            }
+            appendHistory(room, seq, json);
         }
         broadcastRaw(canvasId, json, null);
     }
@@ -563,7 +659,9 @@ public class CanvasCollabHub {
                 continue;
             }
             if (!sendRaw(member.session(), json)) {
-                leave(canvasId, member.clientId());
+                // 只按对象身份删：按 clientId 删会把重连上来的新会话一起踢掉，
+                // 新会话已经通过握手、但从此不在 members 里，op 全部静默丢弃。
+                leaveMember(canvasId, member);
             }
         }
     }

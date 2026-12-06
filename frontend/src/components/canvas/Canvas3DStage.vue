@@ -1413,7 +1413,8 @@ const LIBTV_POSES: Record<string, Record<string, number[]>> = {
   push: { torso: [19, 0, 0], l_arm: [100, 6, 5], r_arm: [101, 11, 0], l_elbow: [14], r_elbow: [0] },
   bow: { torso: [45, 0, 0], head: [20, 0, 0] },
   think: { head: [10, -10, 5], r_arm: [87, -10, 90], r_elbow: [122] },
-  tpose: { l_arm: [90, 0, 0], r_arm: [90, 0, 0] },
+  // T 型是「侧平举」：手臂本来就垂着，要用 straddle 外展 90°，不是 raise 前抬
+  tpose: { l_arm: [0, 90, 0], r_arm: [0, 90, 0] },
   lean: { torso: [0, 0, 15], l_arm: [20, 15, 0], r_arm: [10, 10, 0] },
   fight: { torso: [10, 0, 0], l_arm: [60, 10, 0], r_arm: [60, 10, 0], l_elbow: [80], r_elbow: [80] },
   kick: { l_leg: [80, 0, 0], r_knee: [20], l_arm: [20, 20, 0], r_arm: [20, 20, 0] },
@@ -1463,7 +1464,8 @@ function applyLibTvPose(root: THREE.Object3D, body: THREE.Group, pose: PersonPos
     const v = values ?? [0, 10, 0]
     const raise = ((v[0] ?? 0) + armSwing) * LIBTV_DEG
     const straddle = Math.max(v[1] ?? 0, pose === 'tpose' ? 0 : 8) * LIBTV_DEG
-    const drop = side === 'L' ? -1.5 : 1.5
+    // 基础放下 1.5°（角度），必须转弧度：漏乘 DEG 时 -1.5 当弧度用＝86°，手臂会被抬平
+    const drop = (side === 'L' ? -1.5 : 1.5) * LIBTV_DEG
     const zAngle = side === 'L' ? drop + straddle : drop - straddle
     // 世界复合：先把水平手臂放下（Z），再前摆（X），一次算好避免累积穿插
     const worldQuat = new THREE.Quaternion()

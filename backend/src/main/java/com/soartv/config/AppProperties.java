@@ -85,7 +85,7 @@ public class AppProperties {
     public static class Cloud {
         private boolean enabled = false;
         /** 每张画布保留多少版快照；旧的随新快照写入一起裁掉。 */
-        private int snapshotKeep = 20;
+        private int snapshotKeep = 200;
         /** 单个快照体积上限（字节），超出直接拒绝，避免有人把库撑爆。 */
         private long snapshotMaxBytes = 33_554_432L;
         /**

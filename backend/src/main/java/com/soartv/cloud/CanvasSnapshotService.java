@@ -3,6 +3,7 @@ package com.soartv.cloud;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.soartv.cloud.client.SnapshotFingerprint;
 import com.soartv.cloud.entity.CanvasSnapshot;
 import com.soartv.cloud.mapper.CanvasSnapshotMapper;
 import com.soartv.common.BizException;
@@ -63,8 +64,12 @@ public class CanvasSnapshotService {
         // 别人推过新版本（最新 != base）就拒绝，客户端弹「载入最新 / 覆盖推送」，
         // 从根上杜绝「谁后保存谁静默覆盖」。
         if (req.baseVersion() != null) {
+            // 必须和 latest() 用同一口径（按 version 降序）：「晚到的旧版本入库」是允许的，
+            // 那时 id 最大的未必是版本号最新的。按 id 取会让客户端明明对齐了最新版还被判 stale，
+            // 反复重试到 409——用户看到的就是「保存一直失败」。
             CanvasSnapshot latest = snapshotMapper.selectOne(new LambdaQueryWrapper<CanvasSnapshot>()
                     .eq(CanvasSnapshot::getCanvasId, canvasId)
+                    .orderByDesc(CanvasSnapshot::getVersion)
                     .orderByDesc(CanvasSnapshot::getId)
                     .last("limit 1"));
             int currentLatest = latest == null ? 0 : latest.getVersion();
@@ -75,11 +80,23 @@ public class CanvasSnapshotService {
             }
         }
 
-        // 同版本重复推送直接跳过：桌面端去抖失败重试时会撞上，不是错误
-        Long exists = snapshotMapper.selectCount(new LambdaQueryWrapper<CanvasSnapshot>()
+        // 同版本重复推送：内容一致就当幂等成功（桌面端断线重试、HTTP 重发会撞上同一个版本号，
+        // 旧逻辑一律拒绝会让本地保存被反复回滚）；内容不一致才报 duplicate，让客户端换版本号重推。
+        //
+        // 判据是规范化内容指纹而不是 payload 逐字节比较：重发/换机保存常常只差视口、
+        // updatedAt 这类过程量，逐字节比会把它当成「不同内容」，逼客户端换版本号重推一版
+        // 一模一样的图，历史版本被无意义挤掉。
+        CanvasSnapshot same = snapshotMapper.selectOne(new LambdaQueryWrapper<CanvasSnapshot>()
                 .eq(CanvasSnapshot::getCanvasId, canvasId)
-                .eq(CanvasSnapshot::getVersion, req.version()));
-        if (exists != null && exists > 0) {
+                .eq(CanvasSnapshot::getVersion, req.version())
+                .last("limit 1"));
+        if (same != null) {
+            String incomingHash = SnapshotFingerprint.of(objectMapper, payload);
+            String storedHash = SnapshotFingerprint.of(objectMapper, same.getPayload());
+            if (payload.equals(same.getPayload())
+                    || (incomingHash != null && incomingHash.equals(storedHash))) {
+                return new CloudDtos.SnapshotPushResult(req.version(), true, "duplicate-identical");
+            }
             return new CloudDtos.SnapshotPushResult(req.version(), false, "duplicate");
         }
 
@@ -100,6 +117,7 @@ public class CanvasSnapshotService {
         projectService.requireCanvas(userId, canvasId, ProjectService.ROLE_VIEWER);
         CanvasSnapshot snapshot = snapshotMapper.selectOne(new LambdaQueryWrapper<CanvasSnapshot>()
                 .eq(CanvasSnapshot::getCanvasId, canvasId)
+                .orderByDesc(CanvasSnapshot::getVersion)
                 .orderByDesc(CanvasSnapshot::getId)
                 .last("limit 1"));
         return snapshot == null ? null : new CloudDtos.SnapshotView(snapshot.getVersion(), snapshot.getPayload(),
@@ -119,16 +137,44 @@ public class CanvasSnapshotService {
                 snapshot.getByteSize(), snapshot.getUploadedBy(), snapshot.getCreatedAt());
     }
 
-    /** 版本列表，故意不查 payload 列——一版动辄几 MB，列表页不需要。 */
+    /** 版本列表，故意不查 payload 列——一版动辄几 MB，列表页不需要。按版本号新到旧。 */
     public List<CloudDtos.SnapshotBrief> list(Long userId, Long canvasId, int limit) {
         projectService.requireCanvas(userId, canvasId, ProjectService.ROLE_VIEWER);
         int capped = Math.max(1, Math.min(limit, properties.getCloud().getSnapshotKeep()));
-        List<CanvasSnapshot> rows = snapshotMapper.selectList(new LambdaQueryWrapper<CanvasSnapshot>()
+        List<CanvasSnapshot> rows = snapshotMapper.selectList(selectBriefRows(canvasId).last("limit " + capped));
+        return briefs(rows);
+    }
+
+    /**
+     * 分页的版本列表：一页一页往回翻（第 1 页是最新的一批）。
+     *
+     * <p>排序固定按 version 降序而不是 id 降序：晚到的旧版本也会入库，
+     * 两者次序可能不一致，按 version 排才对得上「第几版」。
+     */
+    public CloudDtos.SnapshotPage page(Long userId, Long canvasId, int page, int size) {
+        projectService.requireCanvas(userId, canvasId, ProjectService.ROLE_VIEWER);
+        int cappedSize = Math.max(1, Math.min(size, properties.getCloud().getSnapshotKeep()));
+        int safePage = Math.max(1, page);
+        long total = snapshotMapper.selectCount(new LambdaQueryWrapper<CanvasSnapshot>()
+                .eq(CanvasSnapshot::getCanvasId, canvasId));
+        int offset = (safePage - 1) * cappedSize;
+        List<CanvasSnapshot> rows = offset >= total || total == 0
+                ? List.of()
+                : snapshotMapper.selectList(selectBriefRows(canvasId)
+                        .last("limit " + cappedSize + " offset " + offset));
+        return new CloudDtos.SnapshotPage(briefs(rows), total, safePage, cappedSize);
+    }
+
+    private LambdaQueryWrapper<CanvasSnapshot> selectBriefRows(Long canvasId) {
+        return new LambdaQueryWrapper<CanvasSnapshot>()
                 .select(CanvasSnapshot::getId, CanvasSnapshot::getVersion, CanvasSnapshot::getNodeCount,
                         CanvasSnapshot::getByteSize, CanvasSnapshot::getUploadedBy, CanvasSnapshot::getCreatedAt)
                 .eq(CanvasSnapshot::getCanvasId, canvasId)
-                .orderByDesc(CanvasSnapshot::getId)
-                .last("limit " + capped));
+                .orderByDesc(CanvasSnapshot::getVersion)
+                .orderByDesc(CanvasSnapshot::getId);
+    }
+
+    private List<CloudDtos.SnapshotBrief> briefs(List<CanvasSnapshot> rows) {
         List<CloudDtos.SnapshotBrief> views = new ArrayList<>(rows.size());
         for (CanvasSnapshot row : rows) {
             views.add(new CloudDtos.SnapshotBrief(row.getVersion(), row.getNodeCount(), row.getByteSize(),
@@ -137,21 +183,22 @@ public class CanvasSnapshotService {
         return views;
     }
 
-    /** 只保留最近 N 版：按 id 降序取第 N 条的 id 当界线，跨 MySQL/H2 都能跑。 */
+    /** 只保留最近 N 版：按 version 降序取第 N 条的 version 当界线，删掉更旧的版本。 */
     private void trim(Long canvasId) {
         int keep = Math.max(1, properties.getCloud().getSnapshotKeep());
         List<CanvasSnapshot> recent = snapshotMapper.selectList(new LambdaQueryWrapper<CanvasSnapshot>()
-                .select(CanvasSnapshot::getId)
+                .select(CanvasSnapshot::getId, CanvasSnapshot::getVersion)
                 .eq(CanvasSnapshot::getCanvasId, canvasId)
+                .orderByDesc(CanvasSnapshot::getVersion)
                 .orderByDesc(CanvasSnapshot::getId)
                 .last("limit " + keep));
         if (recent.size() < keep) {
             return;
         }
-        long cutoff = recent.get(recent.size() - 1).getId();
+        int cutoff = recent.get(recent.size() - 1).getVersion();
         snapshotMapper.delete(new LambdaQueryWrapper<CanvasSnapshot>()
                 .eq(CanvasSnapshot::getCanvasId, canvasId)
-                .lt(CanvasSnapshot::getId, cutoff));
+                .lt(CanvasSnapshot::getVersion, cutoff));
     }
 
     private int countNodes(String payload) {

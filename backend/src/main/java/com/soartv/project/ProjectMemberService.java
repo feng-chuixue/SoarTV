@@ -91,6 +91,9 @@ public class ProjectMemberService {
         if (existing != null) {
             existing.setRole(role);
             memberMapper.updateById(existing);
+            // 复用分支同样是「角色变更」：不踢连接的话，长连接里的 role 还是握手时的旧值，
+            // 被降成 VIEWER 的人仍然能继续写（Hub 只按 Member.role 拦截）。
+            collabHub.evictUser(projectId, target.getId(), "你在项目里的角色已变更，请重新进入画布");
             return viewOf(target.getId(), role, Map.of(target.getId(), target), existing);
         }
         ProjectMember member = new ProjectMember();

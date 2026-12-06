@@ -50,6 +50,17 @@
       </div>
     </header>
 
+    <div v-if="pendingJoin" class="pending-join surface">
+      <el-icon :size="15"><Clock /></el-icon>
+      <span>
+        「{{ pendingJoin.cloudProjectName || '协作项目' }}」的加入申请已提交，等待对方批准。
+        批准后这里会自动出现项目。
+      </span>
+      <button class="btn-ghost small" :disabled="checkingJoin" @click="checkPendingJoin(true)">
+        {{ checkingJoin ? '检查中…' : '检查状态' }}
+      </button>
+    </div>
+
     <div v-if="loading" class="grid">
       <div v-for="i in 6" :key="i" class="skeleton-card" />
     </div>
@@ -144,10 +155,10 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElLoading, ElMessage, ElMessageBox } from 'element-plus'
-import { Delete, FolderOpened, Link, Plus, Search, Upload } from '@element-plus/icons-vue'
+import { Clock, Delete, FolderOpened, Link, Plus, Search, Upload } from '@element-plus/icons-vue'
 import dayjs from 'dayjs'
 import relativeTime from 'dayjs/plugin/relativeTime'
 import 'dayjs/locale/zh-cn'
@@ -176,7 +187,21 @@ const importing = ref(false)
 const importInput = ref<HTMLInputElement | null>(null)
 const bundleInput = ref<HTMLInputElement | null>(null)
 
-onMounted(reload)
+onMounted(() => {
+  void reload().then(() => checkPendingJoin())
+  pendingJoinTimer = setInterval(() => {
+    if (!document.hidden) {
+      void checkPendingJoin()
+    }
+  }, 60_000)
+})
+
+onBeforeUnmount(() => {
+  if (pendingJoinTimer) {
+    clearInterval(pendingJoinTimer)
+    pendingJoinTimer = null
+  }
+})
 
 async function reload() {
   loading.value = true
@@ -273,6 +298,88 @@ function openJoinDialog() {
   joinOpen.value = true
 }
 
+/** 待审批的加入申请：存在本地，批准后项目库自动完成承接。 */
+const PENDING_JOIN_KEY = 'soartv.pending-join'
+interface PendingJoin {
+  code: string
+  cloudProjectId?: number
+  cloudProjectName?: string
+  at: number
+}
+function readPendingJoin(): PendingJoin | null {
+  try {
+    const raw = localStorage.getItem(PENDING_JOIN_KEY)
+    return raw ? (JSON.parse(raw) as PendingJoin) : null
+  } catch {
+    return null
+  }
+}
+const pendingJoin = ref<PendingJoin | null>(readPendingJoin())
+const checkingJoin = ref(false)
+let pendingJoinTimer: ReturnType<typeof setInterval> | null = null
+
+function savePendingJoin(value: PendingJoin) {
+  pendingJoin.value = value
+  try {
+    localStorage.setItem(PENDING_JOIN_KEY, JSON.stringify(value))
+  } catch {
+    // 存不进去也不影响本次会话的提示
+  }
+}
+
+function clearPendingJoin() {
+  pendingJoin.value = null
+  try {
+    localStorage.removeItem(PENDING_JOIN_KEY)
+  } catch {
+    // 忽略
+  }
+}
+
+/**
+ * 检查待审批的加入申请：对方批准后自动走一次完整加入（建承接项目 + 拉画布）。
+ * 这样「同意后找不到入口」不用再让用户重新输入邀请码。
+ */
+async function checkPendingJoin(manual = false) {
+  const pending = pendingJoin.value
+  if (!pending?.code || checkingJoin.value) {
+    return
+  }
+  checkingJoin.value = true
+  try {
+    const status = await desktopApi.cloudJoinStatus(pending.code)
+    if (status?.status === 'JOINED') {
+      const result = await desktopApi.cloudJoinInvite({ code: pending.code, projectId: null })
+      if (result.status === 'PENDING') {
+        if (manual) {
+          ElMessage.info('对方还没有批准，稍后再看看')
+        }
+        return
+      }
+      clearPendingJoin()
+      ElMessage.success(`已加入「${result.cloudProjectName || result.projectName || pending.cloudProjectName || '协作项目'}」`)
+      keyword.value = ''
+      page.value = 1
+      await reload()
+      return
+    }
+    if (status?.status === 'REJECTED' || status?.status === 'NONE') {
+      clearPendingJoin()
+      ElMessage.warning(status.status === 'REJECTED' ? '加入申请被拒绝，请联系项目创建者' : '找不到这条加入申请，请重新输入邀请码')
+      return
+    }
+    if (manual) {
+      ElMessage.info('对方还没有批准，稍后再看看')
+    }
+  } catch (e) {
+    if (manual) {
+      ElMessage.error(apiErrorMessage(e))
+    }
+  } finally {
+    checkingJoin.value = false
+  }
+}
+
 async function doJoin() {
   const code = joinCode.value.trim()
   if (!code || joining.value) {
@@ -286,7 +393,13 @@ async function doJoin() {
     joinOpen.value = false
     // 邀请码只提交申请：创建者批准后才会出现协同项目
     if (result.status === 'PENDING') {
-      ElMessage.info('已提交加入申请，创建者批准后重新打开项目库就能看到协同项目')
+      savePendingJoin({
+        code,
+        cloudProjectId: result.cloudProjectId,
+        cloudProjectName: result.cloudProjectName,
+        at: Date.now()
+      })
+      ElMessage.info('已提交加入申请；对方批准后这里会自动出现项目，也可以点「检查状态」')
       return
     }
     ElMessage.success(`已加入「${result.cloudProjectName || result.projectName || '协作项目'}」`)
@@ -441,6 +554,20 @@ async function removeProject(project: ProjectView) {
 .empty-actions {
   display: flex;
   gap: 10px;
+}
+
+.pending-join {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  font-size: 13px;
+  color: var(--muted, #9aa0aa);
+}
+
+.pending-join span {
+  flex: 1;
 }
 
 .grid {

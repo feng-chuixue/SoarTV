@@ -86,6 +86,24 @@ public class CanvasTombstoneService {
         }
     }
 
+    /**
+     * key → 删除时间。与云端快照的创建时间比较，判断一条墓碑是否「比云端这一版更旧」：
+     * 更旧的墓碑不应再阻止云端节点（说明删除之后又有人把节点恢复了），
+     * 否则两端会互相覆盖：一端旧墓碑把另一端新建的节点删掉，版本也会来回膨胀。
+     */
+    public java.util.Map<String, LocalDateTime> deletedAtKeys(long canvasId, String kind) {
+        java.util.Map<String, LocalDateTime> out = new java.util.HashMap<>();
+        List<CanvasTombstone> rows = mapper.selectList(new LambdaQueryWrapper<CanvasTombstone>()
+                .eq(CanvasTombstone::getCanvasId, canvasId)
+                .eq(CanvasTombstone::getKind, kind));
+        for (CanvasTombstone row : rows) {
+            if (row.getItemKey() != null) {
+                out.put(row.getItemKey(), row.getDeletedAt());
+            }
+        }
+        return out;
+    }
+
     /** 保留期内的删除 key：云端对齐补节点/连线时跳过它们。 */
     public Set<String> deletedKeys(long canvasId, String kind) {
         LocalDateTime cutoff = LocalDateTime.now().minusDays(RETENTION_DAYS);

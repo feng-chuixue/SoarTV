@@ -145,6 +145,19 @@ public class AuthService {
         refreshTokenMapper.delete(new LambdaQueryWrapper<RefreshToken>().eq(RefreshToken::getUserId, userId));
     }
 
+    /** 个人中心：更新昵称（协同成员、项目成员等展示都用它）。 */
+    public AuthDtos.UserView updateProfile(Long userId, AuthDtos.UpdateProfileRequest req) {
+        User user = userMapper.selectById(userId);
+        if (user == null) {
+            throw new BizException(ErrorCode.UNAUTHORIZED);
+        }
+        String nickname = req.nickname() == null ? "" : req.nickname().trim();
+        // 留空视为恢复成用户名，避免协同/成员列表里出现空白名字
+        user.setNickname(nickname.isEmpty() ? user.getUsername() : nickname);
+        userMapper.updateById(user);
+        return toView(user);
+    }
+
     private AuthDtos.AuthResult openSession(User user, String userAgent, String ip) {
         List<String> roles = userMapper.findRoleCodes(user.getId());
         if (roles.isEmpty()) {

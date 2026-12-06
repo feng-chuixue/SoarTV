@@ -58,4 +58,12 @@ public class CloudSnapshotController {
                                                            @RequestParam(defaultValue = "20") int limit) {
         return ApiResponse.ok(snapshotService.list(SecurityUtils.currentUserId(), canvasId, limit));
     }
+
+    /** 分页版本列表：历史版本多时按页取，第 1 页是最新的一批。 */
+    @GetMapping("/{canvasId}/snapshots/page")
+    public ApiResponse<CloudDtos.SnapshotPage> page(@PathVariable Long canvasId,
+                                                    @RequestParam(defaultValue = "1") int page,
+                                                    @RequestParam(defaultValue = "10") int size) {
+        return ApiResponse.ok(snapshotService.page(SecurityUtils.currentUserId(), canvasId, page, size));
+    }
 }

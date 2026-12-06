@@ -40,7 +40,7 @@ app:
     enabled: false
   cloud:
     enabled: true
-    snapshot-keep: ${SNAPSHOT_KEEP:20}
+    snapshot-keep: ${SNAPSHOT_KEEP:200}
     snapshot-max-bytes: ${SNAPSHOT_MAX_BYTES:33554432}
     # 自助注册：桌面端「一键云端协同」需要静默建号，默认开放；环境变量仍可覆盖关闭。
     open-registration: ${OPEN_REGISTRATION:true}

@@ -35,6 +35,12 @@ public final class AuthDtos {
             String newPassword) {
     }
 
+    /** 个人中心：改昵称。留空表示恢复成用户名（避免列表里出现空昵称）。 */
+    public record UpdateProfileRequest(
+            @Size(max = 64, message = "最多 64 个字符")
+            String nickname) {
+    }
+
     public record UserView(Long id, String username, String nickname, String avatarUrl, List<String> roles) {
     }
 

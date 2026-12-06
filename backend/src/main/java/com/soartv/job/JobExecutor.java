@@ -297,60 +297,89 @@ public class JobExecutor {
     }
 
     /**
-     * 提交前校验参考素材：凡是 http(s) 地址，都必须能从云存储取到（HEAD/GET 2xx）。
+     * 提交前校验参考素材：**有地址但取不到文件**的引用不允许提交给模型。
      *
-     * <p>取不到（404/超时/域名失效）时直接抛错，**不提交给模型**——否则上游只会拿到坏链接，
-     * 白跑一次任务还扣费。本地 /files 素材由后端自己读，不在这里校验；data URL 也不校验。
+     * <p>校验三类：
+     * <ul>
+     *   <li>空地址：不是素材（云端素材没返回 / 节点产物被清空），直接跳过不提交；
+     *       前端生成前也会把这类引用从列表里删掉，这里只是兜底；</li>
+     *   <li>本地 /files、/uploads：检查文件在本机是否真的存在（协作者机器常常没有下载下来）；</li>
+     *   <li>http(s) 云存储地址：HEAD/GET 2xx 才放行，404/超时/域名失效一律失败。</li>
+     * </ul>
+     * 有地址却取不到、或协议不可用时抛错，**不提交给模型**——素材保留在列表里，
+     * 由用户重新上传/等云端素材补齐后再生成。
      */
-    private void ensureReferencesReachable(Map<String, Object> params) {
+    void ensureReferencesReachable(Map<String, Object> params) {
         Object raw = params == null ? null : params.get("references");
         if (!(raw instanceof java.util.Collection<?> items) || items.isEmpty()) {
             return;
         }
-        java.util.LinkedHashSet<String> urls = new java.util.LinkedHashSet<>();
+        java.nio.file.Path root = storageService.root();
+        java.util.LinkedHashSet<String> remoteUrls = new java.util.LinkedHashSet<>();
+        java.util.List<String> failed = new java.util.ArrayList<>();
         for (Object item : items) {
             String url = item instanceof Map<?, ?> map
                     ? stringValue(map.get("url"), map.get("value"))
                     : (item == null ? "" : String.valueOf(item));
-            if (url.startsWith("http://") || url.startsWith("https://")) {
-                urls.add(url.trim());
+            String name = item instanceof Map<?, ?> map ? stringValue(map.get("name"), map.get("title")) : "";
+            String label = name.isBlank() ? "参考素材" : "参考素材「" + name + "」";
+            if (url == null || url.isBlank()) {
+                // 没有地址的引用不是素材：删掉它（不提交），不因为它挡住整次生成
+                continue;
             }
+            url = url.trim();
+            if (url.startsWith("data:")) {
+                continue;
+            }
+            if (url.startsWith("/files/") || url.startsWith("/uploads/")) {
+                String relative = url.startsWith("/files/")
+                        ? url.substring("/files/".length())
+                        : url.substring("/uploads/".length());
+                java.nio.file.Path file = root.resolve(relative).normalize();
+                if (!file.startsWith(root) || !java.nio.file.Files.isRegularFile(file)) {
+                    failed.add(label + "（本地素材不存在：" + url + "）");
+                }
+                continue;
+            }
+            if (!url.startsWith("http://") && !url.startsWith("https://")) {
+                failed.add(label + "（素材地址不可用：" + url + "）");
+                continue;
+            }
+            remoteUrls.add(url);
         }
-        if (urls.isEmpty()) {
-            return;
-        }
-        java.net.http.HttpClient client = java.net.http.HttpClient.newBuilder()
-                .connectTimeout(java.time.Duration.ofSeconds(5))
-                .followRedirects(java.net.http.HttpClient.Redirect.NORMAL)
-                .build();
-        java.util.List<String> failed = new java.util.ArrayList<>();
-        for (String url : urls) {
-            try {
-                java.net.http.HttpRequest head = java.net.http.HttpRequest.newBuilder(java.net.URI.create(url))
-                        .timeout(java.time.Duration.ofSeconds(8))
-                        .method("HEAD", java.net.http.HttpRequest.BodyPublishers.noBody())
-                        .build();
-                java.net.http.HttpResponse<Void> resp = client.send(head,
-                        java.net.http.HttpResponse.BodyHandlers.discarding());
-                int code = resp.statusCode();
-                if (code < 200 || code >= 400) {
-                    // 有的存储不支持 HEAD（405/501）：退回 GET 只读首字节
-                    java.net.http.HttpRequest get = java.net.http.HttpRequest.newBuilder(java.net.URI.create(url))
+        if (!remoteUrls.isEmpty()) {
+            java.net.http.HttpClient client = java.net.http.HttpClient.newBuilder()
+                    .connectTimeout(java.time.Duration.ofSeconds(5))
+                    .followRedirects(java.net.http.HttpClient.Redirect.NORMAL)
+                    .build();
+            for (String url : remoteUrls) {
+                try {
+                    java.net.http.HttpRequest head = java.net.http.HttpRequest.newBuilder(java.net.URI.create(url))
                             .timeout(java.time.Duration.ofSeconds(8))
-                            .header("Range", "bytes=0-0")
-                            .GET().build();
-                    java.net.http.HttpResponse<java.io.InputStream> got = client.send(get,
-                            java.net.http.HttpResponse.BodyHandlers.ofInputStream());
-                    code = got.statusCode();
-                    try (java.io.InputStream in = got.body()) {
-                        in.readNBytes(1);
+                            .method("HEAD", java.net.http.HttpRequest.BodyPublishers.noBody())
+                            .build();
+                    java.net.http.HttpResponse<Void> resp = client.send(head,
+                            java.net.http.HttpResponse.BodyHandlers.discarding());
+                    int code = resp.statusCode();
+                    if (code < 200 || code >= 400) {
+                        // 有的存储不支持 HEAD（405/501）：退回 GET 只读首字节
+                        java.net.http.HttpRequest get = java.net.http.HttpRequest.newBuilder(java.net.URI.create(url))
+                                .timeout(java.time.Duration.ofSeconds(8))
+                                .header("Range", "bytes=0-0")
+                                .GET().build();
+                        java.net.http.HttpResponse<java.io.InputStream> got = client.send(get,
+                                java.net.http.HttpResponse.BodyHandlers.ofInputStream());
+                        code = got.statusCode();
+                        try (java.io.InputStream in = got.body()) {
+                            in.readNBytes(1);
+                        }
                     }
+                    if (code < 200 || code >= 300) {
+                        failed.add(url + "（HTTP " + code + "）");
+                    }
+                } catch (Exception e) {
+                    failed.add(url + "（" + e.getMessage() + "）");
                 }
-                if (code < 200 || code >= 300) {
-                    failed.add(url + "（HTTP " + code + "）");
-                }
-            } catch (Exception e) {
-                failed.add(url + "（" + e.getMessage() + "）");
             }
         }
         if (!failed.isEmpty()) {
@@ -372,8 +401,12 @@ public class JobExecutor {
     /**
      * 把 params.references 里的素材换成网关能读的图片数组（images）。
      * 本地 /files/ 相对地址读文件转 Base64；公网 http(s) 原样保留。
+     *
+     * <p>没有地址的引用不是素材，直接跳过；**有地址但取不到文件**（本地缺失 / 读取失败 /
+     * 协议不可用）直接抛错，不静默跳过——跳过等于把该素材从参考列表里删掉，
+     * 模型会拿到少素材的请求，用户看到的是「明明挂了图却没生成」。
      */
-    private void attachReferenceImages(Map<String, Object> params) {
+    void attachReferenceImages(Map<String, Object> params) {
         Object raw = params.get("references");
         if (!(raw instanceof java.util.Collection<?> items) || items.isEmpty()) {
             return;
@@ -382,26 +415,40 @@ public class JobExecutor {
         java.nio.file.Path root = storageService.root();
         for (Object item : items) {
             String url = item instanceof Map<?, ?> map ? String.valueOf(map.get("url")) : String.valueOf(item);
+            String name = item instanceof Map<?, ?> map ? stringValue(map.get("name"), map.get("title")) : "";
+            String label = name.isBlank() ? "参考素材" : "参考素材「" + name + "」";
             if (url == null || url.isBlank()) {
+                // 没有地址的引用不是素材：跳过不提交
                 continue;
             }
-            if (url.startsWith("/files/")) {
-                java.nio.file.Path file = root.resolve(url.substring("/files/".length())).normalize();
+            if (url.startsWith("/files/") || url.startsWith("/uploads/")) {
+                String relative = url.startsWith("/files/")
+                        ? url.substring("/files/".length())
+                        : url.substring("/uploads/".length());
+                java.nio.file.Path file = root.resolve(relative).normalize();
                 if (!file.startsWith(root) || !java.nio.file.Files.isRegularFile(file)) {
-                    continue;
+                    throw BizException.badRequest(label + "在本机不存在（" + url + "），已阻止提交给模型："
+                            + "请重新上传，或等云端素材补下载完成后再生成");
                 }
                 try {
                     byte[] bytes = java.nio.file.Files.readAllBytes(file);
                     if (bytes.length > 40L * 1024 * 1024) {
-                        continue;
+                        throw BizException.badRequest(label + "超过 40 MB，请先压缩后再用");
                     }
                     String mime = url.toLowerCase(Locale.ROOT).endsWith(".png") ? "image/png" : "image/jpeg";
                     images.add("data:" + mime + ";base64," + java.util.Base64.getEncoder().encodeToString(bytes));
+                } catch (BizException e) {
+                    throw e;
                 } catch (Exception e) {
-                    log.warn("参考素材读取失败 {}: {}", url, e.getMessage());
+                    throw BizException.badRequest(label + "读取失败（" + url + "），已阻止提交给模型：" + e.getMessage());
                 }
+            } else if (url.startsWith("data:")) {
+                // 已经是 Base64 data URL 的素材原样提交，不能当成「地址不可用」丢掉
+                images.add(url);
             } else if (url.startsWith("http://") || url.startsWith("https://")) {
                 images.add(url);
+            } else {
+                throw BizException.badRequest(label + "地址不可用（" + url + "），已阻止提交给模型：请重新上传或更换素材");
             }
         }
         if (!images.isEmpty()) {
@@ -589,6 +636,12 @@ public class JobExecutor {
         if (asset == null) {
             throw BizException.badRequest("产物资产已不存在，无法回填节点");
         }
+        // 归属校验：只有名字带本次任务号的产物才允许覆盖节点。
+        // 「查询结果」是用户主动操作，遇到错位关联必须明确报错，不能静默把节点视频换成别的素材。
+        if (!JobProductGuard.belongsTo(job.getId(), asset.name())) {
+            throw BizException.badRequest("产物归属校验失败：资产「" + asset.name() + "」不属于任务 #" + job.getId()
+                    + "，已拒绝覆盖节点（防止错位素材顶掉节点视频）");
+        }
         Map<String, Object> extra = new LinkedHashMap<>();
         extra.put("jobId", job.getId());
         extra.put("error", "");
@@ -703,10 +756,11 @@ public class JobExecutor {
             // 只回填「本次任务真正生成的产物」：资产名里带着任务号（如「生成的视频 #34」）。
             // 否则一旦 resultAssetId 被错位关联到别的素材（协同对齐补下载的素材会占 id），
             // 节点的 url 就会被覆盖成那张素材——画布上生成的视频看起来被「别的节点」顶掉。
+            // 归属校验统一走 JobProductGuard，启动收尾/查询结果必须用同一套规则。
             extra.put("assetId", job.getResultAssetId());
             assetService.listByIds(job.getUserId(), List.of(job.getResultAssetId()))
                     .stream().findFirst()
-                    .filter(a -> a.name() != null && a.name().contains("#" + job.getId()))
+                    .filter(a -> JobProductGuard.belongsTo(job.getId(), a.name()))
                     .ifPresent(a -> extra.put("url", a.url()));
         }
         nodeStateService.update(job.getCanvasId(), job.getNodeKey(), "DONE", extra, job.getUserId());

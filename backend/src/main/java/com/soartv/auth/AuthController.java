@@ -13,6 +13,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -75,6 +76,12 @@ public class AuthController {
     @GetMapping("/me")
     public ApiResponse<AuthDtos.UserView> me() {
         return ApiResponse.ok(authService.me(SecurityUtils.currentUserId()));
+    }
+
+    /** 个人中心：修改昵称。 */
+    @PutMapping("/profile")
+    public ApiResponse<AuthDtos.UserView> updateProfile(@Valid @RequestBody AuthDtos.UpdateProfileRequest req) {
+        return ApiResponse.ok(authService.updateProfile(SecurityUtils.currentUserId(), req));
     }
 
     /**

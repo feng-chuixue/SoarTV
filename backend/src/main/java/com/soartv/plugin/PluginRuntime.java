@@ -107,6 +107,7 @@ public class PluginRuntime {
             for (Object item : items) {
                 String url = item instanceof Map<?, ?> map ? text(map.get("url")) : text(item);
                 if (url.isBlank()) {
+                    // 没有地址的引用不是素材：跳过不提交（有地址但取不到文件的由 JobExecutor 拦截）
                     continue;
                 }
                 String dataUrl = item instanceof Map<?, ?> map
