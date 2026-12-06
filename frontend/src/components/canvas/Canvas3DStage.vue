@@ -32,7 +32,7 @@
           <p class="d3-label">机位</p>
           <ul class="d3-list">
             <li v-for="(shot, index) in filteredShots" :key="shot.id">
-              <button type="button" class="d3-row" @click="applyShot(shot)">
+              <button type="button" class="d3-row" :class="{ on: selectedShot?.id === shot.id }" @click="selectShot(shot)">
                 <el-icon :size="13"><VideoCamera /></el-icon>
                 <span>{{ shot.name || `机位${index + 1}` }}</span>
               </button>
@@ -156,7 +156,29 @@
           <button type="button" :class="{ on: propTab === 'attr' }" @click="propTab = 'attr'">属性</button>
           <button type="button" :class="{ on: propTab === 'pose' }" @click="propTab = 'pose'">姿势</button>
         </div>
-        <template v-if="selected">
+        <template v-if="selectedShot">
+          <p class="d3-group">摄像机</p>
+          <label class="d3-field">名称
+            <input :value="selectedShot.name" @change="renameShot" />
+          </label>
+          <p class="d3-label">位置</p>
+          <div class="d3-xyz">
+            <label>X <input type="number" step="0.1" :value="num(selectedShot.position[0])" @change="setShotAxis('position', 0, $event)" /></label>
+            <label>Y <input type="number" step="0.1" :value="num(selectedShot.position[1])" @change="setShotAxis('position', 1, $event)" /></label>
+            <label>Z <input type="number" step="0.1" :value="num(selectedShot.position[2])" @change="setShotAxis('position', 2, $event)" /></label>
+          </div>
+          <p class="d3-label">注视</p>
+          <div class="d3-xyz">
+            <label>X <input type="number" step="0.1" :value="num(selectedShot.target[0])" @change="setShotAxis('target', 0, $event)" /></label>
+            <label>Y <input type="number" step="0.1" :value="num(selectedShot.target[1])" @change="setShotAxis('target', 1, $event)" /></label>
+            <label>Z <input type="number" step="0.1" :value="num(selectedShot.target[2])" @change="setShotAxis('target', 2, $event)" /></label>
+          </div>
+          <label class="d3-field">视野角度 FOV
+            <input type="range" min="20" max="90" step="1" :value="selectedShot.fov" @input="setShotFov" />
+          </label>
+          <button type="button" class="d3-btn" @click="deleteShot(selectedShot.id)">删除该机位</button>
+        </template>
+        <template v-else-if="selected">
           <template v-if="propTab === 'attr'">
             <label class="d3-field">名称
               <input :value="selectedName" @change="renameSelected" />
@@ -345,6 +367,8 @@ const ROT_AXES: Record<'body' | 'torso' | 'head', Array<{ key: 'x' | 'y' | 'z'; 
 }
 
 const currentRot = ref<PersonRot>(defaultRot())
+/** 选中的机位（右侧显示摄像机配置） */
+const selectedShot = ref<{ id: string; name: string; position: [number, number, number]; target: [number, number, number]; fov: number } | null>(null)
 
 /** 选中对象的类型标签：角色 / 物体 / 场景体块 / 分组 / 模型。 */
 const selectedKindLabel = computed(() => {
@@ -563,6 +587,61 @@ function saveCurrentShot() {
   ElMessage.success(`已保存 ${shot.name}`)
 }
 
+function selectShot(shot: ShotDef) {
+  select(null)
+  selectedShot.value = shot
+  applyShot(shot)
+}
+
+function updateShot() {
+  const shot = selectedShot.value
+  if (!shot) {
+    return
+  }
+  cameraRig.position.set(...shot.position)
+  cameraRig.target.set(...shot.target)
+  cameraFov.value = shot.fov
+  cameraRoll.value = 0
+  applyCameraRig()
+  viewFromCamera()
+  saveShots()
+}
+
+function renameShot(event: Event) {
+  const shot = selectedShot.value
+  if (!shot) {
+    return
+  }
+  shot.name = (event.target as HTMLInputElement).value.trim() || shot.name
+  updateShot()
+}
+
+function setShotAxis(kind: 'position' | 'target', axis: 0 | 1 | 2, event: Event) {
+  const shot = selectedShot.value
+  if (!shot) {
+    return
+  }
+  const value = Number((event.target as HTMLInputElement).value)
+  if (!Number.isFinite(value)) {
+    return
+  }
+  shot[kind][axis] = value
+  updateShot()
+}
+
+function setShotFov(event: Event) {
+  const shot = selectedShot.value
+  if (!shot) {
+    return
+  }
+  const value = Number((event.target as HTMLInputElement).value)
+  if (!Number.isFinite(value)) {
+    return
+  }
+  shot.fov = value
+  updateShot()
+}
+
 function applyShot(shot: ShotDef) {
   cameraRig.position.set(...shot.position)
   cameraRig.target.set(...shot.target)
@@ -642,6 +721,7 @@ function init() {
   scene.add(transform as unknown as THREE.Object3D)
 
   raycaster = new THREE.Raycaster()
+  renderer.domElement.addEventListener('wheel', onWheel, { passive: false })
   renderer.domElement.addEventListener('pointerdown', onPointerDown)
   renderer.domElement.addEventListener('pointermove', onPointerMove)
   renderer.domElement.addEventListener('pointerup', onPointerUp)
@@ -736,6 +816,19 @@ function pickObject(event: PointerEvent): THREE.Object3D | null {
   raycaster.setFromCamera(pointer, orbitCamera)
   const hits = raycaster.intersectObjects(objects, true)
   return hits.map((item) => rootOf(item.object)).find((item) => item && objects.includes(item)) ?? null
+}
+
+function onWheel(event: WheelEvent) {
+  if (viewMode.value !== 'camera') {
+    return
+  }
+  event.preventDefault()
+  cameraFov.value = Math.max(20, Math.min(90, cameraFov.value + (event.deltaY > 0 ? 2 : -2)))
+  applyCameraRig()
+  if (selectedShot.value) {
+    selectedShot.value.fov = cameraFov.value
+    saveShots()
+  }
 }
 
 function onPointerDown(event: PointerEvent) {
@@ -1026,6 +1119,9 @@ function refreshSkeletonHelper() {
 
 function select(object: THREE.Object3D | null) {
   selected.value = object
+  if (object) {
+    selectedShot.value = null
+  }
   if (selectionRing) {
     if (object) {
       const kind = String(object.userData.stage3d?.kind ?? 'box')
@@ -1815,8 +1911,9 @@ function applyPersonRot(object: THREE.Object3D, rot: PersonRot) {
 
 function addPerson(gender: 'male' | 'female', position?: [number, number, number], rotationY = 0,
                      pose: PersonPose = 'stand', build: PersonBuild = 'standard') {
-  // 默认白模：颜色可在右侧属性里改
-  const color = 0xffffff
+  // 默认颜色跟 LibTV 一致：红 / 蓝交替（可在右侧属性里改）
+  const count = objects.filter((item) => item.userData.stage3d?.kind === 'person').length
+  const color = count % 2 === 0 ? 0xd94f4a : 0x4b7bec
   const person = createPersonV2(gender, color, pose, undefined, build)
   person.position.set(...(position ?? nextSpawnPosition()))
   person.rotation.y = rotationY
@@ -2443,12 +2540,34 @@ function viewFromCamera() {
   orbitCamera.position.copy(cameraRig.position)
   orbit.target.copy(cameraRig.target)
   orbit.update()
+  // 机位视角下滚轮改 FOV，而不是拉远相机
+  if (orbit) {
+    orbit.enableZoom = false
+  }
+  // 机位视角是"拍摄画面"：隐藏选中环和变换手柄，避免巨大圆环挡住镜头
+  if (selectionRing) {
+    selectionRing.visible = false
+  }
+  const cameraGizmo = transform as unknown as { visible: boolean } | null
+  if (cameraGizmo) {
+    cameraGizmo.visible = false
+  }
 }
 
 /** 导演视角：从高处俯视整个场景，看人物/体块的整体布局与走位。 */
 function viewDirector() {
   if (!orbitCamera || !orbit) {
     return
+  }
+  if (orbit) {
+    orbit.enableZoom = true
+  }
+  const directorGizmo = transform as unknown as { visible: boolean } | null
+  if (directorGizmo) {
+    directorGizmo.visible = true
+  }
+  if (selectionRing) {
+    selectionRing.visible = !!selected.value
   }
   // 稍微偏一点，避免正俯视时方向感丢失（纯正俯视看不出人物朝向）
   orbitCamera.position.set(0, 10.5, 6.5)
@@ -2629,6 +2748,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   cancelAnimationFrame(animation)
   observer?.disconnect()
+  renderer?.domElement.removeEventListener('wheel', onWheel)
   renderer?.domElement.removeEventListener('pointerdown', onPointerDown)
   renderer?.domElement.removeEventListener('pointermove', onPointerMove)
   renderer?.domElement.removeEventListener('pointerup', onPointerUp)
