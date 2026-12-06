@@ -747,8 +747,6 @@ function init() {
   scene.add(selectionRing)
 
   // 机位辅助：一个照相机线框 + 视锥
-  cameraHelper = new THREE.CameraHelper(shotCamera)
-  scene.add(cameraHelper)
   applyCameraRig()
 
   transform = new TransformControls(orbitCamera, renderer.domElement)
@@ -2195,7 +2193,7 @@ function applyCameraRig() {
   // 荷兰角等倾斜：lookAt 之后再绕视线方向转一点
   shotCamera.rotateZ(cameraRoll.value)
   shotCamera.updateProjectionMatrix()
-  cameraHelper?.update()
+  // 视锥辅助线已移除（不再显示青/黄色三角形与矩形线框）
 }
 
 /** 场景模板：一键铺好体块、人物和机位，省掉从空白摆起。 */
