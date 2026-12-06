@@ -1078,9 +1078,35 @@ function rebuildShotMarkers() {
   if (!scene) {
     return
   }
-  // 机位在场景里不再显示任何 3D 标记（避免大片黄色/图标遮挡）；
-  // 机位的位置通过左侧列表和右侧配置面板管理，拖动用手柄。
-  shotMarkers = null
+  // 机位：只显示小相机图标 + 名称标签（不画取景框，避免遮挡画面）
+  const group = new THREE.Group()
+  for (const shot of shots.value) {
+    const marker = new THREE.Group()
+    marker.position.set(...shot.position)
+    const dir = new THREE.Vector3(...shot.target).sub(marker.position)
+    if (dir.length() > 1e-4) {
+      marker.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), dir.normalize())
+    }
+    const label = makeLabelSprite(`🎥 ${shot.name}`)
+    label.scale.set(0.9, 0.22, 1)
+    label.position.set(0, 0.22, 0)
+    marker.add(label)
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(0.1, 0.07, 0.06),
+      new THREE.MeshBasicMaterial({ color: 0xffb020 })
+    )
+    marker.add(body)
+    const lens = new THREE.Mesh(
+      new THREE.ConeGeometry(0.03, 0.06, 8),
+      new THREE.MeshBasicMaterial({ color: 0xffb020 })
+    )
+    lens.rotation.x = Math.PI / 2
+    lens.position.set(0, 0, -0.07)
+    marker.add(lens)
+    group.add(marker)
+  }
+  scene.add(group)
+  shotMarkers = group
 }
 
 watch(shots, () => rebuildShotMarkers(), { deep: true })

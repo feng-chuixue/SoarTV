@@ -1,5 +1,5 @@
 {
-  "version": "2.2.224",
-  "notes": "站立手臂按正面绿线改为竖直下垂（外展 6/8 度），肘部保留微弯",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.224.zip"
+  "version": "2.2.225",
+  "notes": "恢复机位小图标（🎥+名称），不带取景框，不遮挡画面",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.225.zip"
 }
