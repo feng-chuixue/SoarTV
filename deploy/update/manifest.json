@@ -1,5 +1,5 @@
 {
-  "version": "2.2.206",
-  "notes": "人模重绑 41 根 LibTV 同款骨架（Hip/Spine01/Spine02/Neck/Head/Clavicle/Upperarm/Forearm/Thigh/Calf/Foot+ToeBase+twist），姿势角度直接对齐 LibTV",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.206.zip"
+  "version": "2.2.207",
+  "notes": "修复 41 骨模型与网格错位（脚底归零）、角色消失问题",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.207.zip"
 }
