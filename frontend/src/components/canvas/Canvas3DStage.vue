@@ -2249,18 +2249,30 @@ const PROPS: Array<{ id: string; label: string }> = [
   { id: 'car', label: '车' }
 ]
 
-function applyPreset(preset: { id: string; x?: number; y?: number; z?: number; fov?: number; roll?: number }) {
+function applyPreset(preset: { id: string; label?: string; x?: number; y?: number; z?: number; fov?: number; roll?: number }) {
   if (preset.id === 'current') {
     useOrbitAsCamera()
-    return
+  } else {
+    cameraRig.position.set(preset.x ?? 0, preset.y ?? 1.5, preset.z ?? 5)
+    cameraRig.target.set(0, 1.2, 0)
+    cameraFov.value = preset.fov ?? 40
+    cameraRoll.value = preset.roll ?? 0
+    applyCameraRig()
+    viewFromCamera()
   }
-  cameraRig.position.set(preset.x ?? 0, preset.y ?? 1.5, preset.z ?? 5)
-  cameraRig.target.set(0, 1.2, 0)
-  cameraFov.value = preset.fov ?? 40
-  cameraRoll.value = preset.roll ?? 0
-  applyCameraRig()
-  viewFromCamera()
+  // 点预设即添加机位：直接存进机位库，左侧「场景」列表立刻能看到
+  const name = preset.id === 'current' ? `机位 ${shots.value.length + 1}` : (preset.label ?? `机位 ${shots.value.length + 1}`)
+  shots.value.push({
+    id: `${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
+    name,
+    position: [cameraRig.position.x, cameraRig.position.y, cameraRig.position.z],
+    target: [cameraRig.target.x, cameraRig.target.y, cameraRig.target.z],
+    fov: cameraFov.value
+  })
+  saveShots()
   viewMode.value = 'camera'
+  activeTab.value = 'scene'
+  ElMessage.success(`已添加机位：${name}`)
 }
 
 function resetView() {
