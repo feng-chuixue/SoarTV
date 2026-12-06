@@ -1,5 +1,5 @@
 {
-  "version": "2.2.229",
-  "notes": "机位视角也显示坐标轴手柄，可在任意视角旋转/移动对象；机位仍锁定相机",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.229.zip"
+  "version": "2.2.230",
+  "notes": "素模改用 LibTV 同款 41 骨模型（姿势数据同源，动作与 LibTV 一致）；骨骼名已对齐",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.230.zip"
 }
