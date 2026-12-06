@@ -201,7 +201,7 @@
                 </button>
               </div>
               <label class="d3-check">
-                <input v-model="showBones" type="checkbox" @change="refreshSkeletonHelper" />
+                <input v-model="showBones" type="checkbox" @change="onToggleBones" />
                 显示骨骼
               </label>
               <p class="d3-label">身体</p>
@@ -788,6 +788,13 @@ function rootOf(object: THREE.Object3D): THREE.Object3D | null {
   return null
 }
 
+function onToggleBones() {
+  if (showBones.value && selected.value?.userData?.stage3d?.kind !== 'person') {
+    ElMessage.warning('先选中一个人物再显示骨骼')
+  }
+  refreshSkeletonHelper()
+}
+
 /** 选中人物时可按需显示骨骼线框。 */
 function refreshSkeletonHelper() {
   if (skeletonHelper) {
@@ -803,8 +810,15 @@ function refreshSkeletonHelper() {
   if (object.userData.stage3d?.kind !== 'person') {
     return
   }
+  // 骨骼矩阵要先算一遍：克隆出来的骨架在创建 helper 前还没有世界矩阵
+  object.updateMatrixWorld(true)
   skeletonHelper = new THREE.SkeletonHelper(object)
-  ;(skeletonHelper.material as THREE.LineBasicMaterial).depthTest = false
+  const lineMaterial = skeletonHelper.material as THREE.LineBasicMaterial
+  lineMaterial.depthTest = false
+  lineMaterial.depthWrite = false
+  lineMaterial.transparent = true
+  lineMaterial.opacity = 0.95
+  lineMaterial.color.setHex(0x00e5a0)
   skeletonHelper.renderOrder = 999
   scene.add(skeletonHelper)
 }
