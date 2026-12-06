@@ -1,5 +1,5 @@
 {
-  "version": "2.2.234",
-  "notes": "修复所有姿势的手臂外撇：肘部改用世界轴弯曲，手臂内收贴身体",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.234.zip"
+  "version": "2.2.235",
+  "notes": "修正抱臂、叉腰、看手机的手部位置",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.235.zip"
 }
