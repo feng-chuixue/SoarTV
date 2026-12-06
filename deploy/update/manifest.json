@@ -1,5 +1,5 @@
 {
-  "version": "2.2.213",
-  "notes": "机位视角隐藏选中高亮环与坐标轴手柄（拍摄画面只留内容）；含默认红蓝颜色与机位配置面板",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.213.zip"
+  "version": "2.2.214",
+  "notes": "机位可拖动：导演视角选中机位后用坐标轴上下左右移动，实时更新机位位置与标记",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.214.zip"
 }

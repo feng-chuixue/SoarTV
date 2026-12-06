@@ -587,10 +587,21 @@ function saveCurrentShot() {
   ElMessage.success(`已保存 ${shot.name}`)
 }
 
+let shotHandle: THREE.Object3D | null = null
+
 function selectShot(shot: ShotDef) {
   select(null)
   selectedShot.value = shot
   applyShot(shot)
+  // 导演视角下：机位显示一个可拖动的手柄（上下左右移动机位）
+  if (scene && transform) {
+    if (!shotHandle) {
+      shotHandle = new THREE.Object3D()
+      scene.add(shotHandle)
+    }
+    shotHandle.position.set(...shot.position)
+    transform.attach(shotHandle)
+  }
 }
 
 function updateShot() {
@@ -603,8 +614,11 @@ function updateShot() {
   cameraFov.value = shot.fov
   cameraRoll.value = 0
   applyCameraRig()
-  viewFromCamera()
   saveShots()
+  if (shotHandle) {
+    shotHandle.position.set(...shot.position)
+  }
+  rebuildShotMarkers()
 }
 
 function renameShot(event: Event) {
@@ -713,6 +727,23 @@ function init() {
   applyCameraRig()
 
   transform = new TransformControls(orbitCamera, renderer.domElement)
+  const onGizmoChange = () => {
+    if (!transform || !shotHandle || !selectedShot.value) {
+      return
+    }
+    const attached = (transform as unknown as { object?: THREE.Object3D }).object
+    if (attached !== shotHandle) {
+      return
+    }
+    const shot = selectedShot.value
+    shot.position = [shotHandle.position.x, shotHandle.position.y, shotHandle.position.z]
+    cameraRig.position.set(...shot.position)
+    applyCameraRig()
+    saveShots()
+    rebuildShotMarkers()
+  }
+
+  transform.addEventListener('objectChange', onGizmoChange)
   transform.addEventListener('dragging-changed', (event) => {
     if (orbit) {
       orbit.enabled = !(event as unknown as { value: boolean }).value
@@ -2096,6 +2127,9 @@ function nextObjectName(kind: string) {
 }
 
 function removeSelected() {
+  if (selectedShot.value) {
+    return
+  }
   const object = selected.value
   if (!object || !scene) {
     return
