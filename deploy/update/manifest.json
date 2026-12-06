@@ -1,5 +1,5 @@
 {
-  "version": "2.2.201",
-  "notes": "改用 LibTV 导演台的姿势角度表（从 LibTV.app 提取）：身体/躯干/头部/手臂/肘/腿/膝盖全部按它的角度驱动",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.201.zip"
+  "version": "2.2.202",
+  "notes": "修复旧场景角色变回几何素模：恢复场景前先等待骨骼模型加载完成",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.202.zip"
 }

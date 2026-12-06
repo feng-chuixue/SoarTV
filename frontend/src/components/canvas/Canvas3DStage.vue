@@ -968,11 +968,16 @@ const BONE_REST = new Map<string, THREE.Quaternion>()
 /** 各骨骼相对骨架根的 rest 世界旋转：姿势/滑块按世界轴计算，避免猜局部轴 */
 const BONE_REST_WORLD = new Map<string, THREE.Quaternion>()
 
-async function ensurePersonTemplate() {
-  if (personTemplate || personTemplateLoading) {
-    return
+let personTemplatePromise: Promise<void> | null = null
+
+function ensurePersonTemplate(): Promise<void> {
+  if (personTemplate) {
+    return Promise.resolve()
   }
-  personTemplateLoading = true
+  if (personTemplatePromise) {
+    return personTemplatePromise
+  }
+  personTemplatePromise = (async () => {
   try {
     let gltf
     try {
@@ -998,7 +1003,10 @@ async function ensurePersonTemplate() {
     personTemplate = null
   } finally {
     personTemplateLoading = false
+    personTemplatePromise = null
   }
+  })()
+  return personTemplatePromise
 }
 
 const BONE = {
@@ -2199,6 +2207,8 @@ async function restoreStage(data: Stage3DData) {
   if (!scene) {
     return
   }
+  // 旧场景恢复时先等骨骼模板加载完，否则人物会回退成几何素模
+  await ensurePersonTemplate()
   clearObjects()
   for (const item of data.objects ?? []) {
     if (item.kind === 'model' && item.url) {
