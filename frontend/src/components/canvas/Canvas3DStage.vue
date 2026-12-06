@@ -1123,9 +1123,9 @@ function applyLibTvPose(root: THREE.Object3D, body: THREE.Group, pose: PersonPos
   const arm = (side: 'L' | 'R', values: number[] | undefined, elbow: number[] | undefined) => {
     const armBone = side === 'L' ? BONE.armL : BONE.armR
     const elbowBone = side === 'L' ? BONE.elbowL : BONE.elbowR
-    const drop = side === 'L' ? -1.5 : 1.5
+    // 模型是 T-pose，先放到自然下垂；LibTV 数据没写 arm 的姿势也要放下来
+    poseBoneWorld(root, armBone, 'z', side === 'L' ? -1.5 : 1.5)
     if (values) {
-      poseBoneWorld(root, armBone, 'z', drop)
       poseBoneWorld(root, armBone, 'x', -values[0] * LIBTV_DEG)
       if (values.length > 1) {
         poseBoneWorld(root, armBone, 'z', (side === 'L' ? -1 : 1) * values[1] * LIBTV_DEG)
