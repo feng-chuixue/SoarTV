@@ -3380,12 +3380,15 @@ function setUniformScale(event: Event) {
 .d3-blur {
   position: absolute;
   pointer-events: none;
-  backdrop-filter: blur(8px) brightness(0.5);
-  -webkit-backdrop-filter: blur(8px) brightness(0.5);
+  z-index: 2;
+  background: rgba(8, 9, 12, 0.6);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
 }
 
 .d3-frame {
   position: absolute;
+  z-index: 3;
   border: 2px solid rgba(255, 255, 255, 0.65);
   border-radius: 4px;
   pointer-events: none;

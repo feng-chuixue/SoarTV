@@ -1,5 +1,5 @@
 {
-  "version": "2.2.221",
-  "notes": "移除机位 3D 标记（不再显示黄色图标/镜头锥/取景框），机位仅列表与配置面板",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.221.zip"
+  "version": "2.2.222",
+  "notes": "画幅框外遮罩改为黑色半透明+模糊兜底，不再出现黄色渐变",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.222.zip"
 }
