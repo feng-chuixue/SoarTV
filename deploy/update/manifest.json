@@ -1,5 +1,5 @@
 {
-  "version": "2.2.199",
-  "notes": "修正跑步姿势：减小步幅、加膝弯、落地贴地、身体前倾",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.199.zip"
+  "version": "2.2.200",
+  "notes": "按 LibTV 截图重置手部位置：坐姿手放大腿、蹲下手扶膝、单膝跪手搭前膝、双膝跪手放腿、倚靠单手扶墙、思考托下巴",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.200.zip"
 }

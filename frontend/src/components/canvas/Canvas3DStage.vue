@@ -1120,8 +1120,10 @@ function applyModelPose(root: THREE.Object3D, body: THREE.Group, pose: PersonPos
       leg('L', -1.5)
       knee('R', 1.4)
       knee('L', 1.4)
-      arm('R', -0.4)
-      arm('L', -0.4)
+      arm('R', -0.55)
+      arm('L', -0.55)
+      elbow('R', -0.7)
+      elbow('L', -0.7)
       break
     case 'crouch':
       leg('R', -1.0)
@@ -1129,16 +1131,26 @@ function applyModelPose(root: THREE.Object3D, body: THREE.Group, pose: PersonPos
       knee('R', 1.45)
       knee('L', 1.45)
       poseBoneWorld(root, BONE.spine, 'x', 0.2)
+      arm('R', -0.55)
+      arm('L', -0.55)
+      elbow('R', -1.1)
+      elbow('L', -1.1)
       break
     case 'kneel':
       leg('R', -1.4)
       knee('R', 1.4)
       leg('L', 0)
       knee('L', 1.6)
+      arm('R', -0.5)
+      elbow('R', -0.9)
       break
     case 'kneel2':
       knee('R', 1.55)
       knee('L', 1.55)
+      arm('R', -0.35)
+      arm('L', -0.35)
+      elbow('R', -0.9)
+      elbow('L', -0.9)
       break
     case 'hips':
       arm('R', 0, 0.85)
@@ -1149,16 +1161,16 @@ function applyModelPose(root: THREE.Object3D, body: THREE.Group, pose: PersonPos
     case 'lean':
       poseBoneWorld(root, BONE.spine, 'z', 0.2)
       poseBoneWorld(root, BONE.chest, 'z', 0.1)
-      arm('L', -1.0, -0.9)
-      elbow('L', -0.2)
+      arm('L', -0.8, -1.1)
+      elbow('L', -0.1)
       break
     case 'bow':
       poseBoneWorld(root, BONE.spine, 'x', 1.1)
       poseBoneWorld(root, BONE.neck, 'x', 0.25)
       break
     case 'think':
-      arm('R', -1.4, 0.4)
-      elbow('R', -1.5)
+      arm('R', -1.3, 0.5)
+      elbow('R', -1.6)
       poseBoneWorld(root, BONE.neck, 'x', 0.2)
       break
     case 'fight':
