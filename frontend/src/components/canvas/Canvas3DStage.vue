@@ -1112,11 +1112,10 @@ function applyModelPose(root: THREE.Object3D, body: THREE.Group, pose: PersonPos
       poseBoneWorld(root, BONE.spine, 'x', 0.12)
       break
     case 'sit':
-      leg('R', -1.45)
-      leg('L', -1.45)
-      knee('R', 1.35)
-      knee('L', 1.35)
-      body.position.y = -0.4
+      leg('R', -1.5)
+      leg('L', -1.5)
+      knee('R', 1.4)
+      knee('L', 1.4)
       arm('R', -0.4)
       arm('L', -0.4)
       break
@@ -1125,20 +1124,17 @@ function applyModelPose(root: THREE.Object3D, body: THREE.Group, pose: PersonPos
       leg('L', -1.0)
       knee('R', 1.45)
       knee('L', 1.45)
-      body.position.y = -0.34
+      poseBoneWorld(root, BONE.spine, 'x', 0.2)
       break
     case 'kneel':
-      leg('R', -1.3)
-      knee('R', 1.3)
-      leg('L', 0.55)
-      body.position.y = -0.3
+      leg('R', -1.4)
+      knee('R', 1.4)
+      leg('L', 0)
+      knee('L', 1.6)
       break
     case 'kneel2':
-      leg('R', -0.9)
-      leg('L', -0.9)
       knee('R', 1.55)
       knee('L', 1.55)
-      body.position.y = -0.4
       break
     case 'hips':
       arm('R', 0, 0.85)
@@ -1147,17 +1143,19 @@ function applyModelPose(root: THREE.Object3D, body: THREE.Group, pose: PersonPos
       elbow('L', -0.9)
       break
     case 'lean':
-      poseBoneWorld(root, BONE.spine, 'x', 0.25)
-      arm('L', -0.9, -0.6)
+      poseBoneWorld(root, BONE.spine, 'z', 0.2)
+      poseBoneWorld(root, BONE.chest, 'z', 0.1)
+      arm('L', -1.0, -0.9)
+      elbow('L', -0.2)
       break
     case 'bow':
-      poseBoneWorld(root, BONE.spine, 'x', 0.8)
-      poseBoneWorld(root, BONE.neck, 'x', 0.2)
+      poseBoneWorld(root, BONE.spine, 'x', 1.1)
+      poseBoneWorld(root, BONE.neck, 'x', 0.25)
       break
     case 'think':
-      arm('R', -1.0, 0.3)
-      elbow('R', -1.3)
-      poseBoneWorld(root, BONE.neck, 'x', 0.15)
+      arm('R', -1.4, 0.4)
+      elbow('R', -1.5)
+      poseBoneWorld(root, BONE.neck, 'x', 0.2)
       break
     case 'fight':
       arm('R', -1.0, 0.2)
@@ -1235,6 +1233,27 @@ function createPersonModel(gender: 'male' | 'female', color: number, pose: Perso
   bodyGroup.add(clone)
   group.scale.setScalar(cfg.scale)
   applyModelPose(clone, bodyGroup, pose)
+  // 自动贴地：按脚踝（跪姿含膝盖）最低点把整个人放到地面，避免悬空/穿地
+  if (pose !== 'lie' && pose !== 'run') {
+    clone.updateMatrixWorld(true)
+    const lowestOf = (names: string[]) => {
+      let lowest = Infinity
+      for (const name of names) {
+        const bone = clone.getObjectByName(name)
+        if (bone) {
+          lowest = Math.min(lowest, bone.getWorldPosition(new THREE.Vector3()).y)
+        }
+      }
+      return lowest
+    }
+    const feet = lowestOf(['LeftFoot', 'RightFoot'])
+    const knees = lowestOf(['LeftLeg', 'RightLeg'])
+    const lowest = Math.min(feet, knees)
+    if (Number.isFinite(lowest)) {
+      // 骨骼在关节内部，留 5cm 让脚/膝贴地
+      bodyGroup.position.y += 0.05 - lowest
+    }
+  }
   const spine = clone.getObjectByName(BONE.spine)
   const neck = clone.getObjectByName(BONE.neck)
   group.userData.baseRot = {

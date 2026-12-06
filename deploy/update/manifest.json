@@ -1,5 +1,5 @@
 {
-  "version": "2.2.197",
-  "notes": "修复人模腿部拉伸：按最近骨骼线段加权绑定（原按高度硬分区把大腿上部绑到了髋骨）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.197.zip"
+  "version": "2.2.198",
+  "notes": "按 LibTV 校准姿势：自动贴地（脚/膝落地）、坐姿/蹲下/跪姿/鞠躬/倚靠/思考重新调角度",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.198.zip"
 }
