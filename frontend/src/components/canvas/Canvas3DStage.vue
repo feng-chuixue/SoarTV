@@ -1401,14 +1401,14 @@ function poseBone(root: THREE.Object3D, name: string, x = 0, y = 0, z = 0) {
 /** LibTV 导演台的姿势角度表（度）：body/torso=[bend,turn,tilt] head=[nod,turn,tilt]
  *  arm=[raise,straddle,turn] elbow/knee=[bend] leg=[raise,straddle,turn] */
 const LIBTV_POSES: Record<string, Record<string, number[]>> = {
-  stand: { head: [-10, 0, 0], l_arm: [0, 6, 0], r_arm: [0, 8, 0], l_elbow: [24], r_elbow: [24] },
-  walk: { torso: [3, 5, 0], l_arm: [26, 6, 0], r_arm: [-6, 10, -2], l_elbow: [20], r_elbow: [15], l_leg: [-10, 0, 0], r_leg: [36, -2, 0], l_knee: [22], r_knee: [41] },
-  run: { body: [-2, 0, 0], l_arm: [-18, 12, 8], r_arm: [16, 10, 10], l_elbow: [40], r_elbow: [50], l_leg: [50, 0, 0], r_leg: [-20, 0, 0], l_knee: [18], r_knee: [36] },
+  stand: { head: [-10, 0, 0], l_arm: [0, -4, 0], r_arm: [0, -4, 0], l_elbow: [24], r_elbow: [24] },
+  walk: { torso: [3, 5, 0], l_arm: [26, -4, 0], r_arm: [-6, -2, -2], l_elbow: [20], r_elbow: [15], l_leg: [-10, 0, 0], r_leg: [36, -2, 0], l_knee: [22], r_knee: [41] },
+  run: { body: [-2, 0, 0], l_arm: [-18, -2, 8], r_arm: [16, -2, 10], l_elbow: [40], r_elbow: [50], l_leg: [50, 0, 0], r_leg: [-20, 0, 0], l_knee: [18], r_knee: [36] },
   sit: { body: [-5, 0, 0], torso: [5, 0, 0], l_elbow: [80], r_elbow: [80], l_leg: [90, 5, 0], r_leg: [90, 5, 0], l_knee: [90], r_knee: [90] },
-  crouch: { torso: [45, 0, 0], head: [-15, 0, 0], l_arm: [39, 8, 26], r_arm: [20, 15, 30], l_elbow: [87], r_elbow: [100], l_leg: [120, 12, 14], r_leg: [115, 12, 14], l_knee: [130], r_knee: [125] },
+  crouch: { torso: [45, 0, 0], head: [-15, 0, 0], l_arm: [39, -2, 26], r_arm: [20, 2, 30], l_elbow: [87], r_elbow: [100], l_leg: [120, 12, 14], r_leg: [115, 12, 14], l_knee: [130], r_knee: [125] },
   kneel: { torso: [21, 0, 0], l_leg: [90, 0, 4], r_leg: [27, 0, 0], l_knee: [74], r_knee: [89] },
   kneel2: { torso: [0, 0, 0], l_leg: [0, 0, 0], r_leg: [0, 0, 0], l_knee: [95], r_knee: [95] },
-  hips: { l_arm: [20, -10, 0], r_arm: [20, -10, 0], l_elbow: [70], r_elbow: [70] },
+  hips: { l_arm: [0, 20, 0], r_arm: [0, 20, 0], l_elbow: [70], r_elbow: [70] },
   arms: { l_arm: [50, -50, 0], r_arm: [50, -50, 0], l_elbow: [110], r_elbow: [110] },
   wave: { head: [-5, 15, 5], r_arm: [160, -20, 0], r_elbow: [40] },
   reach: { r_arm: [90, 0, 0], r_elbow: [0] },
@@ -1418,9 +1418,9 @@ const LIBTV_POSES: Record<string, Record<string, number[]>> = {
   think: { head: [10, -10, 5], r_arm: [50, -30, 0], r_elbow: [100] },
   // T 型是「侧平举」：手臂本来就垂着，要用 straddle 外展 90°，不是 raise 前抬
   tpose: { l_arm: [0, 90, 0], r_arm: [0, 90, 0] },
-  lean: { torso: [0, 0, 15], l_arm: [20, 15, 0], r_arm: [10, 10, 0] },
+  lean: { torso: [0, 0, 15], l_arm: [20, 0, 0], r_arm: [10, 0, 0] },
   fight: { torso: [10, 0, 0], l_arm: [70, -25, 0], r_arm: [70, -25, 0], l_elbow: [120], r_elbow: [120] },
-  kick: { l_leg: [80, 0, 0], r_knee: [20], l_arm: [20, 20, 0], r_arm: [20, 20, 0] },
+  kick: { l_leg: [80, 0, 0], r_knee: [20], l_arm: [20, 0, 0], r_arm: [20, 0, 0] },
   throw: { r_arm: [150, 10, 0], r_elbow: [30], torso: [0, 10, 0] },
   // 躺必须进这张表：漏在上面会让它落到给 T-pose 模型写的旧分支，
   // 那个分支会把手臂重新抬平（左右手高度差 0.6 米）。
@@ -1487,14 +1487,14 @@ function applyLibTvPose(root: THREE.Object3D, body: THREE.Group, pose: PersonPos
     const armBone = side === 'L' ? BONE.armL : BONE.armR
     const elbowBone = side === 'L' ? BONE.elbowL : BONE.elbowR
     const armSwing = swing ? (side === 'L' ? -Math.sin(phase) : Math.sin(phase)) * swing * 0.8 : 0
-    // 没写手臂角度的姿势：默认 10° 外展 + 12° 肘弯，避免手臂笔直贴身体
-    const v = values ?? [0, 10, 0]
+    // 没写手臂角度的姿势：默认不额外外展（模型 rest 的手臂本来就离身体几厘米，
+    // 再叠 8~10° 就会变成向外撑开——站立时手比肩还宽，是「手臂往外撇」的根因）
+    const v = values ?? [0, 0, 0]
     const raise = ((v[0] ?? 0) + armSwing) * LIBTV_DEG
-    // 只有「没写外展角」时才兜底 8°（避免手臂笔直贴身体）；
-    // 显式写成负数要尊重它，否则抱臂 / 看手机这类需要内收的姿势永远做不出来
-    const straddle = (v[1] ?? (pose === 'tpose' ? 0 : 8)) * LIBTV_DEG
-    // 基础外展 1.5°：左臂朝 +X（体侧），右臂朝 −X
-    const spread = (side === 'L' ? 1.5 : -1.5) * LIBTV_DEG
+    const straddle = (v[1] ?? 0) * LIBTV_DEG
+    // 基础 4° 内收：让上臂贴向躯干。模型 rest 的手臂本身已离身体几厘米，
+    // 再往外加就会变成「胳膊肘外撇」，站立时手比肩还宽。
+    const spread = (side === 'L' ? -4 : 4) * LIBTV_DEG
     const xAngle = side === 'L' ? spread + straddle : spread - straddle
     const worldQuat = new THREE.Quaternion()
       .setFromAxisAngle(AX_LATERAL, raise)
@@ -1505,8 +1505,10 @@ function applyLibTvPose(root: THREE.Object3D, body: THREE.Group, pose: PersonPos
     poseBoneWorldQuat(root, armBone, worldQuat)
     const bend = Math.max(elbow?.[0] ?? 0, pose === 'tpose' ? 0 : 12)
     if (bend) {
-      // 前臂沿人体上下轴，绕左右轴正角向前弯
-      poseBoneLocal(root, elbowBone, 'z', (side === 'L' ? 1 : -1) * bend * LIBTV_DEG)
+      // 肘部必须绕「世界左右轴」弯（poseBoneWorld），不能用局部轴：
+      // 局部 Z 在手肘骨骼上是斜向外上方的，弯 80° 会把前臂往外推开 0.18 米、
+      // 抬高 0.23 米——所有带肘弯的姿势看起来都是「胳膊肘外撇」，根因就在这里。
+      poseBoneWorld(root, elbowBone, 'z', bend * LIBTV_DEG)
     }
   }
   arm('L', table.l_arm, table.l_elbow)

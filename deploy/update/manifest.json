@@ -1,5 +1,5 @@
 {
-  "version": "2.2.233",
-  "notes": "导演台全部姿势修正（模型朝向差90°导致前后/左右反）；修复断线重连丢编辑；重复添加成员不再踢人",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.233.zip"
+  "version": "2.2.234",
+  "notes": "修复所有姿势的手臂外撇：肘部改用世界轴弯曲，手臂内收贴身体",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.234.zip"
 }
