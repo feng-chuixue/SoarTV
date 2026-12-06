@@ -1,5 +1,5 @@
 {
-  "version": "2.2.217",
-  "notes": "机位视角锁定（不能转/移/缩放）、新建导演台默认蓝色角色+机位、机位点击可拖动、取景框改成半透明面",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.217.zip"
+  "version": "2.2.218",
+  "notes": "新建导演台默认机位后移（z=6.5），角色居中在画面中央",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.218.zip"
 }

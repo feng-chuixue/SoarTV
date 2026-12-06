@@ -2826,8 +2826,9 @@ onMounted(() => {
       addPerson('male', [0, 0, 0], 0, 'stand')
     }
     if (!shots.value.length) {
-      cameraRig.position.set(0, 1.5, 5)
-      cameraRig.target.set(0, 1.0, 0)
+      // 机位退远一点，把角色完整放在画面中间
+      cameraRig.position.set(0, 1.6, 6.5)
+      cameraRig.target.set(0, 0.95, 0)
       cameraFov.value = 40
       applyCameraRig()
       saveCurrentShot()
