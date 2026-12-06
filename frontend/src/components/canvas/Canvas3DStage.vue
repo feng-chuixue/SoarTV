@@ -182,7 +182,7 @@
               <input type="range" min="0.2" max="3" step="0.05" :value="selected.scale.x" @input="setUniformScale" />
             </label>
             <label class="d3-field">颜色
-              <input type="color" :value="selectedColor" @input="setColor" />
+              <input type="color" :value="selectedColor" @change="setColor" />
             </label>
           </template>
           <template v-else>
@@ -785,9 +785,7 @@ function select(object: THREE.Object3D | null) {
   if (object) {
     transform.attach(object)
     const color = findColor(object)
-    if (color) {
-      selectedColor.value = `#${color.getHexString()}`
-    }
+    selectedColor.value = color ? `#${color.getHexString()}` : '#8b8f98'
   } else {
     transform.detach()
   }
