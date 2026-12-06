@@ -1268,20 +1268,23 @@ function applyLibTvPose(root: THREE.Object3D, body: THREE.Group, pose: PersonPos
     const armBone = side === 'L' ? BONE.armL : BONE.armR
     const elbowBone = side === 'L' ? BONE.elbowL : BONE.elbowR
     const armSwing = swing ? (side === 'L' ? -Math.sin(phase) : Math.sin(phase)) * swing * 0.8 : 0
-    const raise = ((values?.[0] ?? 0) + armSwing) * LIBTV_DEG
-    const straddle = (values?.[1] ?? 0) * LIBTV_DEG
+    // 没写手臂角度的姿势：默认 10° 外展 + 12° 肘弯，避免手臂笔直贴身体
+    const v = values ?? [0, 10, 0]
+    const raise = ((v[0] ?? 0) + armSwing) * LIBTV_DEG
+    const straddle = Math.max(v[1] ?? 0, pose === 'tpose' ? 0 : 8) * LIBTV_DEG
     const drop = side === 'L' ? -1.5 : 1.5
     const zAngle = side === 'L' ? drop + straddle : drop - straddle
     // 世界复合：先把水平手臂放下（Z），再前摆（X），一次算好避免累积穿插
     const worldQuat = new THREE.Quaternion()
       .setFromAxisAngle(new THREE.Vector3(1, 0, 0), -raise)
       .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), zAngle))
-    if (values && values.length > 2 && values[2]) {
-      worldQuat.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), values[2] * LIBTV_DEG))
+    if (v.length > 2 && v[2]) {
+      worldQuat.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), v[2] * LIBTV_DEG))
     }
     poseBoneWorldQuat(root, armBone, worldQuat)
-    if (elbow) {
-      poseBoneWorld(root, elbowBone, 'x', -elbow[0] * LIBTV_DEG)
+    const bend = Math.max(elbow?.[0] ?? 0, pose === 'tpose' ? 0 : 12)
+    if (bend) {
+      poseBoneWorld(root, elbowBone, 'x', -bend * LIBTV_DEG)
     }
   }
   arm('L', table.l_arm, table.l_elbow)

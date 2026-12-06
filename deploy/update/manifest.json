@@ -1,5 +1,5 @@
 {
-  "version": "2.2.210",
-  "notes": "站立手臂更自然：外展 22/24 度、肘弯 24 度",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.210.zip"
+  "version": "2.2.211",
+  "notes": "所有姿势默认手肘微弯与外展（≥8°外展、≥12°肘弯），不再笔直贴身体；T型例外",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.211.zip"
 }
