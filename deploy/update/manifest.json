@@ -1,5 +1,5 @@
 {
-  "version": "2.2.216",
-  "notes": "修复角色列表为空：列表改为 ref 数组，对象增删/选中时稳定刷新",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.216.zip"
+  "version": "2.2.217",
+  "notes": "机位视角锁定（不能转/移/缩放）、新建导演台默认蓝色角色+机位、机位点击可拖动、取景框改成半透明面",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.217.zip"
 }

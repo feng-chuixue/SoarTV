@@ -594,8 +594,22 @@ let shotHandle: THREE.Object3D | null = null
 function selectShot(shot: ShotDef) {
   select(null)
   selectedShot.value = shot
-  applyShot(shot)
-  // 导演视角下：机位显示一个可拖动的手柄（上下左右移动机位）
+  // 选中机位时回到导演视角，方便拖动坐标轴移动机位
+  viewMode.value = 'director'
+  if (orbit) {
+    orbit.enabled = true
+  }
+  if (transform) {
+    ;(transform as unknown as { visible: boolean }).visible = true
+  }
+  if (selectionRing) {
+    selectionRing.visible = false
+  }
+  // 只把相机同步到该机位，不切换视角；便于在导演视角里拖动机位
+  cameraRig.position.set(...shot.position)
+  cameraRig.target.set(...shot.target)
+  cameraFov.value = shot.fov
+  applyCameraRig()
   if (scene && transform) {
     if (!shotHandle) {
       shotHandle = new THREE.Object3D()
@@ -1073,6 +1087,18 @@ function rebuildShotMarkers() {
       new THREE.Vector3(w / 2, h / 2, z),
       new THREE.Vector3(-w / 2, h / 2, z)
     ]
+    const frameMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, h),
+      new THREE.MeshBasicMaterial({
+        color: 0xffb020,
+        transparent: true,
+        opacity: 0.12,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      })
+    )
+    frameMesh.position.z = z
+    marker.add(frameMesh)
     const frame = new THREE.LineLoop(
       new THREE.BufferGeometry().setFromPoints(points),
       new THREE.LineBasicMaterial({ color: 0xffb020, transparent: true, opacity: 0.85 })
@@ -1957,9 +1983,9 @@ function applyPersonRot(object: THREE.Object3D, rot: PersonRot) {
 
 function addPerson(gender: 'male' | 'female', position?: [number, number, number], rotationY = 0,
                      pose: PersonPose = 'stand', build: PersonBuild = 'standard') {
-  // 默认颜色跟 LibTV 一致：红 / 蓝交替（可在右侧属性里改）
+  // 默认蓝色（LibTV 风格），第二个红、之后交替（可在右侧属性里改）
   const count = objects.filter((item) => item.userData.stage3d?.kind === 'person').length
-  const color = count % 2 === 0 ? 0xd94f4a : 0x4b7bec
+  const color = count % 2 === 0 ? 0x4b7bec : 0xd94f4a
   const person = createPersonV2(gender, color, pose, undefined, build)
   person.position.set(...(position ?? nextSpawnPosition()))
   person.rotation.y = rotationY
@@ -2593,6 +2619,10 @@ function viewFromCamera() {
   if (orbit) {
     orbit.enableZoom = false
   }
+  // 机位视角是"拍摄画面"：锁定相机（不能旋转/平移/缩放）
+  if (orbit) {
+    orbit.enabled = false
+  }
   // 机位视角是"拍摄画面"：隐藏选中环和变换手柄，避免巨大圆环挡住镜头
   if (selectionRing) {
     selectionRing.visible = false
@@ -2610,6 +2640,9 @@ function viewDirector() {
   }
   if (orbit) {
     orbit.enableZoom = true
+  }
+  if (orbit) {
+    orbit.enabled = true
   }
   const directorGizmo = transform as unknown as { visible: boolean } | null
   if (directorGizmo) {
@@ -2787,6 +2820,19 @@ function captureAll() {
 onMounted(() => {
   init()
   void ensurePersonTemplate()
+  // 新建导演台：默认一个蓝色角色 + 一个机位
+  if (!props.initial || (!props.initial.objects?.length && !props.initial.shots?.length)) {
+    if (!objects.length) {
+      addPerson('male', [0, 0, 0], 0, 'stand')
+    }
+    if (!shots.value.length) {
+      cameraRig.position.set(0, 1.5, 5)
+      cameraRig.target.set(0, 1.0, 0)
+      cameraFov.value = 40
+      applyCameraRig()
+      saveCurrentShot()
+    }
+  }
   if (props.initial) {
     void restoreStage(props.initial)
   } else {
