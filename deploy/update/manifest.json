@@ -1,5 +1,5 @@
 {
-  "version": "2.2.220",
-  "notes": "画幅框内清晰、框外模糊变暗（同 LibTV）；机位取景框已移除（仅图标+名称）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.220.zip"
+  "version": "2.2.221",
+  "notes": "移除机位 3D 标记（不再显示黄色图标/镜头锥/取景框），机位仅列表与配置面板",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.221.zip"
 }
