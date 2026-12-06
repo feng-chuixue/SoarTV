@@ -2343,6 +2343,7 @@ function setUniformScale(event: Event) {
   z-index: 70;
   display: flex;
   flex-direction: column;
+  height: calc(100vh - 48px);
   overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 12px;
@@ -2453,10 +2454,21 @@ function setUniformScale(event: Event) {
   flex-direction: column;
   gap: 6px;
   width: 250px;
+  min-height: 0;
   padding: 12px;
-  overflow: auto;
+  overflow-y: auto;
+  overflow-x: hidden;
   border-right: 1px solid rgba(255, 255, 255, 0.07);
   background: #141519;
+}
+
+/* 侧栏里的控件不被压缩：输入框/按钮保持自己的高度，超出就滚动 */
+.d3-side > * {
+  flex: 0 0 auto;
+}
+
+.d3-side textarea {
+  min-height: 56px;
 }
 
 .d3-side h4 {
@@ -2636,6 +2648,7 @@ function setUniformScale(event: Event) {
   flex: 1;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
   background: #0f1013;
 }
 
@@ -2685,8 +2698,9 @@ function setUniformScale(event: Event) {
   flex-direction: column;
   gap: 4px;
   width: 240px;
+  min-height: 0;
   padding: 10px 12px;
-  overflow: auto;
+  overflow-y: auto;
   border-left: 1px solid rgba(255, 255, 255, 0.07);
   background: #141519;
 }
