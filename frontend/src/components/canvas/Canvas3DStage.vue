@@ -964,6 +964,8 @@ export type PersonBuild = 'standard' | 'strong' | 'slim' | 'teen' | 'child' | 'b
 let personTemplate: THREE.Object3D | null = null
 let personTemplateLoading = false
 const BONE_REST = new Map<string, THREE.Quaternion>()
+/** 各骨骼相对骨架根的 rest 世界旋转：姿势/滑块按世界轴计算，避免猜局部轴 */
+const BONE_REST_WORLD = new Map<string, THREE.Quaternion>()
 
 async function ensurePersonTemplate() {
   if (personTemplate || personTemplateLoading) {
@@ -975,9 +977,15 @@ async function ensurePersonTemplate() {
     // 必须用整个 scene：CesiumMan 的根节点 Z_UP 带 -90° 旋转，只取 Armature 会丢这层，
     // 人物就会横躺在地上。
     const root = gltf.scene
+    root.updateMatrixWorld(true)
+    const rootInverse = new THREE.Quaternion()
+    root.getWorldQuaternion(rootInverse).invert()
     root.traverse((child) => {
       if ((child as THREE.Bone).isBone) {
         BONE_REST.set(child.name, child.quaternion.clone())
+        const world = new THREE.Quaternion()
+        child.getWorldQuaternion(world)
+        BONE_REST_WORLD.set(child.name, rootInverse.clone().multiply(world))
       }
     })
     personTemplate = root
@@ -1005,6 +1013,27 @@ const BONE = {
   elbowL: 'arm_joint_L__3_'
 }
 
+const WORLD_AXES = {
+  x: new THREE.Vector3(1, 0, 0),
+  y: new THREE.Vector3(0, 1, 0),
+  z: new THREE.Vector3(0, 0, 1)
+}
+
+/** 绕「世界轴」旋转骨骼：用 rest 世界旋转把世界轴增量换到骨骼局部轴。 */
+function poseBoneWorld(root: THREE.Object3D, name: string, axis: 'x' | 'y' | 'z', angle: number) {
+  const bone = root.getObjectByName(name)
+  if (!bone) {
+    return
+  }
+  const worldDelta = new THREE.Quaternion().setFromAxisAngle(WORLD_AXES[axis], angle)
+  const restWorld = BONE_REST_WORLD.get(name)
+  const localDelta = restWorld
+    ? restWorld.clone().invert().multiply(worldDelta).multiply(restWorld)
+    : worldDelta
+  // 累积：同一骨骼可以先后叠加多个世界轴旋转
+  bone.quaternion.multiply(localDelta)
+}
+
 function poseBone(root: THREE.Object3D, name: string, x = 0, y = 0, z = 0) {
   const bone = root.getObjectByName(name)
   if (!bone) {
@@ -1021,118 +1050,149 @@ function poseBone(root: THREE.Object3D, name: string, x = 0, y = 0, z = 0) {
 
 /** 骨骼姿势表（CesiumMan 骨架）：角度为弧度，在 rest 上叠加。 */
 function applyModelPose(root: THREE.Object3D, body: THREE.Group, pose: PersonPose) {
-  const legs = (x: number) => {
-    poseBone(root, BONE.legR, x)
-    poseBone(root, BONE.legL, -x)
+  // 世界轴约定：模型面向 +Z，腿/臂自然向下。
+  // 腿臂前摆 = 绕 X 负角度；前倾 = 绕 X 正角度；外展/举高 = 绕 Z（右正左负）。
+  root.traverse((child) => {
+    if ((child as THREE.Bone).isBone) {
+      const rest = BONE_REST.get(child.name)
+      if (rest) {
+        child.quaternion.copy(rest)
+      }
+    }
+  })
+  const leg = (side: 'R' | 'L', angleX: number, angleZ = 0) => {
+    const name = side === 'R' ? BONE.legR : BONE.legL
+    poseBoneWorld(root, name, 'x', angleX)
+    if (angleZ) {
+      poseBoneWorld(root, name, 'z', angleZ)
+    }
   }
-  const arms = (x: number) => {
-    poseBone(root, BONE.armR, x)
-    poseBone(root, BONE.armL, -x)
+  const knee = (side: 'R' | 'L', angleX: number) => {
+    poseBoneWorld(root, side === 'R' ? BONE.kneeR : BONE.kneeL, 'x', angleX)
+  }
+  const arm = (side: 'R' | 'L', angleX: number, angleZ = 0) => {
+    const name = side === 'R' ? BONE.armR : BONE.armL
+    poseBoneWorld(root, name, 'x', angleX)
+    if (angleZ) {
+      poseBoneWorld(root, name, 'z', angleZ)
+    }
+  }
+  const elbow = (side: 'R' | 'L', angleX: number) => {
+    poseBoneWorld(root, side === 'R' ? BONE.elbowR : BONE.elbowL, 'x', angleX)
   }
   switch (pose) {
     case 'tpose':
-      poseBone(root, BONE.armR, 0, 0, -1.45)
-      poseBone(root, BONE.armL, 0, 0, 1.45)
+      arm('R', 0, 1.5)
+      arm('L', 0, -1.5)
       break
     case 'walk':
-      legs(0.45)
-      arms(0.35)
+      leg('R', -0.45)
+      leg('L', 0.45)
+      arm('R', 0.35)
+      arm('L', -0.35)
       break
     case 'run':
-      legs(0.8)
-      arms(0.7)
-      poseBone(root, BONE.spine, 0.15)
+      leg('R', -0.85)
+      leg('L', 0.85)
+      arm('R', 0.7)
+      arm('L', -0.7)
+      poseBoneWorld(root, BONE.spine, 'x', 0.12)
       break
     case 'sit':
-      poseBone(root, BONE.legR, 1.35)
-      poseBone(root, BONE.legL, 1.35)
-      poseBone(root, BONE.kneeR, 1.2)
-      poseBone(root, BONE.kneeL, 1.2)
-      body.position.y = -0.42
+      leg('R', -1.45)
+      leg('L', -1.45)
+      knee('R', 1.35)
+      knee('L', 1.35)
+      body.position.y = -0.4
+      arm('R', -0.4)
+      arm('L', -0.4)
       break
     case 'crouch':
-      poseBone(root, BONE.legR, 1.0)
-      poseBone(root, BONE.legL, 1.0)
-      poseBone(root, BONE.kneeR, 1.4)
-      poseBone(root, BONE.kneeL, 1.4)
-      body.position.y = -0.36
-      break
-    case 'kneel':
-      poseBone(root, BONE.legR, 1.3)
-      poseBone(root, BONE.kneeR, 1.3)
-      poseBone(root, BONE.legL, -0.5)
+      leg('R', -1.0)
+      leg('L', -1.0)
+      knee('R', 1.45)
+      knee('L', 1.45)
       body.position.y = -0.34
       break
+    case 'kneel':
+      leg('R', -1.3)
+      knee('R', 1.3)
+      leg('L', 0.55)
+      body.position.y = -0.3
+      break
     case 'kneel2':
-      poseBone(root, BONE.legR, 1.25)
-      poseBone(root, BONE.legL, 1.25)
-      poseBone(root, BONE.kneeR, 1.35)
-      poseBone(root, BONE.kneeL, 1.35)
-      body.position.y = -0.38
+      leg('R', -0.9)
+      leg('L', -0.9)
+      knee('R', 1.55)
+      knee('L', 1.55)
+      body.position.y = -0.4
       break
     case 'hips':
-      poseBone(root, BONE.armR, 0, 0, -0.9)
-      poseBone(root, BONE.armL, 0, 0, 0.9)
-      poseBone(root, BONE.elbowR, -0.6)
-      poseBone(root, BONE.elbowL, -0.6)
+      arm('R', 0, 0.85)
+      arm('L', 0, -0.85)
+      elbow('R', -0.9)
+      elbow('L', -0.9)
       break
     case 'lean':
-      poseBone(root, BONE.spine, 0.22)
-      poseBone(root, BONE.armL, 0, 0, 1.0)
+      poseBoneWorld(root, BONE.spine, 'x', 0.25)
+      arm('L', -0.9, -0.6)
       break
     case 'bow':
-      poseBone(root, BONE.spine, 0.7)
-      poseBone(root, BONE.neck, 0.3)
+      poseBoneWorld(root, BONE.spine, 'x', 0.8)
+      poseBoneWorld(root, BONE.neck, 'x', 0.2)
       break
     case 'think':
-      poseBone(root, BONE.armR, -1.1)
-      poseBone(root, BONE.elbowR, -1.0)
-      poseBone(root, BONE.neck, 0.18)
+      arm('R', -1.0, 0.3)
+      elbow('R', -1.3)
+      poseBoneWorld(root, BONE.neck, 'x', 0.15)
       break
     case 'fight':
-      arms(-0.9)
-      poseBone(root, BONE.elbowR, -1.1)
-      poseBone(root, BONE.elbowL, -1.1)
-      poseBone(root, BONE.spine, 0.12)
+      arm('R', -1.0, 0.2)
+      arm('L', -1.0, -0.2)
+      elbow('R', -1.1)
+      elbow('L', -1.1)
+      leg('R', 0, 0.18)
+      leg('L', 0, -0.18)
+      poseBoneWorld(root, BONE.spine, 'x', 0.1)
       break
     case 'kick':
-      poseBone(root, BONE.legR, -1.1)
-      poseBone(root, BONE.kneeR, 0.4)
-      poseBone(root, BONE.armR, 0, 0, -0.9)
-      poseBone(root, BONE.armL, 0, 0, 0.9)
+      leg('R', -1.15)
+      knee('R', 0.35)
+      arm('R', 0, 0.9)
+      arm('L', 0, -0.9)
       break
     case 'throw':
-      poseBone(root, BONE.armR, 1.2)
-      poseBone(root, BONE.armL, -0.6)
-      poseBone(root, BONE.spine, -0.1)
+      arm('R', 1.3)
+      arm('L', -0.6)
+      poseBoneWorld(root, BONE.spine, 'x', -0.1)
       break
     case 'push':
-      poseBone(root, BONE.armR, -1.35)
-      poseBone(root, BONE.armL, 1.35)
-      poseBone(root, BONE.elbowR, 0.2)
-      poseBone(root, BONE.elbowL, 0.2)
-      poseBone(root, BONE.spine, 0.25)
+      arm('R', -1.4)
+      arm('L', -1.4)
+      elbow('R', 0.25)
+      elbow('L', 0.25)
+      poseBoneWorld(root, BONE.spine, 'x', 0.25)
       break
     case 'wave':
-      poseBone(root, BONE.armR, 0, 0, -2.4)
-      poseBone(root, BONE.elbowR, -0.6)
+      arm('R', 0, 2.4)
+      elbow('R', -0.7)
       break
     case 'reach':
-      poseBone(root, BONE.armR, -1.4)
-      poseBone(root, BONE.elbowR, -0.2)
+      arm('R', -1.45)
+      elbow('R', -0.2)
       break
     case 'arms':
-      poseBone(root, BONE.armR, 0, 0, -0.55)
-      poseBone(root, BONE.armL, 0, 0, 0.55)
-      poseBone(root, BONE.elbowR, -1.4)
-      poseBone(root, BONE.elbowL, -1.4)
+      arm('R', 0, 0.5)
+      arm('L', 0, -0.5)
+      elbow('R', -1.5)
+      elbow('L', -1.5)
       break
     case 'phone':
-      poseBone(root, BONE.armR, -1.0)
-      poseBone(root, BONE.armL, 1.0)
-      poseBone(root, BONE.elbowR, -1.2)
-      poseBone(root, BONE.elbowL, -1.2)
-      poseBone(root, BONE.neck, 0.3)
+      arm('R', -1.0, 0.2)
+      arm('L', -1.0, -0.2)
+      elbow('R', -1.3)
+      elbow('L', -1.3)
+      poseBoneWorld(root, BONE.neck, 'x', 0.3)
       break
     case 'lie':
       body.rotation.x = -Math.PI / 2
