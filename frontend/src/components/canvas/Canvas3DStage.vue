@@ -441,22 +441,6 @@ function nextSpawnPosition(): [number, number, number] {
   return [(col - 1.5) * 1.3, 0, 1.6 + row * 1.3]
 }
 
-/** 对象清单（依赖 objectVersion 才会跟着增删/隐藏刷新）。 */
-const objectRows = computed(() => {
-  objectVersion.value
-  return objects.map((object, index) => {
-    const meta = (object.userData.stage3d ?? {}) as { name?: string; hidden?: boolean }
-    return {
-      id: object.uuid,
-      index,
-      name: meta.name ?? `对象 ${index + 1}`,
-      hidden: !object.visible || !!meta.hidden,
-      selected: selected.value === object,
-      checked: checkedObjects.value.has(object.uuid)
-    }
-  })
-})
-
 function selectAt(index: number) {
   const object = objects[index]
   if (object) {
@@ -537,8 +521,26 @@ function removeAt(index: number) {
   bumpObjects()
 }
 
+const objectRows = ref<Array<{ id: string; index: number; name: string; hidden: boolean; selected: boolean; checked: boolean }>>([])
+
+/** 角色/物体列表：用 ref 数组而不是 computed 读普通数组，避免列表不刷新。 */
+function refreshObjectRows() {
+  objectRows.value = objects.map((object, index) => {
+    const meta = (object.userData.stage3d ?? {}) as { name?: string; hidden?: boolean }
+    return {
+      id: object.uuid,
+      index,
+      name: meta.name ?? `对象 ${index + 1}`,
+      hidden: !object.visible || !!meta.hidden,
+      selected: selected.value === object,
+      checked: checkedObjects.value.has(object.uuid)
+    }
+  })
+}
+
 function bumpObjects() {
   objectVersion.value += 1
+  refreshObjectRows()
 }
 
 
@@ -963,6 +965,7 @@ function onToggleBones() {
     ElMessage.warning('先选中一个人物再显示骨骼')
   }
   refreshSkeletonHelper()
+  refreshObjectRows()
 }
 
 function clearBoneVisuals() {
@@ -2845,18 +2848,8 @@ const filteredShots = computed(() => {
 })
 
 const filteredObjects = computed(() => {
-  objectVersion.value
   const query = sceneSearch.value.trim().toLowerCase()
-  return objects.map((object, index) => {
-    const meta = (object.userData.stage3d ?? {}) as { name?: string; hidden?: boolean }
-    return {
-      id: object.uuid,
-      index,
-      name: meta.name ?? `对象 ${index + 1}`,
-      hidden: !object.visible || !!meta.hidden,
-      selected: selected.value === object
-    }
-  }).filter((row) => !query || row.name.toLowerCase().includes(query))
+  return objectRows.value.filter((row) => !query || row.name.toLowerCase().includes(query))
 })
 
 const ASPECTS: Array<{ id: string; label: string; ratio: number }> = [

@@ -1,5 +1,5 @@
 {
-  "version": "2.2.215",
-  "notes": "修复肘部弯曲不生效：前臂绕局部 Z 轴弯曲（绕世界 X 实际是自转），站立/所有姿势手肘都会弯",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.215.zip"
+  "version": "2.2.216",
+  "notes": "修复角色列表为空：列表改为 ref 数组，对象增删/选中时稳定刷新",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.216.zip"
 }
