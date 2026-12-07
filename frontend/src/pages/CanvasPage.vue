@@ -8849,9 +8849,24 @@ function pickSceneRefs(sceneText: string): any[] {
   const scenes = nodes.value.filter(
     (node) => node.data?.studioRole === 'scene' && node.data?.url
   )
-  const matched = scenes.find((node) => sceneText.includes(String(node.data?.title ?? '')))
-  const scene = matched ?? scenes[0]
-  return scene ? [scene] : []
+  if (!scenes.length) {
+    return []
+  }
+  // 场景是一组图（定场/平视/俯拍/氛围）：按 sceneGroup 分组，整组一起交给分镜
+  const groups = new Map<string, any[]>()
+  for (const node of scenes) {
+    const title = String(node.data?.title ?? '')
+    const group = String(node.data?.sceneGroup ?? title.replace(/ · .*$/, ''))
+    if (!group) {
+      continue
+    }
+    const list = groups.get(group) ?? []
+    list.push(node)
+    groups.set(group, list)
+  }
+  const match = [...groups.keys()].find((name) => name && sceneText.includes(name))
+  const chosen = match ? groups.get(match) : [...groups.values()][0]
+  return (chosen ?? []).slice(0, 6)
 }
 
 
@@ -9408,7 +9423,23 @@ function applyStudioAssets(nodeId: string, text: string) {
   const roleOf = (kind: string) => (kind === 'role' ? 'char' : kind)
   const nameOf = (kind: string) => (kind === 'role' ? '人物' : kind === 'scene' ? '场景' : '道具')
   let created = 0
+  // 场景是一组图：一个 scene 资产带四个机位视图，每个视图建一张资产卡
+  const expanded: Array<{ kind: string; name: string; prompt: string; sceneGroup?: string }> = []
   assets.forEach((item) => {
+    if (item.kind === 'scene' && item.views?.length) {
+      item.views.forEach((view) => {
+        expanded.push({
+          kind: 'scene',
+          name: `${item.name} · ${view.name}`,
+          prompt: view.prompt,
+          sceneGroup: item.name
+        })
+      })
+      return
+    }
+    expanded.push({ kind: item.kind, name: item.name, prompt: item.prompt })
+  })
+  expanded.forEach((item) => {
     const role = roleOf(item.kind)
     const exists = nodes.value.some(
       (node) => node.data?.studioRole === role && String(node.data?.title ?? '').trim() === item.name
@@ -9416,7 +9447,16 @@ function applyStudioAssets(nodeId: string, text: string) {
     if (exists) {
       return
     }
-    const id = addNode('IMAGE', { studioRole: role, title: item.name, prompt: item.prompt }, { x: 0, y: 0 })
+    const id = addNode(
+      'IMAGE',
+      {
+        studioRole: role,
+        title: item.name,
+        prompt: item.prompt,
+        ...(item.sceneGroup ? { sceneGroup: item.sceneGroup } : {})
+      },
+      { x: 0, y: 0 }
+    )
     if (script) {
       connectNodes(script.id, id)
     }

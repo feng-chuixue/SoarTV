@@ -127,8 +127,21 @@ export function parseStudioNotes(text: string): string {
   return typeof notes === 'string' ? notes.trim() : ''
 }
 
+export interface StudioAssetView {
+  name: string
+  prompt: string
+}
+
+export interface StudioAsset {
+  kind: string
+  name: string
+  prompt: string
+  /** 场景是一组图：四个机位各一条提示词；人物/道具没有这个字段 */
+  views?: StudioAssetView[]
+}
+
 /** 技能输出契约是「一个 JSON 代码块」，assets[] 里 kind 只用 role/scene/prop。 */
-export function parseStudioAssets(text: string): Array<{ kind: string; name: string; prompt: string }> {
+export function parseStudioAssets(text: string): StudioAsset[] {
   const data = readStudioJson(text)
   if (!data) {
     return []
@@ -136,14 +149,31 @@ export function parseStudioAssets(text: string): Array<{ kind: string; name: str
   const rows = Array.isArray(data.assets) ? data.assets : []
   return rows
     .map((item) => {
-      const row = item as { kind?: string; name?: string; prompt?: string }
+      const row = item as {
+        kind?: string
+        name?: string
+        prompt?: string
+        views?: Array<{ name?: string; prompt?: string }>
+      }
+      const views = (Array.isArray(row.views) ? row.views : [])
+        .map((view) => ({
+          name: String(view.name ?? '').trim(),
+          prompt: String(view.prompt ?? '').trim()
+        }))
+        .filter((view) => view.name && view.prompt)
       return {
         kind: String(row.kind ?? ''),
         name: String(row.name ?? '').trim(),
-        prompt: String(row.prompt ?? '').trim()
+        prompt: String(row.prompt ?? '').trim(),
+        views: views.length ? views : undefined
       }
     })
-    .filter((item) => ['role', 'scene', 'prop'].includes(item.kind) && item.name && item.prompt)
+    .filter(
+      (item) =>
+        ['role', 'scene', 'prop'].includes(item.kind) &&
+        item.name &&
+        (item.prompt || (item.views?.length ?? 0) > 0)
+    )
 }
 
 /** 节点属于工作流第几步（0 起）；-1 = 不是工作流节点（纯画布随便删）。 */
