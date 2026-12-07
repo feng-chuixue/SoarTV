@@ -1,5 +1,5 @@
 {
-  "version": "2.2.249",
-  "notes": "生成配置去掉时长：镜头/节点各自定时长，配置只管画幅、前缀、负面词与后缀",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.249.zip"
+  "version": "2.2.250",
+  "notes": "技能节点支持上传 .md 技能；导演台按钮只出现在分镜/导演台节点；技能备注真正生效",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.250.zip"
 }

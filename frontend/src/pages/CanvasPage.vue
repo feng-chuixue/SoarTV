@@ -1064,6 +1064,15 @@ const models = ref<Record<string, ModelView[]>>({})
 const skills = ref<MySkillView[]>([])
 const enabledSkills = computed(() => skills.value.filter((item) => item.enabled))
 
+/** 技能节点刚上传/导入技能后要立刻出现在下拉里：重新拉一次「我的技能」。 */
+async function reloadSkills() {
+  try {
+    skills.value = await skillApi.mine()
+  } catch (e) {
+    notifyError(apiErrorMessage(e))
+  }
+}
+
 const saveState = ref<'saved' | 'dirty' | 'saving' | 'conflict'>('saved')
 /** 当前用户在该画布所属项目里的角色：VIEWER 只读，EDITOR/OWNER 可编辑 */
 const canvasRole = ref('OWNER')
@@ -5117,10 +5126,13 @@ function collectContext(nodeId: string) {
   // 分镜节点还要带上「场景要素」：上游文本节点给出方位、锚点与坐标，
   // 和场景图（视觉依据）一起给模型，才算拿到同一套空间，摆位与分镜才不各说各话。
   // 生成配置的「统一前缀」排在最前，「统一后缀」接在最后：一段素材、一层要求、一段任务。
+  // 技能节点上的「补充本次任务要求」也要进请求：以前写了不生效，只在界面上看着像生效。
+  const skillNote = String(skillNode?.data?.text ?? '').trim()
   const promptParts = [
     config?.prefix?.trim(),
     ...sceneDocBlocks(nodeId, node.data.type),
     node.data.prompt?.trim(),
+    skillNote,
     config?.suffix?.trim()
   ].filter(Boolean) as string[]
   const params: Record<string, unknown> = { ...buildParams(node.data) }
@@ -8541,6 +8553,7 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
     return canEdit.value
   },
   notify,
+  reloadSkills,
   selectOnly: (nodeId: string) => (selectedIds.value = [nodeId]),
   viewportBusy: viewportMoving
 })

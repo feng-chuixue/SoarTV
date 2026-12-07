@@ -368,6 +368,13 @@
           placeholder="补充本次任务要求，技能指令会排在提示词之前"
           @change="actions.commit()"
         />
+        <div class="skill-file nodrag">
+          <input ref="skillFileInput" type="file" accept=".md,text/markdown" @change="onSkillFilePicked" />
+          <button type="button" class="skill-upload" :disabled="skillUploading" @click.stop="pickSkillFile">
+            {{ skillUploading ? '上传中…' : '上传 .md 技能' }}
+          </button>
+          <span class="skill-file-hint">导入后自动选用</span>
+        </div>
         <p class="skill-hint">
           {{ data.skillId ? '已接入下游生成节点，生成时按技能方法执行' : '未选择技能，可先到技能市场安装' }}
         </p>
@@ -490,6 +497,9 @@ import {
   VideoCamera,
   ZoomIn
 } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
+import { skillApi } from '@/api'
+import { apiErrorMessage } from '@/api/http'
 import { specOf } from './nodeRegistry'
 import { previewStepFor, previewUrl } from './mediaThumb'
 import { CANVAS_ACTIONS, CANVAS_BUSY, stepVersion, VERSIONED_TYPES, type CanvasBusyState, type CanvasNodeData } from './actions'
@@ -1255,6 +1265,49 @@ const storyboardSummary = computed(() => {
   }
   return `${shots.value.length} 镜 · 白膜首帧 ${stills}`
 })
+/** 技能节点上传：选一份 .md，直接导入成私有技能并设为本节点的技能。 */
+const skillFileInput = ref<HTMLInputElement | null>(null)
+const skillUploading = ref(false)
+
+function pickSkillFile() {
+  skillFileInput.value?.click()
+}
+
+async function onSkillFilePicked(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file || skillUploading.value) {
+    return
+  }
+  skillUploading.value = true
+  try {
+    const contentMd = await file.text()
+    if (!contentMd.trim()) {
+      ElMessage.warning('文件是空的')
+      return
+    }
+    if (contentMd.length > 60 * 1024) {
+      ElMessage.warning('技能正文超过 60KB：生成任务提示词上限 64KB，请先精简')
+      return
+    }
+    const view = await skillApi.importSkill({
+      name: file.name.replace(/\.md$/i, '') || '上传的技能',
+      contentMd,
+      category: 'GENERAL',
+      updateIfExists: true
+    })
+    await actions.reloadSkills()
+    props.data.skillId = view.id
+    actions.commit()
+    ElMessage.success(`已导入并选用「${view.name}」v${view.latestVersion}`)
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e) || '导入失败')
+  } finally {
+    skillUploading.value = false
+  }
+}
+
 const config = computed(() => {
   if (!props.data.config) {
     props.data.config = { size: '1024x1024', negativePrompt: '', suffix: '', prefix: '' }
@@ -1309,7 +1362,8 @@ const stage3dSummary = computed(() => {
 const tools = computed<NodeTool[]>(() => {
   const list: NodeTool[] = []
   const hasMedia = !!props.data.url
-  // 导演台：所有节点都能打开（分镜节点自动用它的第一行分镜摆机位）
+  // 导演台只给分镜节点（用它的第一行分镜摆机位）与导演台节点自己；
+  // 图片/视频/技能/文本上没有场景可摆，这个按钮只会多一个空壳入口。
   const stageTool: NodeTool = { id: 'stage3d', label: '导演台', icon: Box, run: () => actions.openStage3D(props.id) }
   const isClip = props.data.type === 'VIDEO' || props.data.type === 'AUDIO'
   // 左侧是查看与加工：信息 / 下载 / 音视频截取；「预览」按参考图放到右侧。
@@ -1341,8 +1395,9 @@ const tools = computed<NodeTool[]>(() => {
   if (hasMedia) {
     list.push({ id: 'preview', label: '预览', icon: ZoomIn, run: () => actions.preview(props.id) })
   }
-  // 导演台放最后：有没有产物都能用
-  list.push(stageTool)
+  if (props.data.type === 'SCRIPT' || props.data.type === 'STAGE3D') {
+    list.push(stageTool)
+  }
   return list
 })
 
@@ -2334,6 +2389,42 @@ watch(toolsEl, (el) => {
   color: var(--cv-faint);
   font-size: 10.5px;
   line-height: 1.5;
+}
+
+.skill-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.skill-file input {
+  display: none;
+}
+
+.skill-upload {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px dashed var(--cv-node-border);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--cv-muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.skill-upload:hover:not(:disabled) {
+  background: var(--cv-surface-2);
+  color: var(--cv-text);
+}
+
+.skill-upload:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.skill-file-hint {
+  color: var(--cv-faint);
+  font-size: 10.5px;
 }
 
 .run-progress {

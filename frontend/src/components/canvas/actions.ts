@@ -356,6 +356,8 @@ export interface CanvasActions {
   ensureModels: (type: string) => void
   modelsFor: (type: string) => ModelView[]
   skills: MySkillView[]
+  /** 重新拉取「我的技能」：技能节点刚导入/上传了技能，下拉要立刻能看到 */
+  reloadSkills: () => Promise<void>
   theme: 'dark' | 'light'
   toolMode: CanvasToolMode
   /** 画布当前选中的节点数：胶囊工具条只在单选时浮出，框选一堆时不铺满屏 */
