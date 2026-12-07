@@ -1,5 +1,5 @@
 {
-  "version": "2.2.267",
-  "notes": "工作台引导卡加生成进度条与失败提示；模型下拉按默认模型预选；修复已有模型改能力不落库",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.267.zip"
+  "version": "2.2.268",
+  "notes": "回看已完成步骤时不再被自动推进拽走；进度条只在相关步骤显示",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.268.zip"
 }

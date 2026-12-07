@@ -632,7 +632,7 @@
       @skip="studioJump(studioStep + 1)"
       @mode="setStudioMode"
     >
-      <div v-if="studioBusyNode" class="studio-progress">
+      <div v-if="studioBusyNode && (studioStep === 1 || studioStep === 2)" class="studio-progress">
         <div class="sp-head">
           <span>{{ studioBusyStage }}</span>
           <em>{{ studioBusyPercent }}%</em>
@@ -643,7 +643,7 @@
           <button type="button" class="studio-link" @click="cancelRun(studioBusyNode.id)">取消</button>
         </div>
       </div>
-      <div v-else-if="studioBusyError" class="studio-conflict">
+      <div v-else-if="studioBusyError && (studioStep === 1 || studioStep === 2)" class="studio-conflict">
         <p class="studio-conflict-title">生成失败</p>
         <p class="studio-conflict-text">{{ studioBusyError }}</p>
         <p class="studio-conflict-hint">点主按钮可以重试；也可以先到「任务中心」看这次请求的详细日志。</p>
@@ -680,6 +680,7 @@
             </option>
           </select>
         </label>
+        <p v-if="studioBusyNode" class="studio-tip">拆场正在后台进行，进度在第 2 步能看到。</p>
         <p v-if="!models.TEXT" class="studio-tip">正在读取模型列表…</p>
         <p v-else-if="modelsFor('TEXT').length === 0" class="studio-tip">
           还没有可用的文本模型：先在「设置 → 默认模型」里连一个文本渠道。
@@ -8227,16 +8228,20 @@ const studioDone = computed(() => inferStudioDone(nodes.value))
 const studioDoneCount = computed(() => studioDone.value.filter(Boolean).length)
 const studioRunning = computed(() => nodes.value.filter((node) => node.data?.status === 'RUNNING').length)
 const studioStep = ref(0)
+/** 用户手动点了某一步在回看：此时不要被自动推进立刻拽走 */
+const studioPinned = ref(false)
 
 // 当前步做完自动进下一步；用户手动跳步不会被拽回，直到跳到的这一步也做完。
 watch(studioDone, (done) => {
-  if (studioMode.value && done[studioStep.value]) {
+  // 手动回看时保持原地：完成状态只影响步骤条的勾，不改变当前停在第六步
+  if (studioMode.value && !studioPinned.value && done[studioStep.value]) {
     studioStep.value = currentStudioStep(done)
   }
 })
 
 watch(studioMode, (on) => {
   if (on) {
+    studioPinned.value = false
     studioStep.value = currentStudioStep(studioDone.value)
     // 工作台第 1 步要有模型可选：不建节点就不会触发 ensureModels，这里主动取一次
     ensureModels('TEXT')
@@ -8274,6 +8279,8 @@ function studioJump(index: number) {
     }
   }
   studioStep.value = target
+  // 停在「当前本该在的那一步」时不算回看，自动推进照常；停在别的步才钉住
+  studioPinned.value = target !== currentStudioStep(studioDone.value)
 }
 
 /** 工作台产出的节点都带 studioRole：步骤推断与「哪些资产已确认」都靠它。 */
@@ -8501,6 +8508,7 @@ function studioPrimary() {
   if (!ensureEditable()) {
     return
   }
+  studioPinned.value = false
   const step = STUDIO_STEPS[studioStep.value].id
   if (step === 'script') {
     const text = studioScriptDraft.value.trim()
