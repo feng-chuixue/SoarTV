@@ -1,5 +1,5 @@
 {
-  "version": "2.2.279",
-  "notes": "第4步：自动铺分镜节点+分镜技能、与剧本技能齐平右移1000、节点收窄、技能锁死",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.279.zip"
+  "version": "2.2.280",
+  "notes": "第4步改为一场一个分镜节点：本场剧本+本场参考图（上限6张），避免超模型上限",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.280.zip"
 }

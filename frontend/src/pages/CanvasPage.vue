@@ -1197,6 +1197,7 @@ import {
   parseStudioAssets,
   planStudioDelete,
   parseStudioNotes,
+  splitScriptScenes,
   STUDIO_STEPS
 } from '@/components/studio/steps'
 import { ACTION_LABEL, type AgentAction } from '@/components/canvas/agent'
@@ -8425,21 +8426,46 @@ function studioScript() {
 
 /** 工作流固定使用的官方分镜技能（后端内置包）。 */
 const STUDIO_STORYBOARD_SKILL_SLUG = 'storyboard-exec'
+/** 每场分镜最多连几张参考图：模型对参考素材数量有上限，整本的场景图会直接超限。 */
+const STUDIO_SCENE_REF_LIMIT = 6
 
 /**
- * 第 4 步：自动铺好「分镜脚本 + 分镜执行技能」，分镜节点与剧本技能节点齐平（y 相同）、
- * 左缘相距 1000px；场景图作为视觉依据连进分镜节点。技能节点锁定，不可改不可删。
+ * 本场该连哪些参考图：场景图 1 张（名字对得上就用它，否则用第一张可用的）
+ * + 本场剧本里出现的角色/道具，总数封顶 STUDIO_SCENE_REF_LIMIT。
  */
-function studioEnsureStoryboard(): { node: any; skill: any | null } | null {
-  const existed = nodes.value.find((node) => node.data?.studioRole === 'storyboard')
-  if (existed) {
-    return { node: existed, skill: nodes.value.find((item) => item.data?.studioRole === 'storyboardSkill') ?? null }
+function pickSceneRefs(sceneText: string): any[] {
+  const scenes = nodes.value.filter(
+    (node) => node.data?.studioRole === 'scene' && node.data?.url
+  )
+  const cast = nodes.value.filter(
+    (node) => ['char', 'prop'].includes(String(node.data?.studioRole ?? '')) && node.data?.url
+  )
+  const refs: any[] = []
+  const matched = scenes.find((node) => sceneText.includes(String(node.data?.title ?? '')))
+  const scene = matched ?? scenes[0]
+  if (scene) {
+    refs.push(scene)
   }
-  const skill = skills.value.find((item) => item.slug === STUDIO_STORYBOARD_SKILL_SLUG)
-  if (!skill) {
-    notify('官方分镜技能「分镜执行」还没有安装：到技能市场启用后再回来', 'error')
-    return null
+  for (const node of cast) {
+    if (refs.length >= STUDIO_SCENE_REF_LIMIT) {
+      break
+    }
+    const name = String(node.data?.title ?? '').trim()
+    if (name && sceneText.includes(name)) {
+      refs.push(node)
+    }
   }
+  return refs
+}
+
+/**
+ * 第 4 步：**一场一个分镜节点**。
+ * - 按「第 N 场」切剧本，每场只把本场正文写进提示词，不塞整本；
+ * - 每场只连本场用得上的参考图（场景 1 + 出场角色/道具，≤6 张），避免超模型上限；
+ * - 共用一个固定的「分镜执行」技能节点（锁定、不可删）；
+ * - 第一场与剧本技能节点齐平、左缘相距 1000px，后续场次向下排。
+ */
+function studioEnsureStoryboards(): Array<{ node: any; sceneNo: number }> | null {
   const scriptNode = studioNode('script')
   const scriptText = String(scriptNode?.data?.text ?? '').trim()
   if (!scriptText) {
@@ -8447,40 +8473,71 @@ function studioEnsureStoryboard(): { node: any; skill: any | null } | null {
     studioJump(0)
     return null
   }
+  const existed = nodes.value.filter((node) => node.data?.studioRole === 'storyboard')
+  if (existed.length) {
+    return existed.map((node) => ({ node, sceneNo: Number(node.data?.sceneNo ?? 0) }))
+  }
+  const skill = skills.value.find((item) => item.slug === STUDIO_STORYBOARD_SKILL_SLUG)
+  if (!skill) {
+    notify('官方分镜技能「分镜执行」还没有安装：到技能市场启用后再回来', 'error')
+    return null
+  }
+  const cuts = splitScriptScenes(scriptText)
+  const scenes = cuts.length ? cuts : [{ no: 1, title: '本集', text: scriptText }]
   const width = 560
   const height = Math.round((width * 9) / 16)
   const left = scriptNode ? Math.round(scriptNode.position.x) + 1000 : 1200
   const top = scriptNode ? Math.round(scriptNode.position.y) : 200
-  const skillWidth = 420
   const skillHeight = 236
   const skillId = addNode(
     'SKILL',
     { studioRole: 'storyboardSkill', skillId: skill.skillId, title: '分镜执行 · SoarTV' },
     { x: left + width / 2, y: top - 60 - skillHeight / 2 },
-    { width: skillWidth, height: skillHeight }
+    { width: 420, height: skillHeight }
   )
-  const nodeId = addNode(
-    'SCRIPT',
-    {
-      studioRole: 'storyboard',
-      title: '本集分镜',
-      prompt: `按下面的剧本拆解本集分镜；场景与人物以连入的场景图为准。\n\n${scriptText}`
-    },
-    { x: left + width / 2, y: top + height / 2 },
-    { width, height }
-  )
-  connectNodes(skillId, nodeId)
-  // 场景图有产物后连进来当参考图：分镜要按同一套空间走
-  nodes.value
-    .filter((node) => node.data?.studioRole === 'scene' && node.data?.url)
-    .forEach((node) => connectNodes(node.id, nodeId))
+  const pending: string[] = []
+  scenes.forEach((cut, index) => {
+    const y = top + index * (height + 64)
+    const id = addNode(
+      'SCRIPT',
+      {
+        studioRole: 'storyboard',
+        sceneNo: cut.no,
+        sceneId: `SC${String(cut.no).padStart(3, '0')}`,
+        sceneName: cut.title || `第${cut.no}场`,
+        title: `分镜 · 第${cut.no}场`,
+        prompt: `按下面这一场的剧本拆解本场分镜；场景与人物以连入的场景图为准。\n\n${cut.text}`
+      },
+      { x: left + width / 2, y: y + height / 2 },
+      { width, height }
+    )
+    connectNodes(skillId, id)
+    pickSceneRefs(cut.text).forEach((ref) => connectNodes(ref.id, id))
+    pending.push(id)
+  })
   commit()
-  const created = findNode(nodeId)
-  if (!created) {
+  const rows = scenes
+    .map((cut, index) => ({ node: findNode(pending[index] ?? ''), sceneNo: cut.no }))
+    .filter((row) => !!row.node)
+  if (!rows.length) {
     return null
   }
-  notify('分镜节点已铺好：已挂上「分镜执行」技能，开始生成镜头表', 'success')
-  return { node: created, skill: findNode(skillId) ?? null }
+  notify(`已铺好 ${rows.length} 场分镜：每场只带本场参考图（上限 ${STUDIO_SCENE_REF_LIMIT} 张），开始生成`, 'success')
+  return rows as Array<{ node: any; sceneNo: number }>
+}
+
+/** 多场分镜逐场提交，并发 2（和资产图一致）。 */
+async function studioGenerateStoryboards(rows: Array<{ node: any; sceneNo: number }>) {
+  const queue = [...rows]
+  const worker = async () => {
+    while (queue.length) {
+      const next = queue.shift()
+      if (next) {
+        await generate(next.node.id)
+      }
+    }
+  }
+  await Promise.all([worker(), worker()])
 }
 
 /** 第 1 步在引导卡里直接贴剧本、选拆场模型，不用先点开节点。 */
@@ -8943,16 +9000,19 @@ function studioPrimary() {
     return
   }
   if (step === 'storyboard') {
-    const prepared = studioEnsureStoryboard()
-    if (!prepared) {
+    const rows = studioEnsureStoryboards()
+    if (!rows) {
       return
     }
     if (studioSelectedModel.value) {
-      prepared.node.data.modelKey = studioSelectedModel.value.modelKey
+      const key = studioSelectedModel.value.modelKey
+      rows.forEach((row) => {
+        row.node.data.modelKey = key
+      })
       commit()
     }
-    focusNode(prepared.node.id)
-    void generate(prepared.node.id)
+    focusNode(rows[0].node.id)
+    void studioGenerateStoryboards(rows)
     return
   }
   // ⑤⑥⑦ 都以分镜节点的镜头表为输入

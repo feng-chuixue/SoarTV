@@ -209,3 +209,35 @@ export function planStudioDelete(
   }
   return { cascade, blocked: null }
 }
+
+export interface ScriptScene {
+  no: number
+  title: string
+  text: string
+}
+
+/**
+ * 按「第 N 场」切分剧本。
+ * 分镜必须逐场做：整本连一次会把一集的场景图全塞给模型，超出参考图上限。
+ */
+export function splitScriptScenes(text: string): ScriptScene[] {
+  const out: ScriptScene[] = []
+  let current: ScriptScene | null = null
+  for (const line of text.split('\n')) {
+    const hit = /^\s*第\s*(\d+)\s*场\s*(.*)$/.exec(line)
+    if (hit) {
+      if (current) {
+        out.push(current)
+      }
+      current = { no: Number(hit[1]), title: hit[2].trim(), text: `${line.trim()}\n` }
+      continue
+    }
+    if (current) {
+      current.text += `${line}\n`
+    }
+  }
+  if (current) {
+    out.push(current)
+  }
+  return out
+}
