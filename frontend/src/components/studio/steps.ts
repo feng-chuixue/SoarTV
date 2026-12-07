@@ -14,7 +14,7 @@ export interface StudioStep {
 }
 
 export const STUDIO_STEPS: StudioStep[] = [
-  { id: 'script', title: '贴剧本', hint: '把这一集剧本整段贴进来，不用排版。', primary: '打开剧本节点', skippable: false },
+  { id: 'script', title: '贴剧本', hint: '把这一集剧本整段贴进来，不用排版。', primary: '提交并拆场', skippable: false },
   { id: 'assets', title: '拆场资产', hint: '点一下从剧本里自动提取人物、场景、道具。', primary: '自动拆场', skippable: false },
   { id: 'images', title: '出图', hint: '场景图定空间和机位，人物图保证长相一致。', primary: '生成场景图', skippable: false },
   { id: 'storyboard', title: '分镜', hint: '按场景图摆人物和机位，可以进导演台微调。', primary: '打开分镜节点', skippable: false },

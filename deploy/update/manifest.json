@@ -1,5 +1,5 @@
 {
-  "version": "2.2.261",
-  "notes": "第2步改为自动拆场：执行场景与资产技能并自动摆资产卡",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.261.zip"
+  "version": "2.2.262",
+  "notes": "第1步引导卡直接贴剧本：输入框 + 拆场模型选择 + 提交即执行拆场",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.262.zip"
 }

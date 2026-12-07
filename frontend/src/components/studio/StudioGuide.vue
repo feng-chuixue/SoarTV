@@ -12,6 +12,9 @@
     <p class="sg-hint">{{ hint }}</p>
     <p v-if="done" class="sg-ok">这一步已完成，可以继续往下走。</p>
 
+    <!-- 步骤自己的操作区（例如第 1 步的剧本输入与模型选择） -->
+    <slot />
+
     <button type="button" class="sg-primary" @click="$emit('primary')">{{ primary }}</button>
 
     <div class="sg-nav">

@@ -631,7 +631,29 @@
       @prev="studioJump(studioStep - 1)"
       @skip="studioJump(studioStep + 1)"
       @mode="setStudioMode"
-    />
+    >
+      <template v-if="studioStep === 0">
+        <textarea
+          v-model="studioScriptDraft"
+          class="studio-script-input"
+          rows="6"
+          maxlength="200000"
+          placeholder="把这一集剧本整段贴进来，不用排版，例如：&#10;第1场 白天 内景 维修间&#10;修表师：……"
+          @keydown.stop
+        />
+        <label class="studio-field">
+          <span>拆场模型</span>
+          <select v-model="studioModelKey" class="studio-select">
+            <option v-for="item in studioTextModels" :key="item.modelKey" :value="item.modelKey">
+              {{ item.displayName || item.modelKey }}{{ item.channelName ? ` · ${item.channelName}` : '' }}
+            </option>
+          </select>
+        </label>
+        <p v-if="modelsFor('TEXT').length === 0" class="studio-tip">
+          还没有可用的文本模型：先在「设置 → 默认模型」里连一个文本渠道。
+        </p>
+      </template>
+    </StudioGuide>
     <div v-if="studioMode" class="studio-status">
       <span>已完成 {{ studioDoneCount }}/{{ STUDIO_STEPS.length }} 步</span>
       <span>{{ nodes.length }} 个节点</span>
@@ -8142,11 +8164,64 @@ function studioNode(role: string) {
   return nodes.value.find((node) => node.data?.studioRole === role) ?? null
 }
 
+/** 第 1 步在引导卡里直接贴剧本、选拆场模型，不用先点开节点。 */
+const studioScriptDraft = ref('')
+const studioModelKey = ref('')
+const studioTextModels = computed(() => modelsFor('TEXT'))
+
+// 进入第 1 步时把已有剧本带进输入框；用户正在编辑时不覆盖。
+function syncStudioScriptDraft() {
+  if (studioScriptDraft.value.trim()) {
+    return
+  }
+  const node = studioNode('script')
+    ?? nodes.value.find(
+      (item) => item.data?.type === 'TEXT' && !item.data?.studioRole && String(item.data?.text ?? '').trim()
+    ) ?? null
+  studioScriptDraft.value = String(node?.data?.text ?? '')
+}
+
+watch(studioTextModels, (list) => {
+  if (studioModelKey.value) {
+    return
+  }
+  const preferred = list.find((item) => item.isDefault) ?? list[0]
+  if (preferred) {
+    studioModelKey.value = preferred.modelKey
+  }
+}, { immediate: true })
+
+watch([studioMode, studioStep], () => {
+  if (studioMode.value && studioStep.value === 0) {
+    syncStudioScriptDraft()
+  }
+})
+
 /** 工作流固定使用的官方流程技能（后端内置包，slug 固定、用户改不了正文归属）。 */
 const STUDIO_SKILL_SLUG = 'scene-extraction-exec'
 
 function studioSkill() {
   return skills.value.find((item) => item.slug === STUDIO_SKILL_SLUG) ?? null
+}
+
+/**
+ * 建剧本 SKILL + 下游「拆场结果」节点并连线。
+ * 技能节点本身不生成，真正跑模型的是下游 TEXT（技能与剧本经连线注入）。
+ */
+function studioCreateScriptNode(): { id: string; assetsId: string } | null {
+  const skill = studioSkill()
+  if (!skill) {
+    notify('官方流程技能「场景与资产」还没有安装：到技能市场启用后再回来', 'error')
+    return null
+  }
+  const id = addNode('SKILL', {
+    studioRole: 'script',
+    skillId: skill.skillId,
+    title: '本集剧本 · 场景与资产'
+  })
+  const assetsId = addNode('TEXT', { studioRole: 'assets', title: '拆场结果' })
+  connectNodes(id, assetsId)
+  return { id, assetsId }
 }
 
 /** 拆场结果节点：剧本 SKILL 的下游 TEXT，技能经连线注入，产物是资产清单 JSON。 */
@@ -8218,29 +8293,34 @@ function studioPrimary() {
   }
   const step = STUDIO_STEPS[studioStep.value].id
   if (step === 'script') {
-    // 手动作的剧本节点（有文本的 TEXT）也认，不逼用户重开一个
-    const node = studioNode('script')
-      ?? nodes.value.find((item) => item.data?.type === 'TEXT' && String(item.data?.text ?? '').trim()) ?? null
-    if (node) {
-      focusNode(node.id)
+    const text = studioScriptDraft.value.trim()
+    if (!text) {
+      ElMessage.warning('先把这一集剧本贴进来')
       return
     }
-    // 工作流和官方流程技能绑定：节点建出来就是「场景与资产」技能节点，技能不可改
-    const skill = studioSkill()
-    if (!skill) {
-      notify('官方流程技能「场景与资产」还没有安装：到技能市场启用后再回来', 'error')
+    let node = studioNode('script')
+    if (!node) {
+      const created = studioCreateScriptNode()
+      if (!created) {
+        return
+      }
+      node = findNode(created.id)
+      if (!node) {
+        return
+      }
+    }
+    node.data.text = text
+    const assetsNode = studioEnsureAssetsNode()
+    if (!assetsNode) {
       return
     }
-    const id = addNode('SKILL', {
-      studioRole: 'script',
-      skillId: skill.skillId,
-      title: '本集剧本 · 场景与资产'
-    })
-    // 技能节点本身不生成：下游挂一个 TEXT 当执行体，技能与剧本经文脉注入
-    const assetsId = addNode('TEXT', { studioRole: 'assets', title: '拆场结果' })
-    connectNodes(id, assetsId)
-    focusNode(id)
-    notify('剧本节点已建好：整段贴进去，点第 2 步自动拆场', 'success')
+    if (studioModelKey.value) {
+      assetsNode.data.modelKey = studioModelKey.value
+    }
+    commit()
+    // 提交即执行：第 1 步贴完剧本直接跑「场景与资产」，成功后自动摆资产卡
+    focusNode(assetsNode.id)
+    void generate(assetsNode.id)
     return
   }
   if (step === 'assets') {
@@ -9953,6 +10033,50 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
 
 .is-studio .zoom-slot {
   bottom: 42px;
+}
+
+/* 第 1 步的剧本输入与模型选择（放在引导卡插槽里，样式归父组件作用域） */
+.studio-script-input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 8px;
+  background: var(--cv-surface);
+  color: var(--cv-text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.65;
+  resize: vertical;
+}
+
+.studio-script-input:focus {
+  border-color: var(--cv-accent-line);
+  outline: none;
+}
+
+.studio-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--cv-muted);
+  font-size: 11.5px;
+}
+
+.studio-select {
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 8px;
+  background: var(--cv-surface);
+  color: var(--cv-text);
+  font-size: 12px;
+}
+
+.studio-tip {
+  margin: 0;
+  color: #e6a23c;
+  font-size: 11.5px;
+  line-height: 1.6;
 }
 
 .studio-status {
