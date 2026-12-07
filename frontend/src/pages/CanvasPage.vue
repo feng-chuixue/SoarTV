@@ -623,7 +623,7 @@
       :total="STUDIO_STEPS.length"
       :title="STUDIO_STEPS[studioStep].title"
       :hint="STUDIO_STEPS[studioStep].hint"
-      :primary="STUDIO_STEPS[studioStep].primary"
+      :primary="studioPrimaryLabel"
       :done="studioDone[studioStep]"
       :skippable="STUDIO_STEPS[studioStep].skippable"
       mode="studio"
@@ -652,6 +652,19 @@
         <p v-if="modelsFor('TEXT').length === 0" class="studio-tip">
           还没有可用的文本模型：先在「设置 → 默认模型」里连一个文本渠道。
         </p>
+      </template>
+      <template v-else-if="studioStep === 1 && studioConflict">
+        <div class="studio-conflict">
+          <p class="studio-conflict-title">模型在等你定夺</p>
+          <p class="studio-conflict-text">{{ studioConflict }}</p>
+        </div>
+        <textarea
+          v-model="studioClarify"
+          class="studio-script-input"
+          rows="3"
+          placeholder="写下你的决定，例如：统一用黑色镖箱 / 朱红是同一个箱子的第二版状态"
+          @keydown.stop
+        />
       </template>
     </StudioGuide>
     <div v-if="studioMode" class="studio-status">
@@ -1050,7 +1063,14 @@ import CanvasTaskCapsule from '@/components/canvas/CanvasTaskCapsule.vue'
 import CanvasPresence from '@/components/canvas/CanvasPresence.vue'
 import StudioStepBar from '@/components/studio/StudioStepBar.vue'
 import StudioGuide from '@/components/studio/StudioGuide.vue'
-import { currentStudioStep, firstUnfinishedRequired, inferStudioDone, parseStudioAssets, STUDIO_STEPS } from '@/components/studio/steps'
+import {
+  currentStudioStep,
+  firstUnfinishedRequired,
+  inferStudioDone,
+  parseStudioAssets,
+  parseStudioNotes,
+  STUDIO_STEPS
+} from '@/components/studio/steps'
 import { ACTION_LABEL, type AgentAction } from '@/components/canvas/agent'
 import type { ContextItem } from '@/components/canvas/contextMenu'
 import {
@@ -8145,6 +8165,11 @@ function setStudioMode(mode: 'studio' | 'canvas') {
   }
 }
 
+/** 有冲突待确认时，主按钮改成「按我的选择重拆」，否则用步骤自己的文案。 */
+const studioPrimaryLabel = computed(() =>
+  studioStep.value === 1 && studioConflict.value ? '按我的选择重拆' : STUDIO_STEPS[studioStep.value].primary
+)
+
 function studioJump(index: number) {
   const target = Math.min(Math.max(index, 0), STUDIO_STEPS.length - 1)
   // 往后跳时不能越过没做完的必做步骤（第 1–4 步：剧本/资产/出图/分镜）
@@ -8167,6 +8192,10 @@ function studioNode(role: string) {
 /** 第 1 步在引导卡里直接贴剧本、选拆场模型，不用先点开节点。 */
 const studioScriptDraft = ref('')
 const studioModelKey = ref('')
+/** 模型按技能规则停下问话时的说明（如「同一镖箱黑色/朱红冲突」），空 = 没有待确认项。 */
+const studioConflict = ref('')
+/** 人对冲突的回答，会作为补充要求写进执行节点再重拆。 */
+const studioClarify = ref('')
 const studioTextModels = computed(() => modelsFor('TEXT'))
 
 // 进入第 1 步时把已有剧本带进输入框；用户正在编辑时不覆盖。
@@ -8247,9 +8276,19 @@ function studioEnsureAssetsNode() {
 function applyStudioAssets(nodeId: string, text: string) {
   const assets = parseStudioAssets(text)
   if (!assets.length) {
-    notify('拆场结果里没解析到资产清单：打开「拆场结果」节点可看模型全文', 'info')
+    // 技能规则要求「先指出冲突并停下问一句」：这种输出 assets 为空、notes 写冲突，
+    // 不能当成失败——把 notes 提到右侧引导卡，等人给一句决定再重拆。
+    const notes = parseStudioNotes(text)
+    if (notes) {
+      studioConflict.value = notes
+      notify('模型在等你确认冲突：右侧写下你的决定后重拆', 'info')
+    } else {
+      notify('拆场结果里没解析到资产清单：打开「拆场结果」节点可看模型全文', 'info')
+    }
     return
   }
+  studioConflict.value = ''
+  studioClarify.value = ''
   const source = findNode(nodeId)
   const base = source
     ? { x: source.position.x + nodeSize(source).width + 56, y: source.position.y }
@@ -8336,6 +8375,18 @@ function studioPrimary() {
     const assetsNode = studioEnsureAssetsNode()
     if (!assetsNode) {
       return
+    }
+    if (studioConflict.value) {
+      const clarify = studioClarify.value.trim()
+      if (!clarify) {
+        ElMessage.warning('先写下你的决定，例如「统一用黑色镖箱」')
+        return
+      }
+      // 决定写进执行节点的 prompt：collectContext 会把它排在技能指令之前一起提交
+      assetsNode.data.prompt = `剧本里存在硬冲突，用户的决定：${clarify}。按这个决定重新输出完整资产清单。`
+      studioConflict.value = ''
+      studioClarify.value = ''
+      commit()
     }
     void generate(assetsNode.id)
     return
@@ -10077,6 +10128,32 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   color: #e6a23c;
   font-size: 11.5px;
   line-height: 1.6;
+}
+
+/* 模型停下问话：冲突说明 + 人给决定的地方 */
+.studio-conflict {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid rgba(230, 162, 60, 0.45);
+  border-radius: 8px;
+  background: rgba(230, 162, 60, 0.1);
+}
+
+.studio-conflict-title {
+  margin: 0;
+  color: #e6a23c;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.studio-conflict-text {
+  margin: 0;
+  color: var(--cv-text);
+  font-size: 12px;
+  line-height: 1.65;
+  white-space: pre-wrap;
 }
 
 .studio-status {

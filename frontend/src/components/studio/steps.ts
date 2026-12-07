@@ -63,29 +63,47 @@ export function currentStudioStep(done: boolean[]): number {
   return at < 0 ? Math.max(0, done.length - 1) : at
 }
 
-/** 技能输出契约是「一个 JSON 代码块」，assets[] 里 kind 只用 role/scene/prop。 */
-export function parseStudioAssets(text: string): Array<{ kind: string; name: string; prompt: string }> {
+/** 从模型输出里取出那段 JSON 对象（技能契约要求「一个代码块」，但裸 JSON 也收）。 */
+function readStudioJson(text: string): Record<string, unknown> | null {
   const fenced = /```(?:json|jsonc)?\s*([\s\S]*?)```/i.exec(text)
   const raw = (fenced ? fenced[1] : text).replace(/^\s*\/\/.*$/gm, '').trim()
   const start = raw.indexOf('{')
   const end = raw.lastIndexOf('}')
   if (start < 0 || end <= start) {
-    return []
+    return null
   }
   try {
-    const data = JSON.parse(raw.slice(start, end + 1)) as { assets?: unknown }
-    const rows = Array.isArray(data.assets) ? data.assets : []
-    return rows
-      .map((item) => {
-        const row = item as { kind?: string; name?: string; prompt?: string }
-        return {
-          kind: String(row.kind ?? ''),
-          name: String(row.name ?? '').trim(),
-          prompt: String(row.prompt ?? '').trim()
-        }
-      })
-      .filter((item) => ['role', 'scene', 'prop'].includes(item.kind) && item.name && item.prompt)
+    return JSON.parse(raw.slice(start, end + 1)) as Record<string, unknown>
   } catch {
+    return null
+  }
+}
+
+/**
+ * 模型按技能规则停下问话时的说明（例如「同一镖箱的黑色/朱红冲突」）。
+ * 这种输出 assets 为空，建不出卡，需要人先给一句决定再重拆。
+ */
+export function parseStudioNotes(text: string): string {
+  const data = readStudioJson(text)
+  const notes = data?.notes
+  return typeof notes === 'string' ? notes.trim() : ''
+}
+
+/** 技能输出契约是「一个 JSON 代码块」，assets[] 里 kind 只用 role/scene/prop。 */
+export function parseStudioAssets(text: string): Array<{ kind: string; name: string; prompt: string }> {
+  const data = readStudioJson(text)
+  if (!data) {
     return []
   }
+  const rows = Array.isArray(data.assets) ? data.assets : []
+  return rows
+    .map((item) => {
+      const row = item as { kind?: string; name?: string; prompt?: string }
+      return {
+        kind: String(row.kind ?? ''),
+        name: String(row.name ?? '').trim(),
+        prompt: String(row.prompt ?? '').trim()
+      }
+    })
+    .filter((item) => ['role', 'scene', 'prop'].includes(item.kind) && item.name && item.prompt)
 }

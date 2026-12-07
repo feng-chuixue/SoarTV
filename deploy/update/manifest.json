@@ -1,5 +1,5 @@
 {
-  "version": "2.2.262",
-  "notes": "第1步引导卡直接贴剧本：输入框 + 拆场模型选择 + 提交即执行拆场",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.262.zip"
+  "version": "2.2.263",
+  "notes": "拆场遇到硬冲突时不再卡住：引导卡显示冲突并可按你的决定重拆",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.263.zip"
 }
