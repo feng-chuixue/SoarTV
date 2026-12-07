@@ -632,18 +632,26 @@
       @skip="studioJump(studioStep + 1)"
       @mode="setStudioMode"
     >
-      <div v-if="studioBusyNode && (studioStep === 1 || studioStep === 2)" class="studio-progress">
+      <div
+        v-if="studioBusyNode && (studioStep === 1 || studioStep === 2 || studioStep === 3)"
+        class="studio-progress"
+      >
         <div class="sp-head">
           <span>{{ studioBusyStage }}</span>
           <em>{{ studioBusyPercent }}%</em>
         </div>
         <div class="sp-track"><i :style="{ width: `${studioBusyPercent}%` }" /></div>
         <div class="sp-foot">
-          <span class="sp-hint">{{ studioBusyNode.data.title || '拆场结果' }}</span>
+          <span class="sp-hint">
+            {{ studioBusyNode.data.title || '拆场结果' }}<template v-if="studioRunning > 1"> · 共 {{ studioRunning }} 个在跑</template>
+          </span>
           <button type="button" class="studio-link" @click="cancelRun(studioBusyNode.id)">取消</button>
         </div>
       </div>
-      <div v-else-if="studioBusyError && (studioStep === 1 || studioStep === 2)" class="studio-conflict">
+      <div
+        v-else-if="studioBusyError && (studioStep === 1 || studioStep === 2 || studioStep === 3)"
+        class="studio-conflict"
+      >
         <p class="studio-conflict-title">生成失败</p>
         <p class="studio-conflict-text">{{ studioBusyError }}</p>
         <p class="studio-conflict-hint">点主按钮可以重试；也可以先到「任务中心」看这次请求的详细日志。</p>
@@ -691,6 +699,9 @@
           <div v-for="(chunk, index) in studioChunks" :key="`chunk-${index}`" class="studio-chunk">
             <span class="sc-no">{{ chunk.kind === 'episode' ? `第${chunk.no}集` : `第${chunk.no}场` }}</span>
             <span class="sc-title" :title="chunk.title">{{ chunk.title || '—' }}</span>
+            <span class="sc-count" :title="`共 ${studioBoardCount(index).total} 场，已铺 ${studioBoardCount(index).made} 场`">
+              {{ studioBoardCount(index).made }}/{{ studioBoardCount(index).total }}
+            </span>
             <em v-if="studioBoardDone(index)" class="sc-done">已完成</em>
             <button type="button" class="sc-btn" @click="studioStoryboardOne(index)">
               {{ studioBoardDone(index) ? '重做' : '分镜' }}
@@ -1214,6 +1225,7 @@ import {
   planStudioDelete,
   parseStudioNotes,
   splitScriptChunks,
+  splitScriptScenes,
   STUDIO_STEPS,
   type ScriptChunk
 } from '@/components/studio/steps'
@@ -8485,20 +8497,46 @@ const studioChunks = computed<ScriptChunk[]>(() => {
   return cuts.length ? cuts : [{ no: 1, title: '整本', text, kind: 'scene' as const }]
 })
 
-/** 第 i 段的分镜节点是否存在（存在且已有镜头表 = 做过了）。 */
-function studioBoardOf(index: number) {
+/** 一段（一集/一场）再拆成场：有场次标记按场，没有就整段当一场。 */
+function studioChunkScenes(text: string): Array<{ no: number; title: string; text: string }> {
+  const rows = splitScriptScenes(text)
+  return rows.length ? rows : [{ no: 1, title: '整段', text }]
+}
+
+const studioBoardKey = (chunkIndex: number, sceneIndex: number) => `${chunkIndex}:${sceneIndex}`
+
+function studioBoardOf(chunkIndex: number, sceneIndex: number) {
+  const key = studioBoardKey(chunkIndex, sceneIndex)
   return nodes.value.find(
-    (node) => node.data?.studioRole === 'storyboard' && Number(node.data?.chunkIndex) === index
+    (node) => node.data?.studioRole === 'storyboard' && String(node.data?.boardKey ?? '') === key
   ) ?? null
 }
 
-function studioBoardDone(index: number) {
-  return !!studioBoardOf(index)?.data?.shots?.length
+/** 该段每场都做完了吗（每场分镜节点都有镜头表）。 */
+function studioBoardDone(chunkIndex: number) {
+  const chunk = studioChunks.value[chunkIndex]
+  if (!chunk) {
+    return false
+  }
+  return studioChunkScenes(chunk.text).every(
+    (_, sceneIndex) => !!studioBoardOf(chunkIndex, sceneIndex)?.data?.shots?.length
+  )
+}
+
+/** 该段一共几场、已铺了几场（列表里显示「3 场 / 2」）。 */
+function studioBoardCount(chunkIndex: number) {
+  const chunk = studioChunks.value[chunkIndex]
+  if (!chunk) {
+    return { made: 0, total: 0 }
+  }
+  const scenes = studioChunkScenes(chunk.text)
+  const made = scenes.filter((_, sceneIndex) => !!studioBoardOf(chunkIndex, sceneIndex)).length
+  return { made, total: scenes.length }
 }
 
 /**
  * 分镜执行技能节点：只建这一个（连到剧本技能节点作为上游）。
- * 分镜脚本节点不预铺——用户点哪一场才建哪一场。
+ * 分镜脚本节点不预铺——用户点哪一段才铺哪一段，一段里有几场就铺几场。
  */
 function studioEnsureStoryboardSkill(): any | null {
   const existed = nodes.value.find((node) => node.data?.studioRole === 'storyboardSkill')
@@ -8530,9 +8568,14 @@ function studioEnsureStoryboardSkill(): any | null {
   return findNode(id) ?? null
 }
 
-/** 建某一段（一集/一场）的分镜节点：连技能、连本段参考图，写本段剧本。 */
-function studioEnsureBoard(index: number, chunk: ScriptChunk): any | null {
-  const existed = studioBoardOf(index)
+/** 建「某一段的某一场」分镜节点：连技能、连本场参考图，写本场剧本。 */
+function studioEnsureBoard(
+  chunkIndex: number,
+  sceneIndex: number,
+  part: { no: number; title: string; text: string },
+  heading: string
+): any | null {
+  const existed = studioBoardOf(chunkIndex, sceneIndex)
   if (existed) {
     return existed
   }
@@ -8545,25 +8588,27 @@ function studioEnsureBoard(index: number, chunk: ScriptChunk): any | null {
   const height = Math.round((width * 9) / 16)
   const left = scriptNode ? Math.round(scriptNode.position.x) + 1000 : 1200
   const top = scriptNode ? Math.round(scriptNode.position.y) : 200
-  const y = top + index * (height + 64)
-  const label = chunk.kind === 'episode' ? `第${chunk.no}集` : `第${chunk.no}场`
+  // 按已铺场次数往下排，避免新场次压在旧场次上
+  const order = nodes.value.filter((node) => node.data?.studioRole === 'storyboard').length
+  const y = top + order * (height + 64)
   const nodeId = addNode(
     'SCRIPT',
     {
       studioRole: 'storyboard',
-      chunkIndex: index,
-      chunkKind: chunk.kind,
-      sceneNo: chunk.no,
-      sceneId: `SC${String(chunk.no).padStart(3, '0')}`,
-      sceneName: chunk.title || label,
-      title: `分镜 · ${label}`,
-      prompt: `按下面这一段剧本拆解分镜；场景与人物以连入的场景图为准。\n\n${chunk.text}`
+      boardKey: studioBoardKey(chunkIndex, sceneIndex),
+      chunkIndex,
+      sceneIndex,
+      sceneNo: part.no,
+      sceneId: `SC${String(part.no).padStart(3, '0')}`,
+      sceneName: part.title || heading,
+      title: `分镜 · ${heading}`,
+      prompt: `按下面这一场的剧本拆解分镜；场景与人物以连入的场景图为准。\n\n${part.text}`
     },
     { x: left + width / 2, y: y + height / 2 },
     { width, height }
   )
   connectNodes(skill.id, nodeId)
-  pickSceneRefs(chunk.text).forEach((ref) => connectNodes(ref.id, nodeId))
+  pickSceneRefs(part.text).forEach((ref) => connectNodes(ref.id, nodeId))
   if (studioSelectedModel.value) {
     const created = findNode(nodeId)
     if (created) {
@@ -8574,52 +8619,76 @@ function studioEnsureBoard(index: number, chunk: ScriptChunk): any | null {
   return findNode(nodeId) ?? null
 }
 
-/** 只做某一段（引导卡里每行的「分镜」按钮）。 */
-async function studioStoryboardOne(index: number) {
-  if (!ensureEditable()) {
-    return
-  }
-  const chunk = studioChunks.value[index]
-  if (!chunk) {
-    return
-  }
-  const node = studioEnsureBoard(index, chunk)
-  if (!node) {
-    return
-  }
-  focusNode(node.id)
-  await generate(node.id)
-}
-
-/** 批量：逐段建节点并提交，并发 2。 */
-async function studioStoryboardAll() {
-  if (!ensureEditable()) {
-    return
-  }
-  const chunks = studioChunks.value
-  if (!chunks.length) {
-    ElMessage.warning('先把第 1 步的剧本贴好，再来做分镜')
-    studioJump(0)
-    return
-  }
-  const queue = chunks
-    .map((chunk, index) => studioEnsureBoard(index, chunk))
-    .filter((node): node is any => !!node)
+/** 逐场提交，并发 2。 */
+async function runStoryboardQueue(queue: any[]) {
   if (!queue.length) {
     return
   }
   focusNode(queue[0].id)
-  ElMessage.info(`开始生成 ${queue.length} 段分镜，并发 2`)
-  const workers = [...queue]
-  const run = async () => {
-    while (workers.length) {
-      const next = workers.shift()
+  ElMessage.info(`开始生成 ${queue.length} 场分镜，并发 2`)
+  const rest = [...queue]
+  const worker = async () => {
+    while (rest.length) {
+      const next = rest.shift()
       if (next) {
         await generate(next.id)
       }
     }
   }
-  await Promise.all([run(), run()])
+  await Promise.all([worker(), worker()])
+}
+
+/** 点某一段：把这一段按场展开，每场铺一个分镜节点并提交。 */
+async function studioStoryboardOne(chunkIndex: number) {
+  if (!ensureEditable()) {
+    return
+  }
+  const chunk = studioChunks.value[chunkIndex]
+  if (!chunk) {
+    return
+  }
+  const scenes = studioChunkScenes(chunk.text)
+  const heading = chunk.kind === 'episode' ? `第${chunk.no}集` : `第${chunk.no}场`
+  const queue = scenes
+    .map((part, sceneIndex) =>
+      studioEnsureBoard(
+        chunkIndex,
+        sceneIndex,
+        part,
+        scenes.length > 1 ? `${heading} 第${part.no}场` : heading
+      )
+    )
+    .filter((node): node is any => !!node)
+  await runStoryboardQueue(queue)
+}
+
+/** 批量：所有段的每一场都铺节点并提交。 */
+async function studioStoryboardAll() {
+  if (!ensureEditable()) {
+    return
+  }
+  if (!studioChunks.value.length) {
+    ElMessage.warning('先把第 1 步的剧本贴好，再来做分镜')
+    studioJump(0)
+    return
+  }
+  const queue: any[] = []
+  studioChunks.value.forEach((chunk, chunkIndex) => {
+    const scenes = studioChunkScenes(chunk.text)
+    const heading = chunk.kind === 'episode' ? `第${chunk.no}集` : `第${chunk.no}场`
+    scenes.forEach((part, sceneIndex) => {
+      const node = studioEnsureBoard(
+        chunkIndex,
+        sceneIndex,
+        part,
+        scenes.length > 1 ? `${heading} 第${part.no}场` : heading
+      )
+      if (node) {
+        queue.push(node)
+      }
+    })
+  })
+  await runStoryboardQueue(queue)
 }
 
 /** 第 1 步在引导卡里直接贴剧本、选拆场模型，不用先点开节点。 */
@@ -10823,6 +10892,13 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   color: var(--cv-muted);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.sc-count {
+  flex: none;
+  color: var(--cv-faint);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
 }
 
 .sc-done {

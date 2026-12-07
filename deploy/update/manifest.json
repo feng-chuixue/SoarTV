@@ -1,5 +1,5 @@
 {
-  "version": "2.2.281",
-  "notes": "第4步改为集/场列表逐段分镜：点哪段做哪段，批量按钮并发2；去掉工作流技能节点的导入按钮",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.281.zip"
+  "version": "2.2.282",
+  "notes": "点一集分镜按场展开多节点并显示进度；引导卡列表显示场次进度",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.282.zip"
 }
