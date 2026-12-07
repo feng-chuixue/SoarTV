@@ -720,6 +720,17 @@
         <p class="studio-tip">
           每一段只提交自己的剧本与关联场景图，参考图上限 {{ STUDIO_SCENE_REF_LIMIT }} 张。
         </p>
+        <label class="studio-field">
+          <span>分镜模型</span>
+          <select v-model="studioStoryboardModelId" class="studio-select">
+            <option v-for="item in studioTextModels" :key="`sb-${item.id}`" :value="item.id">
+              {{ item.displayName || item.modelKey }}{{ item.channelName ? ` · ${item.channelName}` : '' }}{{ item.isDefault ? '（默认）' : '' }}
+            </option>
+          </select>
+        </label>
+        <p v-if="studioTextModels.length === 0" class="studio-tip">
+          没有可用的文本模型：先在「设置 → 默认模型」里连一个文本渠道。
+        </p>
       </template>
       <template v-else-if="studioStep === 2">
         <div class="studio-kinds">
@@ -822,13 +833,13 @@
       <div class="studio-bands studio-band-ask">
         <button
           type="button"
-          class="studio-band"
+          class="studio-band band-a"
           :class="{ on: studioShotBand === '10-15' }"
           @click="pickStudioShotBand('10-15')"
         >10—15 秒</button>
         <button
           type="button"
-          class="studio-band"
+          class="studio-band band-b"
           :class="{ on: studioShotBand === '24-30' }"
           @click="pickStudioShotBand('24-30')"
         >24—30 秒</button>
@@ -864,7 +875,7 @@
       <template #footer>
         <div class="studio-dialog-actions">
           <button type="button" class="studio-secondary" @click="studioConflictFixScript">回第 1 步改剧本</button>
-          <button type="button" class="studio-secondary" @click="studioClarifyRerun">按我的说明重拆</button>
+          <button type="button" class="studio-secondary studio-action-main" @click="studioClarifyRerun">按我的说明重拆</button>
         </div>
       </template>
     </el-dialog>
@@ -8958,6 +8969,14 @@ function studioEnsureBoard(
       existed.data.text = prompt
       commit()
     }
+    // 换了分镜模型再点重做，要按新模型提交
+    if (
+      studioStoryboardModel.value &&
+      existed.data.modelKey !== studioStoryboardModel.value.modelKey
+    ) {
+      existed.data.modelKey = studioStoryboardModel.value.modelKey
+      commit()
+    }
     return existed
   }
   const skill = studioEnsureStoryboardSkill()
@@ -8992,10 +9011,10 @@ function studioEnsureBoard(
   )
   connectNodes(skill.id, nodeId)
   pickSceneRefs(part.text).forEach((ref) => connectNodes(ref.id, nodeId))
-  if (studioSelectedModel.value) {
+  if (studioStoryboardModel.value) {
     const created = findNode(nodeId)
     if (created) {
-      created.data.modelKey = studioSelectedModel.value.modelKey
+      created.data.modelKey = studioStoryboardModel.value.modelKey
     }
   }
   commit()
@@ -9223,6 +9242,23 @@ watch(studioTextModels, (list) => {
 const studioSelectedModel = computed(
   () => studioTextModels.value.find((item) => item.id === studioModelId.value) ?? null
 )
+
+/* ---- 第 4 步：分镜模型（与拆场模型分开选，但要能记住默认） ---- */
+const studioStoryboardModelId = ref<number | null>(null)
+const studioStoryboardModel = computed(
+  () => studioTextModels.value.find((item) => item.id === studioStoryboardModelId.value) ?? null
+)
+
+watch(studioTextModels, (list) => {
+  if (
+    studioStoryboardModelId.value !== null &&
+    list.some((item) => item.id === studioStoryboardModelId.value)
+  ) {
+    return
+  }
+  const preferred = list.find((item) => item.isDefault) ?? list[0]
+  studioStoryboardModelId.value = preferred ? preferred.id : null
+}, { immediate: true })
 
 /* ---- 第 3 步：出图参数（模型 / 画幅 / 清晰度 / 统一前后缀 / 生成哪几类） ---- */
 
@@ -11297,19 +11333,37 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
 
 .studio-band {
   flex: 1;
-  padding: 6px 4px;
+  padding: 8px 4px;
   border: 1px solid var(--cv-node-border);
   border-radius: 7px;
-  background: var(--cv-surface);
-  color: var(--cv-muted);
-  font-size: 11.5px;
+  background: var(--cv-surface-2);
+  color: var(--cv-text);
+  font-size: 12px;
   cursor: pointer;
 }
 
-.studio-band.on {
-  border-color: var(--cv-accent-line);
-  background: var(--cv-accent-soft);
-  color: var(--cv-text);
+/* 两个选项未选时也给不同底色：一眼能看出这是两个可选项，不是一块 */
+.studio-band.band-a {
+  border-color: rgba(167, 139, 250, 0.45);
+  background: rgba(167, 139, 250, 0.16);
+}
+
+.studio-band.band-b {
+  border-color: rgba(93, 196, 255, 0.45);
+  background: rgba(93, 196, 255, 0.16);
+}
+
+.studio-band:hover {
+  background: var(--cv-surface-3);
+}
+
+.studio-band.on,
+.studio-band.on.band-a,
+.studio-band.on.band-b {
+  border-color: var(--cv-primary);
+  background: var(--cv-primary);
+  color: var(--cv-primary-text);
+  font-weight: 600;
 }
 
 /* 第 4 步：集/场列表，每行一个「分镜」按钮 */
@@ -11597,6 +11651,13 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
 .studio-dialog-actions .studio-secondary {
   width: auto;
   flex: 1;
+}
+
+.studio-dialog-actions .studio-action-main {
+  border-color: transparent;
+  background: var(--cv-primary);
+  color: var(--cv-primary-text);
+  font-weight: 600;
 }
 
 .studio-conflict-hint {

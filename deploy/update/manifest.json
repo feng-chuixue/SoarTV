@@ -1,5 +1,5 @@
 {
-  "version": "2.2.289",
-  "notes": "第4步分镜改为按分镜结构输出，档位/冲突用弹窗，节点显示提示词与进度",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.289.zip?v=1796658883"
+  "version": "2.2.290",
+  "notes": "弹窗选项底色区分，第4步批量分镜上方加模型选择",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.290.zip"
 }
