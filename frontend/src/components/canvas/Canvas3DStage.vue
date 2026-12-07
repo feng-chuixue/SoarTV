@@ -1597,7 +1597,7 @@ const LIBTV_POSES: Record<string, Record<string, number[]>> = {
   kneel2: { torso: [0, 0, 0], l_leg: [0, 0, 0], r_leg: [0, 0, 0], l_knee: [95], r_knee: [95] },
   hips: { l_arm: [-15, 20, 0], r_arm: [-15, 20, 0], l_elbow: [55], r_elbow: [55] },
   // 抱臂：两条前臂横抱在胸前（肘弯 110° + 绕上下轴 90° 把前臂转成横向）
-  arms: { l_arm: [10, 10, 0], r_arm: [10, 10, 0], l_elbow: [110, -90], r_elbow: [110, -90] },
+  arms: { l_arm: [10, 0, 0], r_arm: [10, 0, 0], l_elbow: [130, -90], r_elbow: [130, -90] },
   wave: { head: [-5, 15, 5], r_arm: [160, -20, 0], r_elbow: [40] },
   reach: { r_arm: [90, 0, 0], r_elbow: [0] },
   phone: { head: [17, 0, 0], l_arm: [40, -40, 0], r_arm: [30, -40, 0], l_elbow: [110], r_elbow: [120] },
