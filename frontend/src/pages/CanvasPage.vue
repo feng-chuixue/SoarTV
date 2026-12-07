@@ -10609,10 +10609,16 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
 }
 
 .studio-kind-prompt {
-  display: grid;
-  grid-template-columns: 34px 1fr 1fr;
-  align-items: start;
-  gap: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--cv-divider);
+}
+
+.studio-kind-prompt:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
 }
 
 /* 前缀/后缀常是一整段描述：独立的多行框（不继承单行输入框的固定高度） */
@@ -10636,7 +10642,7 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
 }
 
 .skp-label {
-  padding-top: 5px;
+  font-weight: 500;
 }
 
 .skp-label {

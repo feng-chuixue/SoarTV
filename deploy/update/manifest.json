@@ -1,5 +1,5 @@
 {
-  "version": "2.2.277",
-  "notes": "修复第3步前后缀文本框高度被压成一行：独立多行样式 + 输入自动增高",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.277.zip"
+  "version": "2.2.278",
+  "notes": "第3步：人物/场景/道具的前缀与后缀各占一整行",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.278.zip"
 }
