@@ -9,17 +9,29 @@ export interface StudioStep {
   hint: string
   /** 该步唯一的主按钮文案 */
   primary: string
+  /** 能否跳过：前四步是整条流程的输入，跳过会让后面的产物不可用 */
+  skippable: boolean
 }
 
 export const STUDIO_STEPS: StudioStep[] = [
-  { id: 'script', title: '贴剧本', hint: '把这一集剧本整段贴进来，不用排版。', primary: '打开剧本节点' },
-  { id: 'assets', title: '拆场资产', hint: '先确认有哪些人、哪些场景，后面都以这里为准。', primary: '添加场次卡' },
-  { id: 'images', title: '出图', hint: '场景图定空间和机位，人物图保证长相一致。', primary: '生成场景图' },
-  { id: 'storyboard', title: '分镜', hint: '按场景图摆人物和机位，可以进导演台微调。', primary: '打开分镜节点' },
-  { id: 'stage', title: '摆位', hint: '角色站哪、机位从哪拍，已经按分镜摆好了。', primary: '自动摆位并录白膜' },
-  { id: 'whitemodel', title: '录白膜', hint: '录一段灰模动画，让视频模型知道镜头怎么动。', primary: '录制白膜' },
-  { id: 'finals', title: '出片', hint: '确认后开始生成视频，单条失败不阻塞其他。', primary: '全部生成' }
+  { id: 'script', title: '贴剧本', hint: '把这一集剧本整段贴进来，不用排版。', primary: '打开剧本节点', skippable: false },
+  { id: 'assets', title: '拆场资产', hint: '先确认有哪些人、哪些场景，后面都以这里为准。', primary: '添加场次卡', skippable: false },
+  { id: 'images', title: '出图', hint: '场景图定空间和机位，人物图保证长相一致。', primary: '生成场景图', skippable: false },
+  { id: 'storyboard', title: '分镜', hint: '按场景图摆人物和机位，可以进导演台微调。', primary: '打开分镜节点', skippable: false },
+  { id: 'stage', title: '摆位', hint: '角色站哪、机位从哪拍，已经按分镜摆好了。', primary: '自动摆位并录白膜', skippable: true },
+  { id: 'whitemodel', title: '录白膜', hint: '录一段灰模动画，让视频模型知道镜头怎么动。', primary: '录制白膜', skippable: true },
+  { id: 'finals', title: '出片', hint: '确认后开始生成视频，单条失败不阻塞其他。', primary: '全部生成', skippable: true }
 ]
+
+/** 前面还有没做完的必做步骤时，不允许往后跳（第 1–4 步不可跳过）。 */
+export function firstUnfinishedRequired(done: boolean[], target: number): number {
+  for (let index = 0; index < target && index < STUDIO_STEPS.length; index += 1) {
+    if (!STUDIO_STEPS[index].skippable && !done[index]) {
+      return index
+    }
+  }
+  return -1
+}
 
 type NodeLike = { data?: Record<string, unknown> }
 

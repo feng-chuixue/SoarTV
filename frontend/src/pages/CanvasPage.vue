@@ -625,6 +625,7 @@
       :hint="STUDIO_STEPS[studioStep].hint"
       :primary="STUDIO_STEPS[studioStep].primary"
       :done="studioDone[studioStep]"
+      :skippable="STUDIO_STEPS[studioStep].skippable"
       mode="studio"
       @primary="studioPrimary"
       @prev="studioJump(studioStep - 1)"
@@ -1027,7 +1028,7 @@ import CanvasTaskCapsule from '@/components/canvas/CanvasTaskCapsule.vue'
 import CanvasPresence from '@/components/canvas/CanvasPresence.vue'
 import StudioStepBar from '@/components/studio/StudioStepBar.vue'
 import StudioGuide from '@/components/studio/StudioGuide.vue'
-import { currentStudioStep, inferStudioDone, STUDIO_STEPS } from '@/components/studio/steps'
+import { currentStudioStep, firstUnfinishedRequired, inferStudioDone, STUDIO_STEPS } from '@/components/studio/steps'
 import { ACTION_LABEL, type AgentAction } from '@/components/canvas/agent'
 import type { ContextItem } from '@/components/canvas/contextMenu'
 import {
@@ -8119,7 +8120,17 @@ function setStudioMode(mode: 'studio' | 'canvas') {
 }
 
 function studioJump(index: number) {
-  studioStep.value = Math.min(Math.max(index, 0), STUDIO_STEPS.length - 1)
+  const target = Math.min(Math.max(index, 0), STUDIO_STEPS.length - 1)
+  // 往后跳时不能越过没做完的必做步骤（第 1–4 步：剧本/资产/出图/分镜）
+  if (target > studioStep.value) {
+    const blocking = firstUnfinishedRequired(studioDone.value, target)
+    if (blocking >= 0) {
+      studioStep.value = blocking
+      ElMessage.warning(`第 ${blocking + 1} 步「${STUDIO_STEPS[blocking].title}」必须做完才能继续`)
+      return
+    }
+  }
+  studioStep.value = target
 }
 
 /** 工作台产出的节点都带 studioRole：步骤推断与「哪些资产已确认」都靠它。 */

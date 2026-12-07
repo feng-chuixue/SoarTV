@@ -1,5 +1,5 @@
 {
-  "version": "2.2.258",
-  "notes": "工作流技能节点按钮改为实线整行样式",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.258.zip"
+  "version": "2.2.259",
+  "notes": "工作台第 1-4 步不可跳过：跳过按钮禁用、步骤条越级跳步拦截",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.259.zip"
 }

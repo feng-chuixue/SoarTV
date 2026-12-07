@@ -16,7 +16,12 @@
 
     <div class="sg-nav">
       <button type="button" :disabled="index === 0" @click="$emit('prev')">上一步</button>
-      <button type="button" :disabled="index === total - 1" @click="$emit('skip')">
+      <button
+        type="button"
+        :disabled="index === total - 1 || (!done && !skippable)"
+        :title="!done && !skippable ? '这一步是流程输入，做完才能往下走' : ''"
+        @click="$emit('skip')"
+      >
         {{ done ? '下一步' : '跳过这步' }}
       </button>
     </div>
@@ -33,6 +38,8 @@ defineProps<{
   hint: string
   primary: string
   done: boolean
+  /** 当前步能否跳过（第 1–4 步不能） */
+  skippable: boolean
   mode: 'studio' | 'canvas'
 }>()
 
