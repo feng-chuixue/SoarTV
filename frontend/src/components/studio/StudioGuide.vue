@@ -43,7 +43,8 @@ defineEmits<{
 <style scoped>
 .studio-guide {
   position: absolute;
-  top: 0;
+  /* 从顶栏胶囊下方开始：右上角那排按钮保持原来的位置，不被工作台挤走 */
+  top: 56px;
   right: 0;
   bottom: 26px;
   z-index: 18;

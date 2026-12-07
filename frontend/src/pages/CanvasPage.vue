@@ -9835,10 +9835,6 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   right: 320px;
 }
 
-.is-studio .topbar {
-  right: 332px;
-}
-
 .is-studio .dock-slot {
   bottom: 42px;
 }
@@ -9877,10 +9873,6 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
 @media (max-width: 1180px) {
   .is-studio .stage {
     right: 260px;
-  }
-
-  .is-studio .topbar {
-    right: 272px;
   }
 
   .is-studio .dock-slot {
