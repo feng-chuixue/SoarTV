@@ -1,5 +1,5 @@
 {
-  "version": "2.2.270",
-  "notes": "资产图排版：每排4个、间距60、每排一个打组、整体在技能节点下方160px",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.270.zip"
+  "version": "2.2.271",
+  "notes": "修复资产打组不生效：改用 Vue Flow 顶层 parentNode，卡片落进各自排的组里",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.271.zip"
 }

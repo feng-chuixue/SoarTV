@@ -4641,8 +4641,9 @@ function groupSelection() {
   const maxY = Math.max(...boxes.map((b) => b.y + b.h)) + pad
   const groupIndex = nodes.value.filter((n) => n.type === 'FRAME').length + 1
   const id = `frame-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`
-  // 挂组：成员坐标转成相对背板，Vue Flow 的 parentNode 会带着整组一起拖动
+  // 挂组：成员坐标转成相对背板，顶层 parentNode 才是 Vue Flow 认的父子关系
   for (const b of boxes) {
+    b.n.parentNode = id
     b.n.data.parentNode = id
     b.n.position.x -= minX
     b.n.position.y -= minY
@@ -4674,6 +4675,7 @@ function ungroupSelection() {
       if (child.data.parentNode !== frame.id) continue
       child.position.x += frame.position.x
       child.position.y += frame.position.y
+      delete child.parentNode
       delete child.data.parentNode
       freed.push(child.id)
     }
@@ -8532,6 +8534,7 @@ function layoutStudioAssets(script: any) {
     members.forEach((node) => {
       if (stale.has(String(node.data?.parentNode ?? ''))) {
         delete node.data.parentNode
+        delete (node as { parentNode?: string }).parentNode
       }
     })
   }
@@ -8563,6 +8566,8 @@ function layoutStudioAssets(script: any) {
     })
     let cursorX = STUDIO_ASSET_PAD
     slice.forEach((node, index) => {
+      // 顶层 parentNode 决定渲染父子关系（data 里那份只用来持久化/恢复）
+      node.parentNode = frameId
       node.data.parentNode = frameId
       node.position.x = cursorX
       node.position.y = STUDIO_ASSET_TITLE + STUDIO_ASSET_PAD
