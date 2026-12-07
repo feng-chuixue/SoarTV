@@ -403,6 +403,29 @@ export const adminApi = {
     unwrap<PageResult<Record<string, any>>>(http.get('/admin/jobs', { params }))
 }
 
+/** 上传文档后由后端抽出的正文：只回文本，不在服务器留文件。 */
+export interface ExtractedText {
+  name: string
+  text: string
+  chars: number
+  truncated: boolean
+  format: string
+}
+
+export const fileApi = {
+  /** 剧本文档（txt / md / docx / doc / pdf）→ 纯文本 */
+  extractText: (file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return unwrap<ExtractedText>(
+      http.post('/files/extract-text', form, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+        timeout: 300000
+      })
+    )
+  }
+}
+
 export const skillApi = {
   market: (params: { keyword?: string; category?: string }) =>
     unwrap<SkillView[]>(http.get('/skills', { params })),

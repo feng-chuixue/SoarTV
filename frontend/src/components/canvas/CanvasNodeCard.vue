@@ -322,8 +322,20 @@
           <button type="button" class="st" title="把下游视频节点按并发 2 提交生成" @click.stop="actions.batchGenerate(id)">
             批量生成
           </button>
+          <button type="button" class="st" title="导入 txt / md / Word / PDF 剧本" @click.stop="actions.importTextFile(id)">
+            导入文件
+          </button>
           <span class="st-meta">{{ storyboardSummary }}</span>
         </div>
+        <button
+          v-if="data.file"
+          type="button"
+          class="file-chip nodrag"
+          :title="`${data.file.name} · ${data.file.chars} 字，点击查看全文`"
+          @click.stop="actions.viewNodeFile(id)"
+        >
+          <el-icon :size="12"><Document /></el-icon>{{ data.file.name }}
+        </button>
         <button type="button" class="script-add nodrag" @click.stop="actions.addShot(id)">
           <el-icon :size="12"><Plus /></el-icon> 新增镜头
         </button>
@@ -373,8 +385,19 @@
           <button type="button" class="skill-upload" :disabled="skillUploading" @click.stop="pickSkillFile">
             {{ skillUploading ? '上传中…' : '上传 .md 技能' }}
           </button>
-          <span class="skill-file-hint">导入后自动选用</span>
+          <button type="button" class="skill-upload" @click.stop="actions.importTextFile(id)">
+            {{ data.file ? '换文件' : '导入文件' }}
+          </button>
         </div>
+        <button
+          v-if="data.file"
+          type="button"
+          class="file-chip nodrag"
+          :title="`${data.file.name} · ${data.file.chars} 字，点击查看全文`"
+          @click.stop="actions.viewNodeFile(id)"
+        >
+          <el-icon :size="12"><Document /></el-icon>{{ data.file.name }}
+        </button>
         <p class="skill-hint">
           {{ data.skillId ? '已接入下游生成节点，生成时按技能方法执行' : '未选择技能，可先到技能市场安装' }}
         </p>
@@ -483,6 +506,7 @@ import {
   Collection,
   Crop,
   Delete,
+  Document,
   Download,
   Files,
   FolderAdd,
@@ -2425,6 +2449,31 @@ watch(toolsEl, (el) => {
 .skill-file-hint {
   color: var(--cv-faint);
   font-size: 10.5px;
+}
+
+/* 已导入文档的署名：点击查看全文 */
+.file-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  max-width: calc(100% - 16px);
+  height: 24px;
+  margin: 0 8px 6px;
+  padding: 0 8px;
+  overflow: hidden;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--cv-text);
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.file-chip:hover {
+  background: var(--cv-surface-2);
 }
 
 .run-progress {

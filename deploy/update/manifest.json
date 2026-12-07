@@ -1,5 +1,5 @@
 {
-  "version": "2.2.250",
-  "notes": "技能节点支持上传 .md 技能；导演台按钮只出现在分镜/导演台节点；技能备注真正生效",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.250.zip"
+  "version": "2.2.251",
+  "notes": "节点支持导入 txt/md/Word/PDF 剧本并查看全文",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.251.zip"
 }

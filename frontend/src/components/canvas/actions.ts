@@ -291,6 +291,8 @@ export interface CanvasNodeData {
   whiteModel?: WhiteModelData
   /** 分镜脚本节点 v2：模型对空间/输入的说明，例如「缺少场景图，空间为推断」 */
   notes?: string
+  /** 上传剧本文档的登记：名称与字数；正文写在 text / prompt 里，点击可查看全文 */
+  file?: { name: string; chars: number; truncated?: boolean; format?: string }
   /** 导演台节点的 3D 场景（人物/几何/机位/机位库） */
   stage3d?: Stage3DData
   /** 生成配置节点：下游参数 */
@@ -344,6 +346,10 @@ export interface CanvasActions {
   batchGenerate: (nodeId: string) => void
   /** 工作流：分镜 → 导演台 → 自动录白膜 → 批量派生（中途可随时手动接手） */
   runWorkflow: (nodeId: string) => void
+  /** 上传剧本文档（txt/md/docx/doc/pdf）：抽取正文写进节点，并登记文件名 */
+  importTextFile: (nodeId: string) => void
+  /** 打开节点的文档全文预览 */
+  viewNodeFile: (nodeId: string) => void
   addShot: (nodeId: string) => void
   removeShot: (nodeId: string, shotIndex: number) => void
   commit: () => void

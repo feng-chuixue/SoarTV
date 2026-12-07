@@ -358,6 +358,22 @@
         @capture-video="insertStageVideo"
       />
 
+      <!-- 文档导入：txt / md / docx / doc / pdf，后端抽正文后写进选中的节点 -->
+      <input
+        ref="textFileInput"
+        type="file"
+        accept=".txt,.md,.markdown,.docx,.doc,.pdf"
+        class="file-input-hidden"
+        @change="onTextFilePicked"
+      />
+
+      <el-dialog v-model="filePreview.open" :title="filePreview.name" width="760px">
+        <pre class="file-preview">{{ filePreview.text }}</pre>
+        <template #footer>
+          <el-button size="small" @click="filePreview.open = false">关闭</el-button>
+        </template>
+      </el-dialog>
+
       <div class="zoom-slot">
         <CanvasZoomBar
           :zoom="zoom"
@@ -961,7 +977,7 @@ import {
   WarningFilled
 } from '@element-plus/icons-vue'
 import dayjs from 'dayjs'
-import { assetApi, canvasApi, desktopApi, jobApi, modelApi, projectApi, skillApi } from '@/api'
+import { assetApi, canvasApi, desktopApi, fileApi, jobApi, modelApi, projectApi, skillApi } from '@/api'
 import { apiErrorStatus } from '@/api/http'
 import { apiErrorMessage } from '@/api/http'
 import { notifyError } from '@/utils/notify'
@@ -1063,6 +1079,75 @@ const selectedIds = ref<string[]>([])
 const models = ref<Record<string, ModelView[]>>({})
 const skills = ref<MySkillView[]>([])
 const enabledSkills = computed(() => skills.value.filter((item) => item.enabled))
+
+/** 文档导入：选文件 → 后端抽正文 → 写进节点（文本/技能节点写 text，其他写 prompt）。 */
+const textFileInput = ref<HTMLInputElement | null>(null)
+const textFileTarget = ref<string | null>(null)
+const textFileBusy = ref(false)
+const filePreview = ref<{ open: boolean; name: string; text: string }>({ open: false, name: '', text: '' })
+
+function importTextFile(nodeId: string) {
+  if (!ensureEditable() || !findNode(nodeId)) {
+    return
+  }
+  textFileTarget.value = nodeId
+  textFileInput.value?.click()
+}
+
+async function onTextFilePicked(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  const node = textFileTarget.value ? findNode(textFileTarget.value) : null
+  textFileTarget.value = null
+  if (!file || !node || textFileBusy.value) {
+    return
+  }
+  textFileBusy.value = true
+  try {
+    const extracted = await fileApi.extractText(file)
+    const writesText = node.data.type === 'TEXT' || node.data.type === 'SKILL'
+    if (writesText) {
+      node.data.text = extracted.text
+    } else {
+      node.data.prompt = extracted.text
+      node.data.promptOpen = true
+    }
+    node.data.file = {
+      name: extracted.name,
+      chars: extracted.chars,
+      truncated: extracted.truncated,
+      format: extracted.format
+    }
+    if (!node.data.title) {
+      node.data.title = extracted.name.replace(/\.[^.]+$/, '')
+    }
+    commit()
+    const tooLong = extracted.chars > 60 * 1024
+      ? '；正文超过 60KB，生成请求会被后端限位挡住，建议按场拆开'
+      : ''
+    ElMessage.success(`已导入 ${extracted.name}：${extracted.chars} 字${extracted.truncated ? '（超长已截断）' : ''}${tooLong}`)
+  } catch (e) {
+    notifyError(apiErrorMessage(e))
+  } finally {
+    textFileBusy.value = false
+  }
+}
+
+/** 查看节点里上传文档的全文（只读，不参与生成）。 */
+function viewNodeFile(nodeId: string) {
+  const node = findNode(nodeId)
+  if (!node) {
+    return
+  }
+  const readsText = node.data.type === 'TEXT' || node.data.type === 'SKILL'
+  const text = String(readsText ? node.data.text ?? '' : node.data.prompt ?? '')
+  filePreview.value = {
+    open: true,
+    name: String(node.data.file?.name || node.data.title || '文件内容'),
+    text
+  }
+}
 
 /** 技能节点刚上传/导入技能后要立刻出现在下拉里：重新拉一次「我的技能」。 */
 async function reloadSkills() {
@@ -8528,6 +8613,8 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   spawnBatch,
   batchGenerate,
   runWorkflow,
+  importTextFile,
+  viewNodeFile,
   addShot,
   removeShot,
   commit,
@@ -8560,6 +8647,27 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
 </script>
 
 <style scoped>
+.file-input-hidden {
+  display: none;
+}
+
+/* 文档全文预览：等宽、可滚动，长剧本也不会把弹窗撑爆 */
+.file-preview {
+  max-height: 60vh;
+  overflow: auto;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  color: #d8dbe2;
+  font-family: 'SFMono-Regular', Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .open-progress {
   position: absolute;
   inset: 0;
