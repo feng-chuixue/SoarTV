@@ -1,5 +1,5 @@
 {
-  "version": "2.2.268",
-  "notes": "回看已完成步骤时不再被自动推进拽走；进度条只在相关步骤显示",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.268.zip"
+  "version": "2.2.269",
+  "notes": "拆场资产改为图片节点并连剧本技能；拆场结果节点建完即删；第3步批量出图",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.269.zip"
 }

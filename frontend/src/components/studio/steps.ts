@@ -16,7 +16,7 @@ export interface StudioStep {
 export const STUDIO_STEPS: StudioStep[] = [
   { id: 'script', title: '贴剧本', hint: '把这一集剧本整段贴进来，不用排版。', primary: '提交并拆场', skippable: false },
   { id: 'assets', title: '拆场资产', hint: '点一下从剧本里自动提取人物、场景、道具。', primary: '自动拆场', skippable: false },
-  { id: 'images', title: '出图', hint: '场景图定空间和机位，人物图保证长相一致。', primary: '生成场景图', skippable: false },
+  { id: 'images', title: '出图', hint: '拆场出的每张资产图都会按提示词生成。', primary: '生成资产图', skippable: false },
   { id: 'storyboard', title: '分镜', hint: '按场景图摆人物和机位，可以进导演台微调。', primary: '打开分镜节点', skippable: false },
   { id: 'stage', title: '摆位', hint: '角色站哪、机位从哪拍，已经按分镜摆好了。', primary: '自动摆位并录白膜', skippable: true },
   { id: 'whitemodel', title: '录白膜', hint: '录一段灰模动画，让视频模型知道镜头怎么动。', primary: '录制白膜', skippable: true },
@@ -48,7 +48,11 @@ export function inferStudioDone(nodes: NodeLike[]): boolean[] {
       (d) => (role(d) === 'script' || (d.type === 'TEXT' && !role(d))) && text(d) !== ''
     ),
     rows.some((d) => ['scene', 'char', 'prop'].includes(role(d))),
-    rows.some((d) => d.type === 'IMAGE' && role(d) === 'image' && url(d) !== ''),
+    (() => {
+      // 拆场出来的资产卡本身就是待生成图片的节点：全部出图才算这一步完成
+      const shots = rows.filter((d) => ['char', 'scene', 'prop', 'image'].includes(role(d)))
+      return shots.length > 0 && shots.every((d) => url(d) !== '')
+    })(),
     rows.some((d) => d.type === 'SCRIPT' && Array.isArray(d.shots) && d.shots.length > 0),
     rows.some((d) => d.type === 'STAGE3D' && Array.isArray((d.stage3d as { objects?: unknown[] } | undefined)?.objects)
       && ((d.stage3d as { objects: unknown[] }).objects.length > 0)),

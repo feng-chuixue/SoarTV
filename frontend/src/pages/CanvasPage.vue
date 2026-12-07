@@ -5372,7 +5372,9 @@ function collectContext(nodeId: string) {
   // 和场景图（视觉依据）一起给模型，才算拿到同一套空间，摆位与分镜才不各说各话。
   // 生成配置的「统一前缀」排在最前，「统一后缀」接在最后：一段素材、一层要求、一段任务。
   // 技能节点上的「补充本次任务要求」也要进请求：以前写了不生效，只在界面上看着像生效。
-  const skillNote = String(skillNode?.data?.text ?? '').trim()
+  // 资产图连着剧本技能节点，但剧本全文不能进图片提示词：只连链路，不搬正文
+  const isStudioAsset = ['char', 'scene', 'prop'].includes(String(node.data.studioRole ?? ''))
+  const skillNote = isStudioAsset ? '' : String(skillNode?.data?.text ?? '').trim()
   const promptParts = [
     config?.prefix?.trim(),
     ...sceneDocBlocks(nodeId, node.data.type),
@@ -5441,7 +5443,8 @@ function collectContext(nodeId: string) {
     params.references = compiled.references
     prompt = compiled.legend ? `${compiled.legend}\n\n${compiled.prompt}` : compiled.prompt
   }
-  const skillId = node.data.skillId ?? skillNode?.data.skillId ?? null
+  // 资产图自己就带着技能拆出来的提示词，不再把「场景与资产」方法套到单张图上
+  const skillId = isStudioAsset ? null : (node.data.skillId ?? skillNode?.data.skillId ?? null)
   return { prompt, params, skillId: skillId ?? undefined }
 }
 
@@ -8468,11 +8471,14 @@ function applyStudioAssets(nodeId: string, text: string) {
   studioConflict.value = ''
   studioClarify.value = ''
   const source = findNode(nodeId)
+  const script = studioNode('script')
   const base = source
     ? { x: source.position.x + nodeSize(source).width + 56, y: source.position.y }
     : { x: 160, y: 160 }
   const roleOf = (kind: string) => (kind === 'role' ? 'char' : kind)
   const nameOf = (kind: string) => (kind === 'role' ? '人物' : kind === 'scene' ? '场景' : '道具')
+  // 资产卡就是待生成的图片节点：提示词来自技能的 assets[].prompt，连到剧本技能节点
+  const spec = specOf('IMAGE')
   let created = 0
   assets.forEach((item, index) => {
     const role = roleOf(item.kind)
@@ -8482,25 +8488,64 @@ function applyStudioAssets(nodeId: string, text: string) {
     if (exists) {
       return
     }
-    const column = index % 3
-    const row = Math.floor(index / 3)
-    const spec = specOf('TEXT')
-    addNode(
-      'TEXT',
-      { studioRole: role, title: item.name, text: item.prompt },
-      { x: base.x + column * (spec.size.width + 32), y: base.y + row * (spec.size.height + 32) }
+    const column = index % 4
+    const row = Math.floor(index / 4)
+    const id = addNode(
+      'IMAGE',
+      { studioRole: role, title: item.name, prompt: item.prompt },
+      {
+        x: base.x + column * (spec.size.width + 32) + spec.size.width / 2,
+        y: base.y + row * (spec.size.height + 32) + spec.size.height / 2
+      }
     )
+    if (script) {
+      connectNodes(script.id, id)
+    }
     created += 1
   })
   if (created) {
-    notify(`已自动建立 ${created} 张资产卡（${assets.map((item) => nameOf(item.kind)).filter((v, i, a) => a.indexOf(v) === i).join(' / ')}）`, 'success')
+    notify(`已自动建立 ${created} 张资产图（${assets.map((item) => nameOf(item.kind)).filter((v, i, a) => a.indexOf(v) === i).join(' / ')}），第 3 步可直接出图`, 'success')
   } else {
-    notify('资产卡已经都在画布上了，这次没有新增', 'info')
+    notify('资产图已经都在画布上了，这次没有新增', 'info')
   }
+  // 拆场结果只是中转：资产图建好后它没有留下的必要（重跑时主按钮会再建一个）
+  nodes.value = nodes.value.filter((node) => node.id !== nodeId)
+  edges.value = edges.value.filter((edge) => edge.source !== nodeId && edge.target !== nodeId)
+  selectedIds.value = selectedIds.value.filter((id) => id !== nodeId)
 }
 
 function studioScript() {
   return nodes.value.find((node) => node.data?.type === 'SCRIPT') ?? null
+}
+
+/** 第 3 步：拆场出来的资产图（人物/场景/道具）逐张提交，并发 2。 */
+async function studioGenerateAssets() {
+  const targets = nodes.value.filter(
+    (node) =>
+      node.data?.type === 'IMAGE'
+      && ['char', 'scene', 'prop', 'image'].includes(String(node.data?.studioRole ?? ''))
+  )
+  if (!targets.length) {
+    notify('还没有资产图：先在第 2 步拆场', 'info')
+    studioJump(1)
+    return
+  }
+  const pending = targets.filter((node) => node.data?.status !== 'RUNNING' && !node.data?.url)
+  if (!pending.length) {
+    notify('资产图都已经出好了', 'info')
+    return
+  }
+  ElMessage.info(`开始生成 ${pending.length} 张资产图，并发 2`)
+  const queue = [...pending]
+  const worker = async () => {
+    while (queue.length) {
+      const next = queue.shift()
+      if (next) {
+        await generate(next.id)
+      }
+    }
+  }
+  await Promise.all([worker(), worker()])
 }
 
 /** 每步唯一的主按钮：只调画布既有函数，不另起一套逻辑。 */
@@ -8575,13 +8620,7 @@ function studioPrimary() {
     return
   }
   if (step === 'images') {
-    const node = studioNode('image')
-    if (node) {
-      void generate(node.id)
-    } else {
-      focusNode(addNode('IMAGE', { studioRole: 'image', title: '场景图' }))
-      notify('场景图节点已建好：写清空间、光线和机位，再点一次生成', 'info')
-    }
+    void studioGenerateAssets()
     return
   }
   if (step === 'storyboard') {
