@@ -231,12 +231,39 @@ public class JobExecutor {
         String prompt = job.getPrompt() == null ? "" : job.getPrompt();
         // 画布上传/关联的参考图要进请求，否则「看图分镜」这类 TEXT 任务拿不到画面信息。
         List<String> images = referenceImageUrls(params);
+        JsonNode resp;
+        try {
+            resp = providerHttp.post(channel, apiKey, "/chat/completions",
+                    textBody(job, params, system, prompt, images));
+        } catch (BizException e) {
+            // 本地图片是 base64 data URL：有的模型/中转不认。改走云存储公网 URL 再试一次，
+            // 仍失败就抛第二次错误；403 这类权限错误不重试。
+            boolean hasLocalUpload = images.stream().anyMatch(url -> url.startsWith("data:"));
+            if (!hasLocalUpload || !imagePayloadRejected(e)) {
+                throw e;
+            }
+            List<String> cloudImages = cloudReferenceImageUrls(job.getUserId(), params);
+            log.info("本地图片被上游拒绝，改用云存储 URL 重试 jobId={}：{}", job.getId(), e.getMessage());
+            resp = providerHttp.post(channel, apiKey, "/chat/completions",
+                    textBody(job, params, system, prompt, cloudImages));
+        }
+        String content = resp.path("choices").path(0).path("message").path("content").asText(null);
+        if (content == null || content.isBlank()) {
+            throw BizException.badRequest("模型没有返回文本内容");
+        }
+        job.setResultText(content);
+        job.setProgress(90);
+        jobMapper.updateById(job);
+    }
+
+    /** 文本任务的请求体：无图时是纯文本 content，有图时是 text + image_url 多模态 parts。 */
+    private Map<String, Object> textBody(GenerationJob job, Map<String, Object> params,
+                                         String system, String prompt, List<String> images) {
         List<Map<String, Object>> messages = new java.util.ArrayList<>();
         if (system != null && !system.isBlank()) {
             messages.add(Map.of("role", "system", "content", system));
         }
         if (images.isEmpty()) {
-            // 没有参考图时保持原来的纯字符串 content，不改变旧行为
             messages.add(Map.of("role", "user", "content", prompt));
         } else {
             List<Map<String, Object>> parts = new java.util.ArrayList<>();
@@ -246,7 +273,6 @@ public class JobExecutor {
             }
             messages.add(Map.of("role", "user", "content", parts));
         }
-
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", job.getModelKey());
         body.put("messages", messages);
@@ -254,15 +280,55 @@ public class JobExecutor {
         if (params.get("maxTokens") instanceof Number n) {
             body.put("max_tokens", n.intValue());
         }
+        return body;
+    }
 
-        JsonNode resp = providerHttp.post(channel, apiKey, "/chat/completions", body);
-        String content = resp.path("choices").path(0).path("message").path("content").asText(null);
-        if (content == null || content.isBlank()) {
-            throw BizException.badRequest("模型没有返回文本内容");
+    /** 上游明确拒绝图片内容（400/415/422 且错误提到图片/base64/多模态）才值得回退。 */
+    private boolean imagePayloadRejected(BizException e) {
+        String lower = e.getMessage() == null ? "" : e.getMessage().toLowerCase(Locale.ROOT);
+        boolean rejected = lower.contains("(400)") || lower.contains("(415)") || lower.contains("(422)");
+        return rejected && (lower.contains("image") || lower.contains("图片") || lower.contains("data:")
+                || lower.contains("base64") || lower.contains("content type")
+                || lower.contains("multimodal") || lower.contains("vision"));
+    }
+
+    /** 回退路径：本地 /files/ 先上云转公网 URL，公网地址原样保留，最多 6 张。 */
+    private List<String> cloudReferenceImageUrls(Long userId, Map<String, Object> params) {
+        Object raw = params == null ? null : params.get("references");
+        if (!(raw instanceof java.util.Collection<?> items) || items.isEmpty()) {
+            return List.of();
         }
-        job.setResultText(content);
-        job.setProgress(90);
-        jobMapper.updateById(job);
+        List<String> urls = new java.util.ArrayList<>();
+        for (Object item : items) {
+            if (urls.size() >= 6) {
+                break;
+            }
+            String url = item instanceof Map<?, ?> map
+                    ? stringValue(map.get("url"), map.get("value"))
+                    : (item == null ? "" : String.valueOf(item));
+            if (url == null || url.isBlank()) {
+                continue;
+            }
+            url = url.trim();
+            String type = item instanceof Map<?, ?> map ? stringValue(map.get("type")) : "";
+            String name = item instanceof Map<?, ?> map ? stringValue(map.get("name"), map.get("title")) : "";
+            boolean image = "IMAGE".equalsIgnoreCase(type) || (type.isBlank() && looksLikeImageUrl(url));
+            if (!image) {
+                continue;
+            }
+            String label = name.isBlank() ? "参考图片" : "参考图片「" + name + "」";
+            if (url.startsWith("/files/") || url.startsWith("/uploads/")) {
+                String cloud = assetService.publicUrlForLocal(userId, url);
+                if (cloud == null || cloud.isBlank()) {
+                    throw BizException.badRequest(label + " 上传云存储失败（" + url
+                            + "）：请先确认云存储配置，或换一个支持本地上传的模型");
+                }
+                urls.add(cloud);
+            } else {
+                urls.add(resolveReferenceUrl(url, label));
+            }
+        }
+        return urls;
     }
 
     private void runImage(GenerationJob job, ModelChannel channel, String apiKey, Map<String, Object> params) {

@@ -1,5 +1,5 @@
 {
-  "version": "2.2.293",
-  "notes": "分镜只连本场场景图，不再提交角色/道具图",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.293.zip"
+  "version": "2.2.294",
+  "notes": "文本任务本地图片被上游拒绝时自动转云存储重试",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.294.zip"
 }

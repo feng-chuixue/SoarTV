@@ -1245,6 +1245,11 @@ public class AssetService {
         return changedNodes;
     }
 
+    /** 提交给外部模型前的兜底：本地素材转公网 URL（七牛）；非本机地址或未启用云存储返回 null。 */
+    public String publicUrlForLocal(Long userId, String url) {
+        return publishAssetUrl(userId, url);
+    }
+
     /** 本地 /files/ URL → 七牛公开 URL。非本地地址或未启用云存储返回 null（保持原样）。 */
     private String publishAssetUrl(Long userId, String url) {
         if (url == null || !isLocalFileUrl(url)) {
