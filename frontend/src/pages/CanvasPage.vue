@@ -696,7 +696,8 @@
           :stroke-width="10"
         />
         <p class="export-progress-text">
-          {{ exportPhase }}<template v-if="exportTotal">（{{ exportDone }}/{{ exportTotal }} 个素材）</template>
+          {{ exportPhase }}<template v-if="exportTotal && exportPhase === '打包素材'">（{{ exportDone }}/{{ exportTotal }} 个素材）</template>
+          <template v-else-if="exportPercent > 0"> {{ exportPercent }}%</template>
         </p>
       </div>
       <template #footer>

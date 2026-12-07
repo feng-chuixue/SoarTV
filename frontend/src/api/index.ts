@@ -115,9 +115,13 @@ export const canvasApi = {
       filename: string
       error: string | null
     }>(http.get(`/export/tasks/${taskId}`)),
-  /** 下载已完成的导出包。 */
-  exportTaskFile: (taskId: string) =>
-    http.get<Blob>(`/export/tasks/${taskId}/file`, { responseType: 'blob', timeout: 0 }),
+  /** 下载已完成的导出包；带下载进度（服务端给了 Content-Length 才有总大小）。 */
+  exportTaskFile: (taskId: string, onProgress?: (loaded: number, total: number) => void) =>
+    http.get<Blob>(`/export/tasks/${taskId}/file`, {
+      responseType: 'blob',
+      timeout: 0,
+      onDownloadProgress: (event) => onProgress?.(event.loaded, event.total ?? 0)
+    }),
   remove: (id: number) => http.delete(`/canvases/${id}`),
   /** 换一张协同票据：WebSocket 握手带不了 Bearer 头，先换票再用 query 带上。 */
   collabTicket: (id: number) => unwrap<CollabTicket>(http.post(`/canvases/${id}/collab-ticket`))

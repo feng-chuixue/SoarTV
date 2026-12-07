@@ -299,10 +299,20 @@ public class ProjectController {
     public ResponseEntity<StreamingResponseBody> downloadExportTask(@PathVariable String taskId) {
         Long userId = SecurityUtils.currentUserId();
         CanvasExportTaskService.Task task = exportTaskService.requireFile(taskId, userId);
+        // 文件在流式响应开始前就得确认还在：否则响应头已经发出去（200），
+        // 流里才抛异常，浏览器只会看到「下载到一半中断」，拿不到真实原因
+        long size;
+        try {
+            size = java.nio.file.Files.size(task.file);
+        } catch (java.io.IOException e) {
+            throw new com.soartv.common.BizException(com.soartv.common.ErrorCode.NOT_FOUND,
+                    "导出文件已被清理，请重新导出");
+        }
         String encoded = URLEncoder.encode(task.filename, StandardCharsets.UTF_8).replace("+", "%20");
         StreamingResponseBody body = outputStream -> Files.copy(task.file, outputStream);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_TYPE, "application/zip")
+                .header(HttpHeaders.CONTENT_LENGTH, String.valueOf(size))
                 .header(HttpHeaders.CONTENT_DISPOSITION,
                         "attachment; filename=\"canvas-export.zip\"; filename*=UTF-8''" + encoded)
                 .header(HttpHeaders.CACHE_CONTROL, "no-store")

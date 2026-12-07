@@ -66,12 +66,42 @@ export async function exportCanvasZip(
   if (!last || last.state !== 'DONE') {
     throw new Error('导出超时，请稍后重试')
   }
-  const res = await canvasApi.exportTaskFile(taskId)
+  let res
+  try {
+    res = await canvasApi.exportTaskFile(taskId, (loaded, total) => {
+      onProgress?.(loaded, total, '下载中')
+    })
+  } catch (error) {
+    // 下载失败时后端返回的是 JSON 错误体（被当成 blob），要读出来给用户看，
+    // 否则只会显示 "Request failed with status code 500" 这种没用的信息
+    throw new Error(await readBlobError(error))
+  }
   const blob = res.data
   if (!(blob instanceof Blob) || blob.size === 0) {
     throw new Error('导出失败：压缩包为空')
   }
   downloadBlob(blob, `${safeFileName(canvasName)}-${new Date().toISOString().slice(0, 10)}.soartv.zip`)
+}
+
+/** 把 axios 错误里被当成 blob 的 JSON 错误体读成一句话。 */
+async function readBlobError(error: unknown): Promise<string> {
+  const data = (error as { response?: { data?: unknown } })?.response?.data
+  if (data instanceof Blob) {
+    try {
+      const text = await data.text()
+      const parsed = JSON.parse(text) as { message?: string }
+      if (parsed?.message) {
+        return parsed.message
+      }
+      if (text.trim()) {
+        return text.slice(0, 200)
+      }
+    } catch {
+      // 不是 JSON，走下面的通用错误
+    }
+  }
+  const message = (error as { message?: string })?.message
+  return message || '下载导出包失败'
 }
 
 /** 读取并校验 SoarTV 自家画布 JSON，返回干净的图数据；格式不对时抛出可直接展示的中文错误。 */

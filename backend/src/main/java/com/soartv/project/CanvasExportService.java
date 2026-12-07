@@ -243,41 +243,83 @@ public class CanvasExportService {
 
     // ---------- 素材写入 ----------
 
-    private boolean writeAsset(ZipOutputStream zip, AssetRef ref, Long userId) throws IOException {
-        // 顺序：本地 /files 相对路径 → 云端 URL 反查本机同路径文件 → 真下载。
-        // 云端地址先查本地是因为素材生成/上传后本机通常还留着原件，
-        // 直接复制比重新下载快得多，也不受网络和存储限流影响。
-        Path local = localPath(ref.url);
-        if (local == null) {
-            local = localByCloudUrl(ref.url, userId);
-        }
-        if (local != null) {
-            zip.putNextEntry(new ZipEntry(ref.path));
-            Files.copy(local, zip);
-            zip.closeEntry();
-            ref.size = Files.size(local);
-            return true;
-        }
-        if (!ref.url.startsWith("http")) {
-            log.warn("跳过无法定位的素材 url={}", ref.url);
-            return false;
-        }
-        Path downloaded = download(ref);
-        if (downloaded == null) {
-            return false;
-        }
+    /**
+     * 写入一个素材。**单个素材失败绝不能把整个导出带崩**：
+     * 素材可能是网络抖动、文件被删、磁盘满——一个失败就抛异常的话，
+     * ZipOutputStream 会停在半个条目上，后面所有素材连带失败，
+     * 用户看到的就是「进度快满时突然报错」。
+     */
+    private boolean writeAsset(ZipOutputStream zip, AssetRef ref, Long userId) {
+        boolean entryOpened = false;
         try {
-            zip.putNextEntry(new ZipEntry(ref.path));
-            Files.copy(downloaded, zip);
-            zip.closeEntry();
-            ref.size = Files.size(downloaded);
-            return true;
-        } finally {
-            try {
-                Files.deleteIfExists(downloaded);
-            } catch (IOException ignored) {
-                // 临时文件删不掉不影响导出结果
+            // 顺序：本地 /files 相对路径 → 云端 URL 反查本机同路径文件 → 真下载。
+            // 云端地址先查本地是因为素材生成/上传后本机通常还留着原件，
+            // 直接复制比重新下载快得多，也不受网络和存储限流影响。
+            Path local = localPath(ref.url);
+            if (local == null) {
+                local = localByCloudUrl(ref.url, userId);
             }
+            if (local != null) {
+                try {
+                    zip.putNextEntry(new ZipEntry(ref.path));
+                    entryOpened = true;
+                    Files.copy(local, zip);
+                    zip.closeEntry();
+                    entryOpened = false;
+                    ref.size = Files.size(local);
+                    return true;
+                } catch (Exception localError) {
+                    // 本地文件在打包瞬间被删/被占用：条目已经开了就先关掉，
+                    // 然后往下面走「远程下载」这条路，别因为本地副本坏了就丢素材
+                    log.warn("本地素材复制失败，回退下载 url={} err={}", ref.url, localError.getMessage());
+                    if (entryOpened) {
+                        try {
+                            zip.closeEntry();
+                        } catch (Exception ignored) {
+                            // 流已坏，交给外层
+                        }
+                        entryOpened = false;
+                    }
+                    if (!ref.url.startsWith("http")) {
+                        return false;
+                    }
+                }
+            }
+            if (!ref.url.startsWith("http")) {
+                log.warn("跳过无法定位的素材 url={}", ref.url);
+                return false;
+            }
+            Path downloaded = download(ref);
+            if (downloaded == null) {
+                return false;
+            }
+            try {
+                zip.putNextEntry(new ZipEntry(ref.path));
+                entryOpened = true;
+                Files.copy(downloaded, zip);
+                zip.closeEntry();
+                entryOpened = false;
+                ref.size = Files.size(downloaded);
+                return true;
+            } finally {
+                try {
+                    Files.deleteIfExists(downloaded);
+                } catch (IOException ignored) {
+                    // 临时文件删不掉不影响导出结果
+                }
+            }
+        } catch (Exception e) {
+            log.warn("素材打包失败 url={} err={}", ref.url, e.getMessage());
+            if (entryOpened) {
+                // 条目已经开了就必须关掉，否则 zip 一直处在「半个条目」状态，
+                // 后面的 putNextEntry 全部失败
+                try {
+                    zip.closeEntry();
+                } catch (Exception ignored) {
+                    // 关不上说明流已经坏了，交给外层收尾
+                }
+            }
+            return false;
         }
     }
 
