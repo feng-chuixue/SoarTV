@@ -8423,6 +8423,66 @@ function studioScript() {
   return nodes.value.find((node) => node.data?.type === 'SCRIPT') ?? null
 }
 
+/** 工作流固定使用的官方分镜技能（后端内置包）。 */
+const STUDIO_STORYBOARD_SKILL_SLUG = 'storyboard-exec'
+
+/**
+ * 第 4 步：自动铺好「分镜脚本 + 分镜执行技能」，分镜节点与剧本技能节点齐平（y 相同）、
+ * 左缘相距 1000px；场景图作为视觉依据连进分镜节点。技能节点锁定，不可改不可删。
+ */
+function studioEnsureStoryboard(): { node: any; skill: any | null } | null {
+  const existed = nodes.value.find((node) => node.data?.studioRole === 'storyboard')
+  if (existed) {
+    return { node: existed, skill: nodes.value.find((item) => item.data?.studioRole === 'storyboardSkill') ?? null }
+  }
+  const skill = skills.value.find((item) => item.slug === STUDIO_STORYBOARD_SKILL_SLUG)
+  if (!skill) {
+    notify('官方分镜技能「分镜执行」还没有安装：到技能市场启用后再回来', 'error')
+    return null
+  }
+  const scriptNode = studioNode('script')
+  const scriptText = String(scriptNode?.data?.text ?? '').trim()
+  if (!scriptText) {
+    ElMessage.warning('先把第 1 步的剧本贴好，再来做分镜')
+    studioJump(0)
+    return null
+  }
+  const width = 560
+  const height = Math.round((width * 9) / 16)
+  const left = scriptNode ? Math.round(scriptNode.position.x) + 1000 : 1200
+  const top = scriptNode ? Math.round(scriptNode.position.y) : 200
+  const skillWidth = 420
+  const skillHeight = 236
+  const skillId = addNode(
+    'SKILL',
+    { studioRole: 'storyboardSkill', skillId: skill.skillId, title: '分镜执行 · SoarTV' },
+    { x: left + width / 2, y: top - 60 - skillHeight / 2 },
+    { width: skillWidth, height: skillHeight }
+  )
+  const nodeId = addNode(
+    'SCRIPT',
+    {
+      studioRole: 'storyboard',
+      title: '本集分镜',
+      prompt: `按下面的剧本拆解本集分镜；场景与人物以连入的场景图为准。\n\n${scriptText}`
+    },
+    { x: left + width / 2, y: top + height / 2 },
+    { width, height }
+  )
+  connectNodes(skillId, nodeId)
+  // 场景图有产物后连进来当参考图：分镜要按同一套空间走
+  nodes.value
+    .filter((node) => node.data?.studioRole === 'scene' && node.data?.url)
+    .forEach((node) => connectNodes(node.id, nodeId))
+  commit()
+  const created = findNode(nodeId)
+  if (!created) {
+    return null
+  }
+  notify('分镜节点已铺好：已挂上「分镜执行」技能，开始生成镜头表', 'success')
+  return { node: created, skill: findNode(skillId) ?? null }
+}
+
 /** 第 1 步在引导卡里直接贴剧本、选拆场模型，不用先点开节点。 */
 const studioScriptDraft = ref('')
 /** 选中的模型 id：modelKey 会跨渠道重名，用 id 才选得准 */
@@ -8883,13 +8943,16 @@ function studioPrimary() {
     return
   }
   if (step === 'storyboard') {
-    const node = studioScript()
-    if (node) {
-      focusNode(node.id)
-    } else {
-      focusNode(addNode('SCRIPT', { studioRole: 'storyboard' }))
-      notify('分镜节点已建好：接上剧本和场景图，让模型一次产出镜头表', 'info')
+    const prepared = studioEnsureStoryboard()
+    if (!prepared) {
+      return
     }
+    if (studioSelectedModel.value) {
+      prepared.node.data.modelKey = studioSelectedModel.value.modelKey
+      commit()
+    }
+    focusNode(prepared.node.id)
+    void generate(prepared.node.id)
     return
   }
   // ⑤⑥⑦ 都以分镜节点的镜头表为输入

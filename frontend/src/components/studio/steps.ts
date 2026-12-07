@@ -17,7 +17,7 @@ export const STUDIO_STEPS: StudioStep[] = [
   { id: 'script', title: '贴剧本', hint: '把这一集剧本整段贴进来，不用排版。', primary: '提交并拆场', skippable: false },
   { id: 'assets', title: '拆场资产', hint: '点一下从剧本里自动提取人物、场景、道具。', primary: '自动拆场', skippable: false },
   { id: 'images', title: '出图', hint: '拆场出的每张资产图都会按提示词生成。', primary: '生成资产图', skippable: false },
-  { id: 'storyboard', title: '分镜', hint: '按场景图摆人物和机位，可以进导演台微调。', primary: '打开分镜节点', skippable: false },
+  { id: 'storyboard', title: '分镜', hint: '自动挂官方分镜技能，一次产出镜头表与摆位。', primary: '生成本场分镜', skippable: false },
   { id: 'stage', title: '摆位', hint: '角色站哪、机位从哪拍，已经按分镜摆好了。', primary: '自动摆位并录白膜', skippable: true },
   { id: 'whitemodel', title: '录白膜', hint: '录一段灰模动画，让视频模型知道镜头怎么动。', primary: '录制白膜', skippable: true },
   { id: 'finals', title: '出片', hint: '确认后开始生成视频，单条失败不阻塞其他。', primary: '全部生成', skippable: true }
@@ -149,7 +149,7 @@ export function studioStageOf(data: Record<string, unknown> | undefined): number
   if (['char', 'scene', 'prop', 'image'].includes(role)) {
     return 2
   }
-  if (role === 'storyboard' || data.type === 'SCRIPT') {
+  if (role === 'storyboard' || role === 'storyboardSkill' || data.type === 'SCRIPT') {
     return 3
   }
   if (data.type === 'STAGE3D') {
@@ -180,6 +180,13 @@ export function planStudioDelete(
   ids: string[]
 ): StudioDeletePlan {
   const selected = nodes.filter((node) => ids.includes(node.id))
+  // 工作流固定技能节点不允许单独删：分镜节点失去技能就等于废掉
+  if (selected.some((node) => String(node.data?.studioRole ?? '') === 'storyboardSkill')) {
+    return {
+      cascade: [],
+      blocked: '「分镜执行」是工作流固定技能，不能删除；要重做分镜请用第 4 步的主按钮'
+    }
+  }
   const stages = selected.map((node) => studioStageOf(node.data)).filter((stage) => stage >= 0)
   if (!stages.length) {
     return { cascade: [], blocked: null }
