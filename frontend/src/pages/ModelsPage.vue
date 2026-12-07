@@ -1259,15 +1259,23 @@ async function saveWizard() {
     const channel = editingChannel.value
       ? await modelApi.updateChannel(editingChannel.value.id, payload)
       : await modelApi.createChannel(payload)
-    const existing = new Set(editingChannel.value?.models.map((item) => item.modelKey) ?? [])
     for (const id of selectedIds.value) {
-      if (existing.has(id)) continue
-      await modelApi.addModel({
-        channelId: channel.id,
-        modelKey: id,
-        capability: capabilities[id] || 'TEXT',
-        displayName: allRows.value.find((item) => item.id === id)?.displayName || id
-      })
+      const prev = editingChannel.value?.models.find((item) => item.modelKey === id)
+      const nextCap = String(capabilities[id] ?? prev?.capability ?? 'TEXT').toUpperCase()
+      if (!prev) {
+        await modelApi.addModel({
+          channelId: channel.id,
+          modelKey: id,
+          capability: nextCap,
+          displayName: allRows.value.find((item) => item.id === id)?.displayName || id
+        })
+        continue
+      }
+      // 已有模型改了能力（例如 magi-2 从文本改成视频）也要落库：
+      // 以前这里只处理新增，改完能力点保存什么都不会发生。
+      if (nextCap !== String(prev.capability ?? '').toUpperCase()) {
+        await modelApi.updateModel(prev.id, { capability: nextCap })
+      }
     }
     // 取消勾选的模型要真的删掉，否则保存后重进又是全选状态
     const keep = new Set(selectedIds.value)

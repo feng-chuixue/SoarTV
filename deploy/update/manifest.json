@@ -1,5 +1,5 @@
 {
-  "version": "2.2.266",
-  "notes": "第1步剧本节点可重建；删剧本前确认并说明内容会一起删掉",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.266.zip"
+  "version": "2.2.267",
+  "notes": "工作台引导卡加生成进度条与失败提示；模型下拉按默认模型预选；修复已有模型改能力不落库",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.267.zip"
 }

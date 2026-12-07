@@ -632,6 +632,22 @@
       @skip="studioJump(studioStep + 1)"
       @mode="setStudioMode"
     >
+      <div v-if="studioBusyNode" class="studio-progress">
+        <div class="sp-head">
+          <span>{{ studioBusyStage }}</span>
+          <em>{{ studioBusyPercent }}%</em>
+        </div>
+        <div class="sp-track"><i :style="{ width: `${studioBusyPercent}%` }" /></div>
+        <div class="sp-foot">
+          <span class="sp-hint">{{ studioBusyNode.data.title || '拆场结果' }}</span>
+          <button type="button" class="studio-link" @click="cancelRun(studioBusyNode.id)">取消</button>
+        </div>
+      </div>
+      <div v-else-if="studioBusyError" class="studio-conflict">
+        <p class="studio-conflict-title">生成失败</p>
+        <p class="studio-conflict-text">{{ studioBusyError }}</p>
+        <p class="studio-conflict-hint">点主按钮可以重试；也可以先到「任务中心」看这次请求的详细日志。</p>
+      </div>
       <template v-if="studioStep === 0">
         <div class="studio-script-meta">
           <span>最新剧本 · 第 {{ studioScriptVersion }} 版</span>
@@ -658,9 +674,9 @@
         />
         <label class="studio-field">
           <span>拆场模型</span>
-          <select v-model="studioModelKey" class="studio-select">
-            <option v-for="item in studioTextModels" :key="item.modelKey" :value="item.modelKey">
-              {{ item.displayName || item.modelKey }}{{ item.channelName ? ` · ${item.channelName}` : '' }}
+          <select v-model="studioModelId" class="studio-select">
+            <option v-for="item in studioTextModels" :key="item.id" :value="item.id">
+              {{ item.displayName || item.modelKey }}{{ item.channelName ? ` · ${item.channelName}` : '' }}{{ item.isDefault ? '（默认）' : '' }}
             </option>
           </select>
         </label>
@@ -8267,7 +8283,8 @@ function studioNode(role: string) {
 
 /** 第 1 步在引导卡里直接贴剧本、选拆场模型，不用先点开节点。 */
 const studioScriptDraft = ref('')
-const studioModelKey = ref('')
+/** 选中的模型 id：modelKey 会跨渠道重名，用 id 才选得准 */
+const studioModelId = ref<number | null>(null)
 /** 模型按技能规则停下问话时的说明（如「同一镖箱黑色/朱红冲突」），空 = 没有待确认项。 */
 const studioConflict = ref('')
 /** 人对冲突的回答（次要路径：不改剧本，直接按说明重拆）。 */
@@ -8287,6 +8304,27 @@ function studioCommitScript(node: any, text: string) {
   node.data.scriptHistory = nextScriptHistory(history, String(node.data?.text ?? ''), text, new Date().toLocaleString('zh-CN'))
   node.data.text = text.trim()
 }
+
+/** 工作流里正在跑的节点（优先拆场结果），引导卡据此显示进度条与阶段。 */
+const studioBusyNode = computed(() => {
+  const running = nodes.value.filter((node) => node.data?.status === 'RUNNING')
+  return running.find((node) => node.data?.studioRole === 'assets') ?? running[0] ?? null
+})
+const studioBusyPercent = computed(() => Math.max(0, Math.min(100, Math.round(Number(studioBusyNode.value?.data?.progress ?? 0)))))
+const STUDIO_STAGE_TEXT: Record<string, string> = {
+  assets: '提取资产',
+  fields: '核对字段',
+  submit: '提交模型',
+  waiting: '等待结果'
+}
+const studioBusyStage = computed(() => {
+  const stage = String(studioBusyNode.value?.data?.genStage ?? '')
+  return STUDIO_STAGE_TEXT[stage] ?? '生成中'
+})
+const studioBusyError = computed(() => {
+  const failed = nodes.value.find((node) => node.data?.status === 'ERROR' && node.data?.studioRole === 'assets')
+  return failed ? String(failed.data?.error ?? '生成失败') : ''
+})
 
 const studioScriptHistory = computed<Array<{ text: string; at: string }>>(() => {
   const rows = studioNode('script')?.data?.scriptHistory
@@ -8340,14 +8378,18 @@ function syncStudioScriptDraft() {
 }
 
 watch(studioTextModels, (list) => {
-  if (studioModelKey.value) {
+  if (studioModelId.value !== null && list.some((item) => item.id === studioModelId.value)) {
     return
   }
+  // 先选「设置 → 默认模型」，没有默认才退到列表第一个
   const preferred = list.find((item) => item.isDefault) ?? list[0]
-  if (preferred) {
-    studioModelKey.value = preferred.modelKey
-  }
+  studioModelId.value = preferred ? preferred.id : null
 }, { immediate: true })
+
+/** 下拉选中的那条模型（提交时用它的 modelKey 写到执行节点）。 */
+const studioSelectedModel = computed(
+  () => studioTextModels.value.find((item) => item.id === studioModelId.value) ?? null
+)
 
 watch([studioMode, studioStep], () => {
   if (studioMode.value && studioStep.value === 0) {
@@ -8492,8 +8534,8 @@ function studioPrimary() {
     if (!assetsNode) {
       return
     }
-    if (studioModelKey.value) {
-      assetsNode.data.modelKey = studioModelKey.value
+    if (studioSelectedModel.value) {
+      assetsNode.data.modelKey = studioSelectedModel.value.modelKey
     }
     commit()
     // 提交即执行：第 1 步贴完剧本直接跑「场景与资产」，成功后自动摆资产卡
@@ -10261,6 +10303,60 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   color: #e6a23c;
   font-size: 11.5px;
   line-height: 1.6;
+}
+
+/* 引导卡里的生成进度：不点开节点也能看跑到哪一步 */
+.studio-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 8px;
+  background: var(--cv-surface);
+}
+
+.sp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--cv-text);
+  font-size: 12px;
+}
+
+.sp-head em {
+  color: var(--cv-accent);
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.sp-track {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--cv-surface-3);
+}
+
+.sp-track i {
+  display: block;
+  height: 100%;
+  background: var(--cv-accent);
+  transition: width 0.3s ease;
+}
+
+.sp-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--cv-faint);
+  font-size: 11px;
+}
+
+.sp-hint {
+  max-width: 70%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* 模型停下问话：冲突说明 + 人给决定的地方 */
