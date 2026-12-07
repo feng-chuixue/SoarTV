@@ -9288,7 +9288,10 @@ watch(studioTextModels, (list) => {
   ) {
     return
   }
-  const preferred = list.find((item) => item.isDefault) ?? list[0]
+  // 分镜默认跟随第 1 步已选的拆场模型，别自己跳到「默认模型」那个别的渠道
+  const preferred = list.find((item) => item.id === studioModelId.value)
+    ?? list.find((item) => item.isDefault)
+    ?? list[0]
   studioStoryboardModelId.value = preferred ? preferred.id : null
 }, { immediate: true })
 

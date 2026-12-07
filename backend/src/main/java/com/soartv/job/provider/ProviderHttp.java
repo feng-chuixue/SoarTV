@@ -44,7 +44,7 @@ public class ProviderHttp {
                     .retrieve()
                     .body(JsonNode.class);
         } catch (RestClientResponseException e) {
-            throw providerError(e);
+            throw providerError(e, channel);
         } catch (ResourceAccessException e) {
             throw networkError(e);
         }
@@ -58,7 +58,7 @@ public class ProviderHttp {
                     .retrieve()
                     .body(JsonNode.class);
         } catch (RestClientResponseException e) {
-            throw providerError(e);
+            throw providerError(e, channel);
         } catch (ResourceAccessException e) {
             throw networkError(e);
         }
@@ -74,7 +74,7 @@ public class ProviderHttp {
                     .retrieve()
                     .body(byte[].class);
         } catch (RestClientResponseException e) {
-            throw providerError(e);
+            throw providerError(e, channel);
         } catch (ResourceAccessException e) {
             throw networkError(e);
         }
@@ -94,11 +94,13 @@ public class ProviderHttp {
         }
     }
 
-    private BizException providerError(RestClientResponseException e) {
+    private BizException providerError(RestClientResponseException e, ModelChannel channel) {
         String detail = extractError(e.getResponseBodyAsString());
-        log.warn("provider error status={} detail={}", e.getStatusCode().value(), detail);
+        String channelName = channel == null || channel.getName() == null || channel.getName().isBlank()
+                ? "未知渠道" : channel.getName();
+        log.warn("provider error channel={} status={} detail={}", channelName, e.getStatusCode().value(), detail);
         return new BizException(ErrorCode.BAD_REQUEST,
-                "模型渠道返回错误(" + e.getStatusCode().value() + ")：" + detail);
+                "模型渠道「" + channelName + "」返回错误(" + e.getStatusCode().value() + ")：" + detail);
     }
 
     private BizException networkError(ResourceAccessException e) {

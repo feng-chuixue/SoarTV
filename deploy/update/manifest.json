@@ -1,5 +1,5 @@
 {
-  "version": "2.2.291",
-  "notes": "分镜卡片不显示正文，底部提示词框显示分镜提示词",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.291.zip"
+  "version": "2.2.292",
+  "notes": "分镜模型默认跟随拆场模型，渠道错误提示带渠道名",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.292.zip"
 }
