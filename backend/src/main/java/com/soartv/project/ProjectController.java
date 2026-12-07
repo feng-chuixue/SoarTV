@@ -30,6 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 import java.net.URLEncoder;
+import java.nio.file.Files;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
@@ -40,6 +41,8 @@ public class ProjectController {
     private final ProjectService projectService;
     private final ProjectMemberService memberService;
     private final CanvasExportService exportService;
+    /** 后台导出任务：前端轮询进度用。 */
+    private final CanvasExportTaskService exportTaskService;
     private final CanvasMapper canvasMapper;
     private final CanvasNodeMapper nodeMapper;
     private final CanvasEdgeMapper edgeMapper;
@@ -50,7 +53,8 @@ public class ProjectController {
     private final ObjectProvider<com.soartv.cloud.client.CloudBridgeService> cloudBridgeProvider;
 
     public ProjectController(ProjectService projectService, ProjectMemberService memberService,
-                             CanvasExportService exportService, CanvasMapper canvasMapper,
+                             CanvasExportService exportService, CanvasExportTaskService exportTaskService,
+                             CanvasMapper canvasMapper,
                              CanvasNodeMapper nodeMapper, CanvasEdgeMapper edgeMapper,
                              CanvasCollabHub collabHub,
                              ObjectProvider<CloudCanvasSyncService> cloudCanvasSyncProvider,
@@ -58,6 +62,7 @@ public class ProjectController {
         this.projectService = projectService;
         this.memberService = memberService;
         this.exportService = exportService;
+        this.exportTaskService = exportTaskService;
         this.canvasMapper = canvasMapper;
         this.nodeMapper = nodeMapper;
         this.edgeMapper = edgeMapper;
@@ -241,6 +246,61 @@ public class ProjectController {
         String fileName = exportService.fileName(canvas.getName());
         String encoded = URLEncoder.encode(fileName, StandardCharsets.UTF_8).replace("+", "%20");
         StreamingResponseBody body = outputStream -> exportService.writeZip(userId, id, outputStream);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_TYPE, "application/zip")
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        "attachment; filename=\"canvas-export.zip\"; filename*=UTF-8''" + encoded)
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(body);
+    }
+
+    /**
+     * 开始一个导出任务（异步打包），返回 taskId。前端据此轮询进度。
+     *
+     * @param types 只要这些类别：image / video / audio；为空表示全部
+     */
+    @PostMapping("/canvases/{id}/export/task")
+    public ApiResponse<java.util.Map<String, Object>> startExportTask(@PathVariable Long id,
+                                                                     @RequestBody(required = false)
+                                                                     java.util.Map<String, Object> body) {
+        Long userId = SecurityUtils.currentUserId();
+        java.util.Set<String> types = new java.util.LinkedHashSet<>();
+        Object raw = body == null ? null : body.get("types");
+        if (raw instanceof java.util.List<?> list) {
+            for (Object item : list) {
+                String value = String.valueOf(item).trim().toLowerCase(java.util.Locale.ROOT);
+                if (CanvasExportService.ALL_TYPES.contains(value)) {
+                    types.add(value);
+                }
+            }
+        }
+        String taskId = exportTaskService.start(userId, id, types);
+        CanvasExportTaskService.Task task = exportTaskService.require(taskId, userId);
+        return ApiResponse.ok(java.util.Map.of("taskId", taskId, "filename", task.filename));
+    }
+
+    /** 轮询导出进度。 */
+    @GetMapping("/export/tasks/{taskId}")
+    public ApiResponse<java.util.Map<String, Object>> exportTaskProgress(@PathVariable String taskId) {
+        Long userId = SecurityUtils.currentUserId();
+        CanvasExportTaskService.Task task = exportTaskService.require(taskId, userId);
+        java.util.Map<String, Object> data = new java.util.LinkedHashMap<>();
+        data.put("state", task.state.name());
+        data.put("phase", task.phase);
+        data.put("done", task.done);
+        data.put("total", task.total);
+        data.put("filename", task.filename);
+        data.put("error", task.error);
+        return ApiResponse.ok(data);
+    }
+
+    /** 下载导出结果（必须等任务 DONE）。 */
+    @GetMapping("/export/tasks/{taskId}/file")
+    public ResponseEntity<StreamingResponseBody> downloadExportTask(@PathVariable String taskId) {
+        Long userId = SecurityUtils.currentUserId();
+        CanvasExportTaskService.Task task = exportTaskService.requireFile(taskId, userId);
+        String encoded = URLEncoder.encode(task.filename, StandardCharsets.UTF_8).replace("+", "%20");
+        StreamingResponseBody body = outputStream -> Files.copy(task.file, outputStream);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_TYPE, "application/zip")
                 .header(HttpHeaders.CONTENT_DISPOSITION,

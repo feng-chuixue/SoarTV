@@ -672,6 +672,42 @@
 
     <!-- 云端历史版本：找回被删/被覆盖的那一版 -->
     <el-dialog
+      v-model="exportDialogOpen"
+      title="导出画布"
+      width="min(92vw, 460px)"
+      :close-on-click-modal="!exportRunning"
+      :show-close="!exportRunning"
+    >
+      <p class="ver-hint">
+        选择要打包的内容。导出的 zip 里有 canvas.json 和选中的素材，
+        换台机器导入后画面不会缺。
+      </p>
+      <div class="export-types">
+        <label v-for="item in EXPORT_TYPE_OPTIONS" :key="item.id" class="export-type">
+          <input v-model="exportTypes" type="checkbox" :value="item.id" :disabled="exportRunning" />
+          <span>{{ item.label }}</span>
+          <em>{{ item.hint }}</em>
+        </label>
+      </div>
+      <div v-if="exportRunning" class="export-progress">
+        <el-progress
+          :percentage="exportPercent"
+          :status="exportPercent >= 100 ? 'success' : undefined"
+          :stroke-width="10"
+        />
+        <p class="export-progress-text">
+          {{ exportPhase }}<template v-if="exportTotal">（{{ exportDone }}/{{ exportTotal }} 个素材）</template>
+        </p>
+      </div>
+      <template #footer>
+        <el-button :disabled="exportRunning" @click="exportDialogOpen = false">取消</el-button>
+        <el-button type="primary" :loading="exportRunning" :disabled="!exportTypes.length" @click="runExport">
+          {{ exportRunning ? '正在打包…' : '开始导出' }}
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog
       v-model="versionsOpen"
       title="云端历史版本"
       width="min(92vw, 620px)"
@@ -3475,22 +3511,41 @@ async function overwriteFromLocal() {
   }
 }
 
-/** 导出画布压缩包：先把当前画布落库，再由服务端把图数据和素材一起打包下载。 */
-async function exportCanvas() {
+/** 导出类型：图片 / 视频 / 音频，可多选。 */
+const EXPORT_TYPE_OPTIONS = [
+  { id: 'image', label: '图片', hint: '节点图、参考图、截图' },
+  { id: 'video', label: '视频', hint: '生成的视频、参考视频' },
+  { id: 'audio', label: '音频', hint: '配音、参考音频' }
+]
+const exportDialogOpen = ref(false)
+const exportTypes = ref<string[]>(['image', 'video', 'audio'])
+const exportRunning = ref(false)
+const exportPercent = ref(0)
+const exportPhase = ref('准备中')
+const exportDone = ref(0)
+const exportTotal = ref(0)
+
+/** 打开导出对话框（类型默认全选）。 */
+function exportCanvas() {
   if (exporting.value) {
     return
   }
-  try {
-    await ElMessageBox.confirm(
-      '将把当前画布与全部素材打包成 zip 下载，导出前会先保存画布；素材较多时打包耗时较长。',
-      '导出画布',
-      { confirmButtonText: '开始导出', cancelButtonText: '取消', type: 'info' }
-    )
-  } catch {
+  exportTypes.value = ['image', 'video', 'audio']
+  exportPercent.value = 0
+  exportPhase.value = '准备中'
+  exportDone.value = 0
+  exportTotal.value = 0
+  exportDialogOpen.value = true
+}
+
+/** 开始导出：先落库，再交给后台任务打包，边轮询边更新进度条。 */
+async function runExport() {
+  if (exportRunning.value || !exportTypes.value.length) {
     return
   }
-  exporting.value = true
-  const loading = ElLoading.service({ text: '正在打包画布与素材…', background: 'rgba(10,10,20,0.72)' })
+  exportRunning.value = true
+  exportPercent.value = 0
+  exportPhase.value = '保存画布…'
   try {
     await save()
     // 服务端版本已被别人推进时导出的会是旧图，先让用户处理冲突
@@ -3498,13 +3553,19 @@ async function exportCanvas() {
       ElMessage.warning('画布有未解决的冲突，请先「载入最新」或「覆盖保存」再导出')
       return
     }
-    await exportCanvasZip(canvasId.value, canvasName.value)
-    ElMessage.success('画布已导出为压缩包（含素材）')
+    await exportCanvasZip(canvasId.value, canvasName.value, exportTypes.value, (done, total, phase) => {
+      exportDone.value = done
+      exportTotal.value = total
+      exportPhase.value = phase
+      exportPercent.value = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0
+    })
+    exportPercent.value = 100
+    ElMessage.success('画布已导出为压缩包')
+    exportDialogOpen.value = false
   } catch (e) {
     notifyError(apiErrorMessage(e))
   } finally {
-    loading.close()
-    exporting.value = false
+    exportRunning.value = false
   }
 }
 
@@ -9552,6 +9613,40 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
 }
 
 /* 云端历史版本 */
+.export-types {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 14px 0;
+}
+
+.export-type {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.export-type em {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 12px;
+  color: var(--muted, #9aa0aa);
+}
+
+.export-progress {
+  margin-top: 6px;
+}
+
+.export-progress-text {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: var(--muted, #9aa0aa);
+}
+
 .ver-hint {
   margin: 0 0 12px;
   color: var(--cv-muted, #9aa0ad);

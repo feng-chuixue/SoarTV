@@ -39,9 +39,34 @@ function downloadBlob(blob: Blob, filename: string) {
 /**
  * 导出画布压缩包：服务端把 canvas.json 和它用到的所有素材打成 zip。
  * 素材（图片/视频/音频）随包一起走，换台机器导入后画面不会缺。
+ *
+ * @param types 只要这些类别（image / video / audio）；不传＝全部
+ * @param onProgress 进度回调，用于显示进度条
  */
-export async function exportCanvasZip(canvasId: number, canvasName: string): Promise<void> {
-  const res = await canvasApi.exportZip(canvasId)
+export async function exportCanvasZip(
+  canvasId: number,
+  canvasName: string,
+  types: string[] = [],
+  onProgress?: (done: number, total: number, phase: string) => void
+): Promise<void> {
+  const { taskId } = await canvasApi.exportStart(canvasId, types)
+  // 轮询到打包结束：状态接口很轻，500ms 一次足够，也不会把后端压住
+  let last: Awaited<ReturnType<typeof canvasApi.exportProgress>> | null = null
+  for (let i = 0; i < 1800; i += 1) {
+    last = await canvasApi.exportProgress(taskId)
+    onProgress?.(last.done, last.total, last.phase)
+    if (last.state === 'DONE') {
+      break
+    }
+    if (last.state === 'FAILED') {
+      throw new Error(last.error || '导出失败')
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500))
+  }
+  if (!last || last.state !== 'DONE') {
+    throw new Error('导出超时，请稍后重试')
+  }
+  const res = await canvasApi.exportTaskFile(taskId)
   const blob = res.data
   if (!(blob instanceof Blob) || blob.size === 0) {
     throw new Error('导出失败：压缩包为空')

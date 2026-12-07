@@ -102,6 +102,22 @@ export const canvasApi = {
   /** 导出画布压缩包（canvas.json + assets），素材一起打包。大文件不给超时。 */
   exportZip: (id: number) =>
     http.get<Blob>(`/canvases/${id}/export`, { responseType: 'blob', timeout: 0 }),
+  /** 发起导出任务（异步打包 + 进度），types 只选 image / video / audio。 */
+  exportStart: (id: number, types: string[]) =>
+    unwrap<{ taskId: string; filename: string }>(http.post(`/canvases/${id}/export/task`, { types })),
+  /** 轮询导出进度。 */
+  exportProgress: (taskId: string) =>
+    unwrap<{
+      state: 'RUNNING' | 'DONE' | 'FAILED'
+      phase: string
+      done: number
+      total: number
+      filename: string
+      error: string | null
+    }>(http.get(`/export/tasks/${taskId}`)),
+  /** 下载已完成的导出包。 */
+  exportTaskFile: (taskId: string) =>
+    http.get<Blob>(`/export/tasks/${taskId}/file`, { responseType: 'blob', timeout: 0 }),
   remove: (id: number) => http.delete(`/canvases/${id}`),
   /** 换一张协同票据：WebSocket 握手带不了 Bearer 头，先换票再用 query 带上。 */
   collabTicket: (id: number) => unwrap<CollabTicket>(http.post(`/canvases/${id}/collab-ticket`))

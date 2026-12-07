@@ -4,8 +4,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.soartv.asset.FileStorageService;
 import com.soartv.project.entity.Canvas;
 import com.soartv.project.entity.Project;
+import com.soartv.asset.CloudAssetPublisher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
@@ -63,12 +65,24 @@ public class CanvasExportService {
             .followRedirects(HttpClient.Redirect.NORMAL)
             .build();
 
+    /** 云存储发布器：只用来把「云端 URL」反查成本机同路径的文件，没配置时为空。 */
+    private final ObjectProvider<CloudAssetPublisher> cloudPublisherProvider;
+
     public CanvasExportService(ProjectService projectService, FileStorageService storageService,
-                              ObjectMapper objectMapper) {
+                              ObjectMapper objectMapper, ObjectProvider<CloudAssetPublisher> cloudPublisherProvider) {
         this.projectService = projectService;
         this.storageService = storageService;
         this.objectMapper = objectMapper;
+        this.cloudPublisherProvider = cloudPublisherProvider;
     }
+
+    /** 导出进度回调：阶段名 + 已完成 / 总数。 */
+    public interface Progress {
+        void update(String phase, int done, int total);
+    }
+
+    /** 按类型导出时的分类（空集合 = 全部素材）。 */
+    public static final Set<String> ALL_TYPES = Set.of("image", "video", "audio");
 
     /** 供控制器拼下载文件名用。 */
     public String fileName(String canvasName) {
@@ -85,8 +99,21 @@ public class CanvasExportService {
      * 这样清单里能记录每个素材的真实结果（是否下载成功、大小、mime）。
      */
     public void writeZip(Long userId, Long canvasId, OutputStream out) throws IOException {
+        writeZip(userId, canvasId, out, ALL_TYPES, null);
+    }
+
+    /**
+     * 生成压缩包。
+     *
+     * @param types  只要这些类别（image / video / audio）；空集合或全选＝全部素材。
+     *               不在范围内的素材不改写地址，canvas.json 里保留原始 URL。
+     * @param progress 进度回调，可为 null
+     */
+    public void writeZip(Long userId, Long canvasId, OutputStream out, Set<String> types, Progress progress)
+            throws IOException {
         Canvas canvas = projectService.requireCanvas(userId, canvasId);
         ProjectDtos.CanvasDetail detail = projectService.getCanvas(userId, canvasId);
+        Set<String> wanted = types == null || types.isEmpty() ? ALL_TYPES : types;
 
         Map<String, AssetRef> refs = new LinkedHashMap<>();
         List<Map<String, Object>> nodes = new ArrayList<>();
@@ -101,7 +128,7 @@ public class CanvasExportService {
             item.put("height", node.height());
             item.put("zIndex", node.zIndex());
             item.put("status", node.status());
-            item.put("data", rewrite(node.data(), refs));
+            item.put("data", rewrite(node.data(), refs, wanted));
             nodes.add(item);
         }
         List<Map<String, Object>> edges = new ArrayList<>();
@@ -120,8 +147,17 @@ public class CanvasExportService {
         try (ZipOutputStream zip = new ZipOutputStream(out)) {
             zip.setLevel(Deflater.DEFAULT_COMPRESSION);
 
+            int index = 0;
+            int total = refs.size();
+            if (progress != null) {
+                progress.update("打包素材", 0, total);
+            }
             for (AssetRef ref : refs.values()) {
-                ref.ok = writeAsset(zip, ref);
+                ref.ok = writeAsset(zip, ref, userId);
+                index++;
+                if (progress != null) {
+                    progress.update("打包素材", index, total);
+                }
             }
 
             Map<String, Object> manifest = new LinkedHashMap<>();
@@ -154,27 +190,27 @@ public class CanvasExportService {
 
     // ---------- 节点数据里的素材地址改写 ----------
 
-    private Object rewrite(Object value, Map<String, AssetRef> refs) {
+    private Object rewrite(Object value, Map<String, AssetRef> refs, Set<String> wanted) {
         if (value instanceof Map<?, ?> raw) {
             @SuppressWarnings("unchecked")
             Map<String, Object> map = (Map<String, Object>) raw;
             for (Map.Entry<String, Object> entry : map.entrySet()) {
                 Object child = entry.getValue();
                 if (child instanceof String text && MEDIA_KEYS.contains(entry.getKey())) {
-                    AssetRef ref = register(text, refs);
+                    AssetRef ref = register(text, refs, wanted);
                     if (ref != null) {
                         entry.setValue(ref.path);
                         continue;
                     }
                 }
-                entry.setValue(rewrite(child, refs));
+                entry.setValue(rewrite(child, refs, wanted));
             }
             return map;
         }
         if (value instanceof List<?> list) {
             List<Object> out = new ArrayList<>(list.size());
             for (Object item : list) {
-                out.add(rewrite(item, refs));
+                out.add(rewrite(item, refs, wanted));
             }
             return out;
         }
@@ -182,7 +218,7 @@ public class CanvasExportService {
     }
 
     /** 同一个地址只打包一次（多个节点/版本常复用同一张图）。 */
-    private AssetRef register(String raw, Map<String, AssetRef> refs) {
+    private AssetRef register(String raw, Map<String, AssetRef> refs, Set<String> wanted) {
         String url = raw.trim();
         if (url.isEmpty() || url.startsWith("assets/") || url.startsWith("data:")) {
             return null;
@@ -197,14 +233,24 @@ public class CanvasExportService {
             return cached;
         }
         AssetRef ref = AssetRef.of(url, refs.size() + 1);
+        // 不在导出范围内的素材：不改写地址、不进包（canvas.json 保留原 URL）
+        if (!wanted.contains(ref.kind())) {
+            return null;
+        }
         refs.put(url, ref);
         return ref;
     }
 
     // ---------- 素材写入 ----------
 
-    private boolean writeAsset(ZipOutputStream zip, AssetRef ref) throws IOException {
+    private boolean writeAsset(ZipOutputStream zip, AssetRef ref, Long userId) throws IOException {
+        // 顺序：本地 /files 相对路径 → 云端 URL 反查本机同路径文件 → 真下载。
+        // 云端地址先查本地是因为素材生成/上传后本机通常还留着原件，
+        // 直接复制比重新下载快得多，也不受网络和存储限流影响。
         Path local = localPath(ref.url);
+        if (local == null) {
+            local = localByCloudUrl(ref.url, userId);
+        }
         if (local != null) {
             zip.putNextEntry(new ZipEntry(ref.path));
             Files.copy(local, zip);
@@ -233,6 +279,52 @@ public class CanvasExportService {
                 // 临时文件删不掉不影响导出结果
             }
         }
+    }
+
+    /**
+     * 云端 URL 反查本机文件：云端 key = 前缀 + 相对路径，本机就是 root/相对路径。
+     * 例如 https://cdn/soartv/2026/12/a.png + prefix=soartv → root/2026/12/a.png。
+     */
+    private Path localByCloudUrl(String url, Long userId) {
+        if (!url.startsWith("http")) {
+            return null;
+        }
+        CloudAssetPublisher publisher = cloudPublisherProvider.getIfAvailable();
+        if (publisher == null) {
+            return null;
+        }
+        String domain;
+        String prefix;
+        try {
+            domain = publisher.publicDomain(userId);
+            prefix = publisher.prefix(userId);
+        } catch (RuntimeException e) {
+            return null;
+        }
+        if (domain == null || domain.isBlank() || !url.startsWith(domain)) {
+            return null;
+        }
+        String key = url.substring(domain.length());
+        int cut = key.indexOf('?');
+        if (cut >= 0) {
+            key = key.substring(0, cut);
+        }
+        key = key.replaceAll("^/+", "");
+        if (!prefix.isBlank()) {
+            if (!key.startsWith(prefix + "/")) {
+                return null;
+            }
+            key = key.substring(prefix.length() + 1);
+        }
+        if (key.isBlank()) {
+            return null;
+        }
+        Path root = storageService.root();
+        Path path = root.resolve(key).normalize();
+        if (!path.startsWith(root) || !Files.isRegularFile(path)) {
+            return null;
+        }
+        return path;
     }
 
     private Path localPath(String url) {
@@ -330,6 +422,20 @@ public class CanvasExportService {
             this.mime = mime;
         }
 
+        /** image / video / audio，用于按类型导出筛选。 */
+        String kind() {
+            if (mime == null) {
+                return "image";
+            }
+            if (mime.startsWith("video/")) {
+                return "video";
+            }
+            if (mime.startsWith("audio/")) {
+                return "audio";
+            }
+            return "image";
+        }
+
         static AssetRef of(String url, int index) {
             String clean = url;
             int cut = clean.indexOf('?');
@@ -358,8 +464,10 @@ public class CanvasExportService {
             if (ext.isEmpty()) {
                 ext = "bin";
             }
-            String path = "assets/%03d-%s.%s".formatted(index, base, ext);
-            return new AssetRef(path, url, mimeOf(ext));
+            String mime = mimeOf(ext);
+            String dir = mime.startsWith("video/") ? "videos" : mime.startsWith("audio/") ? "audios" : "images";
+            String path = "assets/%s/%03d-%s.%s".formatted(dir, index, base, ext);
+            return new AssetRef(path, url, mime);
         }
 
         static String mimeOf(String ext) {
