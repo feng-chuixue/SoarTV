@@ -187,13 +187,6 @@ export function planStudioDelete(
   ids: string[]
 ): StudioDeletePlan {
   const selected = nodes.filter((node) => ids.includes(node.id))
-  // 工作流固定技能节点不允许单独删：分镜节点失去技能就等于废掉
-  if (selected.some((node) => String(node.data?.studioRole ?? '') === 'storyboardSkill')) {
-    return {
-      cascade: [],
-      blocked: '「分镜执行」是工作流固定技能，不能删除；要重做分镜请用第 4 步的主按钮'
-    }
-  }
   const stages = selected.map((node) => studioStageOf(node.data)).filter((stage) => stage >= 0)
   if (!stages.length) {
     return { cascade: [], blocked: null }

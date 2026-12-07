@@ -4831,6 +4831,18 @@ function removeNode(nodeId: string) {
     ElMessage.warning(plan.blocked)
     return
   }
+  const node = nodes.value.find((item) => item.id === nodeId)
+  if (studioMode.value && node?.data?.studioRole === 'storyboardSkill') {
+    // 技能节点可以删，但要说明后果：已铺的分镜会失去技能，重新点「分镜」会自动重建
+    void ElMessageBox.confirm(
+      '删除「分镜执行」技能节点后，已铺的分镜节点会失去技能；重做分镜时会自动重建。确定删除吗？',
+      '删除分镜技能节点',
+      { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning' }
+    )
+      .then(() => dropNodes(new Set([nodeId])))
+      .catch(() => undefined)
+    return
+  }
   if (plan?.cascade.length) {
     // 删剧本会连带删掉内容与版本记录，先说清楚再删
     void ElMessageBox.confirm(

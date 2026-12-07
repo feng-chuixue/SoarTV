@@ -1,5 +1,5 @@
 {
-  "version": "2.2.284",
-  "notes": "第4步分镜节点改到技能节点右侧 1600px",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.284.zip"
+  "version": "2.2.285",
+  "notes": "分镜技能节点改为可删除（删除时提示后果）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.285.zip"
 }
