@@ -63,7 +63,12 @@ export function inferStudioDone(nodes: NodeLike[]): boolean[] {
     })(),
     rows.some((d) => d.type === 'STAGE3D' && Array.isArray((d.stage3d as { objects?: unknown[] } | undefined)?.objects)
       && ((d.stage3d as { objects: unknown[] }).objects.length > 0)),
-    rows.some((d) => d.type === 'VIDEO' && role(d) === 'whitemodel'),
+    (() => {
+      // 每个分镜节点各有一条白膜：全部录完才算这一步完成
+      const boards = rows.filter((d) => role(d) === 'storyboard' && Array.isArray(d.shots) && d.shots.length > 0)
+      const whites = rows.filter((d) => d.type === 'VIDEO' && role(d) === 'whitemodel' && url(d) !== '')
+      return boards.length > 0 && whites.length >= boards.length
+    })(),
     rows.some((d) => d.type === 'VIDEO' && role(d) !== 'whitemodel')
   ]
 }

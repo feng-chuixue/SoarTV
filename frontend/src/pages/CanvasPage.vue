@@ -703,22 +703,20 @@
               {{ studioBoardCount(index).made }}/{{ studioBoardCount(index).total }}
             </span>
             <em v-if="studioBoardDone(index)" class="sc-done">已完成</em>
-            <button type="button" class="sc-btn" @click="studioStoryboardOne(index)">
+            <button
+              type="button"
+              class="sc-btn"
+              @click="studioStoryboardOne(index)"
+            >
               {{ studioBoardDone(index) ? '重做' : '分镜' }}
             </button>
           </div>
         </div>
         <p v-else class="studio-tip">还没有剧本内容：先在第 1 步贴剧本。</p>
-        <label class="studio-field">
-          <span>每段目标时长（秒，留空按技能默认 10—15 秒）</span>
-          <input
-            v-model="studioShotSeconds"
-            class="studio-input"
-            inputmode="numeric"
-            placeholder="例如：60"
-            @keydown.stop
-          />
-        </label>
+        <p class="studio-tip">
+          点「分镜」或「批量分镜」会先问时长档位（10—15 秒 / 24—30 秒），批量只问一次。
+          一个分镜里还有多个分镜头，档位只管单个分镜的上限。
+        </p>
         <p class="studio-tip">
           每一段只提交自己的剧本与关联场景图，参考图上限 {{ STUDIO_SCENE_REF_LIMIT }} 张。
         </p>
@@ -789,33 +787,6 @@
           未勾选的类型本次不生成，也不会挡住第 3 步完成。
         </p>
       </template>
-      <template v-else-if="studioStep === 1 && studioConflict">
-        <div class="studio-conflict">
-          <p class="studio-conflict-title">剧本里发现冲突，先改剧本</p>
-          <p class="studio-conflict-text">{{ studioConflict }}</p>
-          <p class="studio-conflict-hint">
-            主按钮会回到第 1 步并带着这段提示；原剧本不会丢——改完的新文本是最新版，旧版留在
-            「查看旧版本」里。
-          </p>
-        </div>
-        <button
-          type="button"
-          class="studio-link"
-          @click="studioClarifyOpen = !studioClarifyOpen"
-        >
-          {{ studioClarifyOpen ? '收起' : '或者：不改剧本，直接按我的说明重拆' }}
-        </button>
-        <template v-if="studioClarifyOpen">
-          <textarea
-            v-model="studioClarify"
-            class="studio-script-input"
-            rows="3"
-            placeholder="写下你的决定，例如：统一用黑色镖箱 / 朱红是同一个箱子的第二版状态"
-            @keydown.stop
-          />
-          <button type="button" class="studio-secondary" @click="studioClarifyRerun">按说明重拆</button>
-        </template>
-      </template>
     </StudioGuide>
     <div v-if="studioMode" class="studio-status">
       <span>已完成 {{ studioDoneCount }}/{{ STUDIO_STEPS.length }} 步</span>
@@ -835,6 +806,67 @@
         </div>
         <p v-if="studioScriptHistory.length === 0" class="studio-tip">还没有旧版本：改过剧本之后这里会留下原稿。</p>
       </div>
+    </el-dialog>
+
+    <el-dialog
+      v-model="studioBandAskOpen"
+      title="这场分镜按哪种时长档？"
+      width="min(92vw, 440px)"
+      append-to-body
+      :close-on-click-modal="false"
+      @closed="cancelStudioShotBandAsk"
+    >
+      <p class="studio-conflict-hint">
+        技能先问时长档：一个分镜 10—15 秒，还是 24—30 秒。一个分镜里还有多个分镜头，档位只定单个分镜的上限。
+      </p>
+      <div class="studio-bands studio-band-ask">
+        <button
+          type="button"
+          class="studio-band"
+          :class="{ on: studioShotBand === '10-15' }"
+          @click="pickStudioShotBand('10-15')"
+        >10—15 秒</button>
+        <button
+          type="button"
+          class="studio-band"
+          :class="{ on: studioShotBand === '24-30' }"
+          @click="pickStudioShotBand('24-30')"
+        >24—30 秒</button>
+      </div>
+      <template #footer>
+        <div class="studio-dialog-actions">
+          <button type="button" class="studio-secondary" @click="cancelStudioShotBandAsk">取消</button>
+        </div>
+      </template>
+    </el-dialog>
+
+    <el-dialog
+      v-model="studioConflictOpen"
+      title="剧本里有冲突，先定一下"
+      width="min(92vw, 520px)"
+      append-to-body
+      :close-on-click-modal="false"
+    >
+      <div class="studio-conflict">
+        <p class="studio-conflict-text">{{ studioConflict }}</p>
+        <p class="studio-conflict-hint">
+          回第 1 步改剧本，原稿会留在版本记录里；也可以直接写下你的决定，我按决定重新拆场。
+        </p>
+      </div>
+      <textarea
+        v-model="studioClarify"
+        class="studio-script-input"
+        style="margin-top: 10px"
+        rows="3"
+        placeholder="例如：统一用黑色镖箱 / 朱红是同一个箱子的第二版状态"
+        @keydown.stop
+      />
+      <template #footer>
+        <div class="studio-dialog-actions">
+          <button type="button" class="studio-secondary" @click="studioConflictFixScript">回第 1 步改剧本</button>
+          <button type="button" class="studio-secondary" @click="studioClarifyRerun">按我的说明重拆</button>
+        </div>
+      </template>
     </el-dialog>
 
     <el-drawer v-model="assetsVisible" title="素材" size="560px" class="assets-drawer">
@@ -5793,12 +5825,16 @@ function pollJob(jobId: number, nodeId: string) {
 }
 
 function applyResult(node: any, job: JobView) {
+  const storyboardNode = String(node.data.studioRole ?? '') === 'storyboard'
   node.data.status = 'DONE'
   node.data.progress = 100
   node.data.genStage = ''
   // 成功了一定要把上一次的报错清掉：否则检查器里还挂着旧错误，看起来像这次也失败了
   node.data.error = ''
-  node.data.text = job.resultText ?? node.data.text
+  // 分镜文本节点显示提示词，不把模型返回的 JSON 塞进卡片
+  if (!storyboardNode) {
+    node.data.text = job.resultText ?? node.data.text
+  }
   if (job.resultAssetUrl) {
     // 复制来的副本：第一次生成成功后，旧产物（连同版本历史）全部清掉，
     // 节点上只保留这次新生成的视频/图片/音频。
@@ -5816,8 +5852,10 @@ function applyResult(node: any, job: JobView) {
   if (node.data.studioRole === 'assets' && job.resultText) {
     applyStudioAssets(node.id, job.resultText)
   }
-  // 分镜落在文本节点或分镜脚本节点上都按同一套解析（镜头表 + 摆位 + 白膜脚本）
-  if ((node.data.type === 'SCRIPT' || String(node.data.studioRole ?? '') === 'storyboard') && job.resultText) {
+  // 分镜结果按当前档位拆成多个文本节点；旧的 SCRIPT 节点仍走原来的单节点逻辑
+  if (storyboardNode && job.resultText) {
+    applyStoryboardGroups(node, parseStoryboard(job.resultText))
+  } else if (node.data.type === 'SCRIPT' && job.resultText) {
     const parsed = parseStoryboard(job.resultText)
     if (parsed.shots.length) {
       node.data.shots = parsed.shots
@@ -5844,16 +5882,217 @@ function applyResult(node: any, job: JobView) {
       ensureStage3DNode(node.id, parsed.stage3d, parsed.sceneName)
     }
   }
-  ElMessage.success('生成完成')
+  if (!storyboardNode) {
+    ElMessage.success('生成完成')
+  }
   commit()
   loadJobs()
+}
+
+/** 按当前档位累计时长：一组不超过 15/30 秒，就是一个分镜文本节点。 */
+function groupStoryboardShots(shots: ShotRow[]): ShotRow[][] {
+  const limit = studioShotBand.value === '24-30' ? 30 : 15
+  const groups: ShotRow[][] = []
+  let current: ShotRow[] = []
+  let total = 0
+  for (const shot of shots) {
+    const duration = Math.max(1, Number(shot.duration) || 5)
+    if (current.length && total + duration > limit) {
+      groups.push(current)
+      current = []
+      total = 0
+    }
+    current.push(shot)
+    total += duration
+  }
+  if (current.length) {
+    groups.push(current)
+  }
+  return groups
+}
+
+/** 每个分镜文本节点下游的白膜占位：录完回填 url，第 6 步据此判断完成。 */
+function ensureWhiteModelNode(scriptNode: any) {
+  const linked = edges.value
+    .filter((edge) => edge.source === scriptNode.id)
+    .map((edge) => findNode(edge.target))
+    .find((item) => item?.data?.studioRole === 'whitemodel')
+  if (linked) {
+    linked.data.url = ''
+    linked.data.assetId = null
+    linked.data.status = 'IDLE'
+    return linked
+  }
+  const origin = absPos(scriptNode)
+  const size = nodeSize(scriptNode)
+  const videoSize = specOf('VIDEO').size
+  const id = addNode(
+    'VIDEO',
+    {
+      studioRole: 'whitemodel',
+      title: `白膜 · ${String(scriptNode.data.title ?? '').replace(/^分镜 · /, '')}`,
+      status: 'IDLE'
+    },
+    { x: origin.x + size.width + 96 + 240, y: origin.y + 420 },
+    { width: videoSize.width, height: videoSize.height }
+  )
+  edges.value.push({ id: edgeId(), source: scriptNode.id, target: id, ...EDGE_STYLE })
+  return findNode(id)
+}
+
+/** 分镜节点和它的导演台/白膜一起往下排，避免多组分镜互相压住。 */
+function layoutStoryboardBoards() {
+  const boards = nodes.value
+    .filter((node) => node.data?.studioRole === 'storyboard')
+    .sort(
+      (a, b) =>
+        Number(a.data?.chunkIndex ?? 0) - Number(b.data?.chunkIndex ?? 0) ||
+        Number(a.data?.sceneIndex ?? 0) - Number(b.data?.sceneIndex ?? 0) ||
+        Number(a.data?.shotGroup ?? 0) - Number(b.data?.shotGroup ?? 0)
+    )
+  const script = studioNode('script')
+  const baseX = script ? Math.round(script.position.x) + 1600 : 1800
+  let y = script ? Math.round(script.position.y) : 200
+  for (const board of boards) {
+    board.position = { x: baseX, y }
+    for (const edge of edges.value.filter((item) => item.source === board.id)) {
+      const target = findNode(edge.target)
+      if (!target) {
+        continue
+      }
+      if (target.data?.type === 'STAGE3D') {
+        target.position = { x: baseX + 556, y }
+      } else if (target.data?.studioRole === 'whitemodel') {
+        target.position = { x: baseX + 1164, y }
+      }
+    }
+    y += 324
+  }
+}
+
+/**
+ * 一场分镜生成完：按档位拆成多个文本节点，每个节点各自带镜头表、导演台和白膜占位。
+ * 卡片正文只显示本场提示词，不显示模型返回的 JSON。
+ */
+function applyStoryboardGroups(node: any, parsed: StoryboardOutput) {
+  if (!parsed.shots.length) {
+    node.data.text = String(node.data.prompt ?? '')
+    notify('分镜结果里没解析到镜头表：打开节点可看模型全文', 'error')
+    return
+  }
+  // 新契约直接给 storyboards[]；旧契约没有分镜层级，才按档位累计兜底
+  const groups: StoryboardGroup[] = parsed.groups.length
+    ? parsed.groups
+    : groupStoryboardShots(parsed.shots).map((shots, index) => {
+        const shotNos = new Set(shots.map((shot) => Number(shot.no)))
+        const shotIndexes = new Set(shots.map((shot) => parsed.shots.indexOf(shot)))
+        return {
+          no: index + 1,
+          duration: shots.reduce((sum, shot) => sum + Math.max(1, Number(shot.duration) || 5), 0),
+          shots,
+          stage3d: parsed.stage3d
+            ? { ...parsed.stage3d, shots: (parsed.stage3d.shots ?? []).filter((_, i) => shotIndexes.has(i)) }
+            : null,
+          render: parsed.render
+            ? { ...parsed.render, shots: (parsed.render.shots ?? []).filter((shot) => shotNos.has(Number(shot.no))) }
+            : null
+        }
+      })
+  const boardKey = String(node.data.boardKey ?? '')
+  const siblings = nodes.value
+    .filter(
+      (item) =>
+        item.data?.studioRole === 'storyboard' &&
+        String(item.data?.boardKey ?? '') === boardKey &&
+        item.id !== node.id
+    )
+    .sort((a, b) => Number(a.data?.shotGroup ?? 0) - Number(b.data?.shotGroup ?? 0))
+  const targets = [node, ...siblings]
+  const sceneName = parsed.sceneName || String(node.data.sceneName ?? '')
+  const width = 460
+  const height = 260
+  groups.forEach((group, index) => {
+    const shots = group.shots
+    const baseTitle = String(node.data.title ?? '分镜').replace(/^分镜( \d+)? · /, '')
+    const title = groups.length > 1 ? `分镜 ${group.no} · ${baseTitle}` : String(node.data.title ?? '分镜')
+    let target = targets[index]
+    if (!target) {
+      const x = Math.round(node.position.x) + index * (width + 48)
+      const y = Math.round(node.position.y)
+      const id = addNode(
+        'TEXT',
+        {
+          studioRole: 'storyboard',
+          boardKey,
+          chunkIndex: node.data.chunkIndex,
+          sceneIndex: node.data.sceneIndex,
+          sceneNo: node.data.sceneNo,
+          sceneId: node.data.sceneId,
+          sceneName,
+          shotGroup: index,
+          title,
+          prompt: String(node.data.prompt ?? ''),
+          text: String(node.data.prompt ?? '')
+        },
+        { x: x + width / 2, y: y + height / 2 },
+        { width, height }
+      )
+      target = findNode(id) ?? undefined
+    }
+    if (!target) {
+      return
+    }
+    target.data.status = 'DONE'
+    target.data.progress = 100
+    target.data.genStage = ''
+    target.data.error = ''
+    target.data.shotGroup = index
+    target.data.storyboardNo = group.no
+    target.data.storyboardDuration = group.duration
+    target.data.shots = shots
+    target.data.title = title
+    target.data.text = String(target.data.prompt ?? '')
+    target.data.sceneName = sceneName
+    if (group.stage3d) {
+      target.data.stage3d = group.stage3d
+      ensureStage3DNode(target.id, group.stage3d, sceneName)
+    }
+    if (group.render) {
+      target.data.render = group.render
+    }
+    if (parsed.notes) {
+      target.data.notes = parsed.notes
+    }
+    target.data.whiteModel = undefined
+    ensureWhiteModelNode(target)
+  })
+  // 重做后组数变少：多出来的旧分镜连它的导演台/白膜一起删掉
+  targets.slice(groups.length).forEach((old) => {
+    const downstream = edges.value
+      .filter((edge) => edge.source === old.id)
+      .map((edge) => edge.target)
+    dropNodes(new Set([old.id, ...downstream]))
+  })
+  layoutStoryboardBoards()
+  ElMessage.success(`分镜完成：${groups.length} 个分镜`)
 }
 
 /**
  * 一次分镜解析的全部产出：镜头表 + 导演台场景 + 白膜脚本 + 场次与空间骨架。
  * 兼容旧版：只有 shots，其余为 null。
  */
+interface StoryboardGroup {
+  no: number
+  duration: number
+  shots: ShotRow[]
+  stage3d: Stage3DData | null
+  render: RenderScript | null
+}
+
 interface StoryboardOutput {
+  /** v2 新契约：每个分镜一个组，组内自带分镜头、导演台与白膜脚本 */
+  groups: StoryboardGroup[]
+  /** 扁平镜头表：新契约是各组求和，旧契约是整场扁平数组 */
   shots: ShotRow[]
   stage3d: Stage3DData | null
   render: RenderScript | null
@@ -5871,7 +6110,7 @@ interface StoryboardOutput {
  * 与白膜录制脚本，前端据此自动建导演台、自动录白膜、批量派生视频节点。
  */
 function parseStoryboard(text: string): StoryboardOutput {
-  const empty: StoryboardOutput = { shots: [], stage3d: null, render: null, layout: null, notes: '' }
+  const empty: StoryboardOutput = { groups: [], shots: [], stage3d: null, render: null, layout: null, notes: '' }
   // 优先只解析 ```json 代码块里的内容：模型偶尔在 JSON 前后夹说明，直接把整段当 JSON 会解析失败
   const fenced = /```[a-zA-Z]*\s*([\s\S]*?)```/.exec(text)
   const body = fenced?.[1]?.trim() || text
@@ -5961,18 +6200,52 @@ function clampFov(value: number): number {
 
 function storyboardFromV2(root: Record<string, unknown>): StoryboardOutput {
   const scene = (root.scene ?? {}) as Record<string, unknown>
-  const shots = (root.shots as Array<Record<string, unknown>>).slice(0, MAX_SHOTS).map((row, index) => toShotRow(row, index))
   const layout = (root.layout && typeof root.layout === 'object' ? root.layout : null) as Record<string, unknown> | null
-  const stage3d = toStage3D(root.stage3d) ?? (layout ? layoutToStage3D(layout, shots) : null)
-  const render = toRenderScript(root.render, shots)
-  return {
-    shots,
-    stage3d,
-    render,
+  const base = {
     layout,
     notes: String(root.notes ?? ''),
     sceneId: scene.id == null ? '' : String(scene.id),
     sceneName: scene.name == null ? '' : String(scene.name)
+  }
+  // 新契约：storyboards[] 每个分镜一组，组内自带 shots/stage3d/render
+  if (Array.isArray(root.storyboards)) {
+    const groups: StoryboardGroup[] = (root.storyboards as Array<Record<string, unknown>>)
+      .map((row, index) => {
+        const groupNo = Number(row.no ?? index + 1)
+        const shots = (Array.isArray(row.shots) ? row.shots : [])
+          .slice(0, MAX_SHOTS)
+          .map((shot, shotIndex) => {
+            const rowShot = toShotRow(shot as Record<string, unknown>, shotIndex)
+            rowShot.label = `${groupNo}-${rowShot.no}`
+            return rowShot
+          })
+        return {
+          no: groupNo,
+          duration: Number(row.duration ?? shots.reduce((sum, shot) => sum + shot.duration, 0)),
+          shots,
+          stage3d: toStage3D(row.stage3d) ?? (layout ? layoutToStage3D(layout, shots) : null),
+          render: toRenderScript(row.render, shots)
+        }
+      })
+      .filter((group) => group.shots.length > 0)
+    return {
+      ...base,
+      groups,
+      shots: groups.flatMap((group) => group.shots),
+      stage3d: groups[0]?.stage3d ?? null,
+      render: groups[0]?.render ?? null
+    }
+  }
+  // 旧契约：扁平 shots[] + 单个 stage3d/render
+  const shots = (root.shots as Array<Record<string, unknown>>)
+    .slice(0, MAX_SHOTS)
+    .map((row, index) => toShotRow(row, index))
+  return {
+    ...base,
+    groups: [],
+    shots,
+    stage3d: toStage3D(root.stage3d) ?? (layout ? layoutToStage3D(layout, shots) : null),
+    render: toRenderScript(root.render, shots)
   }
 }
 
@@ -6102,7 +6375,7 @@ function layoutToStage3D(layout: Record<string, unknown>, shots: ShotRow[]): Sta
     .filter((shot) => !!shot.stage)
     .map((shot) => ({
       id: `s${shot.no}`,
-      name: `镜头${String(shot.no).padStart(2, '0')}`,
+      name: `镜头${String(shot.label ?? shot.no).padStart(2, '0')}`,
       position: shot.stage!.position,
       target: shot.stage!.target,
       fov: clampFov(shot.stage!.fov)
@@ -6257,7 +6530,7 @@ function spawnBatch(nodeId: string) {
     // 1. 白膜首帧（首选）：每镜机位截图，画面构图与导演台一致
     const still = stills.find((item) => Number(item.no) === Number(shot.no))
     if (still?.url) {
-      push(still.url, 'IMAGE', `镜头${String(shot.no).padStart(2, '0')} 首帧`)
+      push(still.url, 'IMAGE', `镜头${String(shot.label ?? shot.no).padStart(2, '0')} 首帧`)
     }
     // 2. 角色图 / 场景图
     for (const image of upstreamImages) {
@@ -6268,7 +6541,7 @@ function spawnBatch(nodeId: string) {
     const id = addNode(
       'VIDEO',
       {
-        title: `${String(shot.no).padStart(2, '0')} · ${shot.shotSize || '镜头'}`,
+        title: `${String(shot.label ?? shot.no).padStart(2, '0')} · ${shot.shotSize || '镜头'}`,
         prompt: shot.videoPrompt || shot.description || '',
         promptOpen: false,
         duration: String(Math.max(1, Math.round(Number(shot.duration) || 5))),
@@ -6329,7 +6602,7 @@ async function batchGenerate(nodeId: string) {
   const targets = edges.value
     .filter((edge) => edge.source === nodeId)
     .map((edge) => findNode(edge.target))
-    .filter((node): node is Node => !!node && node.data?.type === 'VIDEO')
+    .filter((node): node is Node => !!node && node.data?.type === 'VIDEO' && node.data?.studioRole !== 'whitemodel')
   const pending = targets.filter((node) => node.data?.status !== 'RUNNING' && node.data?.status !== 'DONE')
   if (!pending.length) {
     notify(targets.length ? '下游视频节点都已生成' : '下游还没有视频节点：先点「批量派生」', 'info')
@@ -6400,7 +6673,7 @@ function spawnFromShot(nodeId: string, shotIndex: number, kind: 'IMAGE' | 'VIDEO
   const id = addNode(
     kind,
     {
-      title: `${String(shot.no).padStart(2, '0')} · ${shot.shotSize || (kind === 'IMAGE' ? '分镜图' : '镜头')}`,
+      title: `${String(shot.label ?? shot.no).padStart(2, '0')} · ${shot.shotSize || (kind === 'IMAGE' ? '分镜图' : '镜头')}`,
       prompt,
       promptOpen: true
     },
@@ -6616,6 +6889,18 @@ function finishWhiteModel(videoAsset: { id: number; url: string }) {
   const script = scriptId ? findNode(scriptId) : null
   if (script) {
     script.data.whiteModel = { videoAssetId: videoAsset.id, videoUrl: videoAsset.url, stills }
+    // 白膜节点是每个分镜自己的产物：录完把视频挂回对应节点，第 6 步才算完成
+    const white = edges.value
+      .filter((edge) => edge.source === script.id)
+      .map((edge) => findNode(edge.target))
+      .find((item) => item?.data?.studioRole === 'whitemodel')
+    if (white) {
+      white.data.url = videoAsset.url
+      white.data.assetId = videoAsset.id
+      white.data.status = 'DONE'
+      white.data.jobId = null
+      white.data.progress = 100
+    }
   }
   const workflow = stage3dWorkflowScript.value
   stage3dWorkflowScript.value = null
@@ -8370,8 +8655,15 @@ function autosizeStudioText(event: Event) {
 
 /** 路由决定外壳：/studio 是工作台，/canvas 是纯画布；同一组件、同一份数据，切换不重载。 */
 const studioMode = computed(() => route.name === 'studio')
-/** 第 4 步：每段分镜的目标时长（秒）。留空按技能默认档（10—15 秒）。 */
-const studioShotSeconds = ref('')
+
+/**
+ * 技能 §10 是「选档」：10—15 秒 / 24—30 秒。
+ * 工作台不替用户默认：点生成时弹窗问，选了才写进提示词。
+ */
+const studioShotBand = ref<'' | '10-15' | '24-30'>('')
+/** 档位询问弹窗；选择/取消都会 resolve 同一个等待中的生成动作。 */
+const studioBandAskOpen = ref(false)
+let bandAskResolve: ((band: '10-15' | '24-30' | '') => void) | null = null
 
 /** 剧本按「第 N 集 / 第 N 场」切出来的每一段；没有标记就整本当一段。 */
 const studioChunks = computed<ScriptChunk[]>(() => {
@@ -8471,13 +8763,8 @@ function setStudioMode(mode: 'studio' | 'canvas') {
   }
 }
 
-/** 有冲突待确认时，主按钮改成「按我的选择重拆」，否则用步骤自己的文案。 */
-const studioPrimaryLabel = computed(() => {
-  if (studioStep.value === 1 && studioConflict.value) {
-    return '回第 1 步改剧本'
-  }
-  return STUDIO_STEPS[studioStep.value].primary
-})
+/** 引导卡固定用步骤自己的文案；冲突等询问走弹窗，不改主按钮。 */
+const studioPrimaryLabel = computed(() => STUDIO_STEPS[studioStep.value].primary)
 
 function studioJump(index: number) {
   const target = Math.min(Math.max(index, 0), STUDIO_STEPS.length - 1)
@@ -8613,6 +8900,42 @@ function studioEnsureStoryboardSkill(): any | null {
   return findNode(id) ?? null
 }
 
+/** 选中的档位写进提示词：技能 §10 要求先问，这里替用户问、由用户选，并明确不要反问。 */
+function studioShotBandHint(): string {
+  if (!studioShotBand.value) {
+    return ''
+  }
+  const label = studioShotBand.value === '24-30' ? '24—30' : '10—15'
+  const max = studioShotBand.value === '24-30' ? 30 : 15
+  return `\n本场按 ${label} 秒档（单个分镜不超过 ${max} 秒）。用户已选定档位，不要询问；信息不足时按最合理方案继续，把推断写进 notes；直接按 v2 契约输出一个 JSON 代码块。`
+}
+
+/** 技能 §10 要求生成前问档位：每次点生成都弹窗，上次的选择预选好。批量只在入口弹一次。 */
+function askStudioShotBand(): Promise<'10-15' | '24-30' | ''> {
+  // 弹窗已经开着：第二个入口直接放弃，别覆盖等待中的 resolver
+  if (studioBandAskOpen.value) {
+    return Promise.resolve('')
+  }
+  studioBandAskOpen.value = true
+  return new Promise((resolve) => {
+    bandAskResolve = resolve
+  })
+}
+
+function pickStudioShotBand(band: '10-15' | '24-30') {
+  studioShotBand.value = band
+  studioBandAskOpen.value = false
+  bandAskResolve?.(band)
+  bandAskResolve = null
+}
+
+/** 取消、点遮罩或 ESC 都算没选：不生成，也不把空档位写进提示词。 */
+function cancelStudioShotBandAsk() {
+  studioBandAskOpen.value = false
+  bandAskResolve?.('')
+  bandAskResolve = null
+}
+
 /** 建「某一段的某一场」分镜节点：连技能、连本场参考图，写本场剧本。 */
 function studioEnsureBoard(
   chunkIndex: number,
@@ -8620,8 +8943,21 @@ function studioEnsureBoard(
   part: { no: number; title: string; text: string },
   heading: string
 ): any | null {
+  const prompt = `按下面这一场的剧本拆解分镜；场景与人物以连入的场景图为准。${studioShotBandHint()}\n\n${part.text}`
   const existed = studioBoardOf(chunkIndex, sceneIndex)
   if (existed) {
+    // 正在跑的场不再提交第二个 job：旧 job 照样计费，两个结果还会互相覆盖
+    if (existed.data.status === 'RUNNING') {
+      ElMessage.info('这一场还在生成：等它完成，或先在节点上取消')
+      return null
+    }
+    // 重做要按当前剧本与档位重算：只写新建节点会让「改了档位再重做」看起来没生效
+    if (String(existed.data.prompt ?? '') !== prompt) {
+      existed.data.prompt = prompt
+      // 卡片正文显示提示词，不显示模型返回的 JSON
+      existed.data.text = prompt
+      commit()
+    }
     return existed
   }
   const skill = studioEnsureStoryboardSkill()
@@ -8648,11 +8984,8 @@ function studioEnsureBoard(
       sceneId: `SC${String(part.no).padStart(3, '0')}`,
       sceneName: part.title || heading,
       title: `分镜 · ${heading}`,
-      prompt: `按下面这一场的剧本拆解分镜；场景与人物以连入的场景图为准。${
-        studioShotSeconds.value.trim()
-          ? `\n本段目标时长约 ${studioShotSeconds.value.trim()} 秒，按技能规则从台词与动作倒推，不为凑时长空耗。`
-          : ''
-      }\n\n${part.text}`
+      prompt,
+      text: prompt,
     },
     { x: left + width / 2, y: y + height / 2 },
     { width, height }
@@ -8719,6 +9052,9 @@ async function studioStoryboardOne(chunkIndex: number) {
   if (!ensureEditable()) {
     return
   }
+  if (!(await askStudioShotBand())) {
+    return
+  }
   const chunk = studioChunks.value[chunkIndex]
   if (!chunk) {
     return
@@ -8748,6 +9084,9 @@ async function studioStoryboardAll() {
     studioJump(0)
     return
   }
+  if (!(await askStudioShotBand())) {
+    return
+  }
   const queue: any[] = []
   studioChunks.value.forEach((chunk, chunkIndex) => {
     const scenes = studioChunkScenes(chunk.text)
@@ -8773,9 +9112,10 @@ const studioScriptDraft = ref('')
 const studioModelId = ref<number | null>(null)
 /** 模型按技能规则停下问话时的说明（如「同一镖箱黑色/朱红冲突」），空 = 没有待确认项。 */
 const studioConflict = ref('')
-/** 人对冲突的回答（次要路径：不改剧本，直接按说明重拆）。 */
+/** 冲突询问弹窗：技能要求先问，这里用弹窗接住，不让模型把问句写进产物。 */
+const studioConflictOpen = ref(false)
+/** 人对冲突的回答（不改剧本，直接按说明重拆）。 */
 const studioClarify = ref('')
-const studioClarifyOpen = ref(false)
 /** 剧本版本记录弹窗 */
 const studioHistoryOpen = ref(false)
 
@@ -8845,9 +9185,16 @@ function studioClarifyRerun() {
   assetsNode.data.prompt = `剧本里存在硬冲突，用户的决定：${clarify}。按这个决定重新输出完整资产清单。`
   studioConflict.value = ''
   studioClarify.value = ''
-  studioClarifyOpen.value = false
+  studioConflictOpen.value = false
   commit()
   void generate(assetsNode.id)
+}
+
+/** 冲突弹窗的“回第 1 步”：原剧本保留，改稿后重拆。 */
+function studioConflictFixScript() {
+  studioConflictOpen.value = false
+  studioJump(0)
+  ElMessage.info('按提示把剧本里的冲突改掉，原剧本会保留在版本记录里')
 }
 const studioTextModels = computed(() => modelsFor('TEXT'))
 
@@ -8980,17 +9327,19 @@ function applyStudioAssets(nodeId: string, text: string) {
   const assets = parseStudioAssets(text)
   if (!assets.length) {
     // 技能规则要求「先指出冲突并停下问一句」：这种输出 assets 为空、notes 写冲突，
-    // 不能当成失败——把 notes 提到右侧引导卡，等人给一句决定再重拆。
+    // 不能当成失败——用弹窗接住，让人选改剧本或给一句决定再重拆。
     const notes = parseStudioNotes(text)
     if (notes) {
       studioConflict.value = notes
-      notify('剧本里有冲突：回第 1 步改剧本，原剧本会保留', 'info')
+      studioConflictOpen.value = true
+      notify('剧本里有冲突：在弹窗里选改剧本，或按你的说明重拆', 'info')
     } else {
       notify('拆场结果里没解析到资产清单：打开「拆场结果」节点可看模型全文', 'info')
     }
     return
   }
   studioConflict.value = ''
+  studioConflictOpen.value = false
   studioClarify.value = ''
   const script = studioNode('script')
   const roleOf = (kind: string) => (kind === 'role' ? 'char' : kind)
@@ -9213,12 +9562,7 @@ function studioPrimary() {
     if (!assetsNode) {
       return
     }
-    // 有冲突时主按钮是「回第 1 步改剧本」：先让人改剧本，而不是在右侧补一句
-    if (studioConflict.value) {
-      studioJump(0)
-      ElMessage.info('按提示把剧本里的冲突改掉，原剧本会保留在版本记录里')
-      return
-    }
+    // 有冲突时主按钮仍然重拆：冲突询问已经在弹窗里接住，不再把按钮变成「回第 1 步」
     void generate(assetsNode.id)
     return
   }
@@ -9230,7 +9574,22 @@ function studioPrimary() {
     void studioStoryboardAll()
     return
   }
-  // ⑤⑥⑦ 都以分镜节点的镜头表为输入
+  if (step === 'whitemodel') {
+    // 每个分镜节点各有一条白膜：一次录一个，录完再点就录下一个
+    const pending = nodes.value.find(
+      (item) =>
+        item.data?.studioRole === 'storyboard' &&
+        item.data?.shots?.length &&
+        !item.data?.whiteModel?.videoUrl
+    )
+    if (!pending) {
+      notify('每个分镜都有白膜了，去第 7 步出片', 'success')
+      return
+    }
+    runWorkflow(pending.id)
+    return
+  }
+  // ⑤⑦ 都以分镜节点的镜头表为输入
   const script = studioScript()
   if (!script || !script.data.shots?.length) {
     notify('还没有镜头表：先完成第 4 步分镜', 'info')
@@ -9242,14 +9601,11 @@ function studioPrimary() {
     studioOpenStage(script.id)
     return
   }
-  if (step === 'whitemodel') {
-    // 第 6 步才录白膜（整场视频 + 每镜首帧）
-    runWorkflow(script.id)
-    return
-  }
-  const hasVideos = edges.value.some(
-    (edge) => edge.source === script.id && findNode(edge.target)?.data?.type === 'VIDEO'
-  )
+  const hasVideos = edges.value.some((edge) => {
+    const target = findNode(edge.target)
+    return edge.source === script.id && target?.data?.type === 'VIDEO'
+      && target.data?.studioRole !== 'whitemodel'
+  })
   if (hasVideos) {
     void batchGenerate(script.id)
   } else {
@@ -10930,19 +11286,30 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   outline: none;
 }
 
-.studio-input {
-  height: 30px;
-  padding: 0 8px;
-  border: 1px solid var(--cv-node-border);
-  border-radius: 8px;
-  background: var(--cv-surface);
-  color: var(--cv-text);
-  font-size: 12px;
+.studio-bands {
+  display: flex;
+  gap: 6px;
 }
 
-.studio-input:focus {
+.studio-band-ask {
+  margin-top: 12px;
+}
+
+.studio-band {
+  flex: 1;
+  padding: 6px 4px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 7px;
+  background: var(--cv-surface);
+  color: var(--cv-muted);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.studio-band.on {
   border-color: var(--cv-accent-line);
-  outline: none;
+  background: var(--cv-accent-soft);
+  color: var(--cv-text);
 }
 
 /* 第 4 步：集/场列表，每行一个「分镜」按钮 */
@@ -11219,6 +11586,17 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
 .studio-secondary:hover {
   border-color: var(--cv-node-border-hover);
   background: var(--cv-surface-3);
+}
+
+/* 弹窗底部并排按钮：studio-secondary 默认整宽，这里按内容平分会话框 */
+.studio-dialog-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.studio-dialog-actions .studio-secondary {
+  width: auto;
+  flex: 1;
 }
 
 .studio-conflict-hint {

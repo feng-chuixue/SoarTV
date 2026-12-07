@@ -73,6 +73,8 @@ export interface RenderShot {
 export interface ShotRow {
   id: string
   no: number
+  /** 展示编号（新契约：分镜号-分镜头号，如 2-3）；缺省用 no */
+  label?: string
   duration: number
   shotSize: string
   description: string

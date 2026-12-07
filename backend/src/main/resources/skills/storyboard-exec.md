@@ -254,7 +254,7 @@ AI 短剧一集约 60—120 秒；按 10—15 秒一个分镜，一集约 4—10
 
 ## 26. 机器产出契约（v2）
 
-只输出**一个 JSON 代码块**，不夹带 Markdown 表格、说明或分析过程。字段名固定，缺失填 `null`；坐标单位米；数值 1—2 位小数；**一场最多 24 镜**，超出按叙事分段拆场。
+只输出**一个 JSON 代码块**，不夹带 Markdown 表格、说明或分析过程。字段名固定，缺失填 `null`；坐标单位米；数值 1—2 位小数；**一场最多 24 个分镜头**，超出按叙事分段拆场。
 
 ```jsonc
 {
@@ -267,27 +267,42 @@ AI 短剧一集约 60—120 秒；按 10—15 秒一个分镜，一集约 4—10
                  "place": { "anchor": "door", "side": "left", "dist": 1.5, "facing": "center" } }],
     "cameraDefault": { "position": [0,1.6,5], "target": [0,1,0], "fov": 40 }
   },
-  "shots": [{
-    "no": 1, "duration": 3, "shotSize": "近景",
-    "frame": "主体偏左三分 · 中景偏上",
-    "description": "修表师从门口走进，停在操作台前",
-    "action": "推门、进入、停在台前，低头看工具箱",
-    "dialogue": "", "sound": "门轴声、脚步回响", "cameraMove": "缓推",
-    "refs": [12],
-    "stage": { "position": [-1.2,1.5,4.2], "target": [-1.0,1.1,0], "fov": 30 }
-  }],
-  "stage3d": { "objects": [], "shots": [], "camera": { "position": [0,1.6,5], "target": [0,1,0], "fov": 40 } },
-  "render": { "fps": 30, "aspect": "16:9", "width": 1280, "height": 720,
-              "showGround": true, "showBones": false,
-              "shots": [{ "no": 1, "holdMs": 3000,
-                          "from": { "position": [-1.2,1.5,4.2], "target": [-1.0,1.1,0], "fov": 30 },
-                          "to":   { "position": [-1.2,1.45,2.8], "target": [-1.0,1.1,0], "fov": 26 } }] }
+  "storyboards": [{
+    "no": 1,
+    "duration": 12,
+    "shots": [{
+      "no": 1, "duration": 3, "shotSize": "近景",
+      "frame": "主体偏左三分 · 中景偏上",
+      "description": "修表师从门口走进，停在操作台前",
+      "action": "推门、进入、停在台前，低头看工具箱",
+      "dialogue": "", "sound": "门轴声、脚步回响", "cameraMove": "缓推",
+      "refs": [12],
+      "stage": { "position": [-1.2,1.5,4.2], "target": [-1.0,1.1,0], "fov": 30 }
+    }],
+    "stage3d": { "objects": [], "shots": [], "camera": { "position": [0,1.6,5], "target": [0,1,0], "fov": 40 } },
+    "render": { "fps": 30, "aspect": "16:9", "width": 1280, "height": 720,
+                "showGround": true, "showBones": false,
+                "shots": [{ "no": 1, "holdMs": 3000,
+                            "from": { "position": [-1.2,1.5,4.2], "target": [-1.0,1.1,0], "fov": 30 },
+                            "to":   { "position": [-1.2,1.45,2.8], "target": [-1.0,1.1,0], "fov": 26 } }] }
+  }, {
+    "no": 2,
+    "duration": 10,
+    "shots": [{ "no": 1, "duration": 4, "shotSize": "中景" }],
+    "stage3d": { "objects": [], "shots": [], "camera": { "position": [0,1.7,5], "target": [0,1,0], "fov": 42 } },
+    "render": { "fps": 30, "aspect": "16:9", "width": 1280, "height": 720,
+                "showGround": true, "showBones": false,
+                "shots": [{ "no": 1, "holdMs": 4000 }] }
+  }]
 }
 ```
 
 字段规则：
 
-- `shots[]` 与 `render.shots[]` **一一对应，`no` 相同**，`holdMs = duration × 1000`。
+- `storyboards[]` 是**分镜**列表：每个元素是一个 10—15 秒或 24—30 秒的叙事单元，`duration` 是该分镜总秒数。
+- 每个分镜内部的 `shots[]` 是**分镜头**列表，按顺序排列；分镜内 `no` 从 1 连续，不跨分镜延续。
+- 每个分镜的 `shots[]` 与 `render.shots[]` **一一对应，`no` 相同**，`holdMs = duration × 1000`。
+- 每个分镜自带 `stage3d`（本分镜的机位与场景）和 `render`（本分镜的白膜脚本）；顶层不再放扁平的 `shots/stage3d/render`。
 - `dialogue` 用剧本原文，无台词填 `""`；不改写、不合并、不补写。`sound` 只写影响剧情的环境声，无则 `null`。
 - `description` 写画面内可见事件；`frame` 只写画框位置（按 §19 分工，不与 `description` 重复）。
 - `refs` 为该镜用到的资产 id（可选），按场景图/角色图对应。
@@ -300,7 +315,7 @@ AI 短剧一集约 60—120 秒；按 10—15 秒一个分镜，一集约 4—10
 
 **沿用已有空间**：输入若已给 `space`（`ground` 与 `anchors`），`layout` 必须沿用同一套锚点 id 与坐标，不另起一套；`layout.props` 由锚点生成（`prop` = 锚点 `type`、`position`/`rotation` 照抄、`scale` 按体块类型补），`stage3d.objects` 的 `prop` 同源；只新增 `people` 与机位。没有 `space` 时才按场景图推断，并在 `notes` 写明推断依据。
 
-**stage3d**：`kind` 只用 `person / box / cylinder / sphere / prop / model`；`prop` 只用 `wall / door / window / desk / bed / car`；人物 `pose` 只用 `stand / sit / run / lie`（以导演台预设为准）。场景图存在时以图为准；发现分镜描述与图冲突，**只改 JSON 不改分镜文字**，并写进 `notes`。每个 `render.shots[]` 必须能独立读出起止机位；缺 `stage` 时按景别关键词估算。
+**stage3d**：每个分镜的 `stage3d.objects` 沿用整场同一套物体（可重复写，坐标一致），`stage3d.shots` 只放本分镜的机位。`kind` 只用 `person / box / cylinder / sphere / prop / model`；`prop` 只用 `wall / door / window / desk / bed / car`；人物 `pose` 只用 `stand / sit / run / lie`（以导演台预设为准）。场景图存在时以图为准；发现分镜描述与图冲突，**只改 JSON 不改分镜文字**，并写进 `notes`。每个 `render.shots[]` 必须能独立读出起止机位；缺 `stage` 时按景别关键词估算。
 
 ## 27. 交付前检查
 
@@ -316,7 +331,7 @@ AI 短剧一集约 60—120 秒；按 10—15 秒一个分镜，一集约 4—10
 10. 已规避高风险：三人同框、手部大特写、快速动作、大场面人群、长镜头漂移、口型不同步、竖屏全景过多、空镜超 1 秒。
 11. 关键信息（道具、文件、屏幕文字）保留，补字处已注明；人物首次出现给了 `refs`。
 12. 景别与运镜服务剧情，无为变化而变化。
-13. `shots` 与 `render.shots` 数量一致、`no` 对齐；`layout.people` 只用语义方位；`notes` 写清缺图/冲突/推断。
+13. 每个 `storyboards[]` 内 `shots` 与 `render.shots` 数量一致、`no` 对齐；分镜 `no` 整集连续；`layout.people` 只用语义方位；`notes` 写清缺图/冲突/推断。
 
 ## 28. 剧本问题处理
 

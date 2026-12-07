@@ -465,7 +465,7 @@ POST /api/skills/import
 只输出一个 JSON 代码块，不夹带 Markdown 表格、说明或分析过程。字段名固定，缺失填 null，数值保留 1–2 位小数，坐标单位米。
 
 ### 21.1 总结构
-{ "scene", "layout", "shots", "stage3d", "render" }
+{ "scene", "layout", "storyboards": [{ "no", "duration", "shots", "stage3d", "render" }] }
 
 ### 21.2 九项 → JSON
 镜号→shots[].no；时长→duration / render.shots[].holdMs；

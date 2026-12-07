@@ -458,7 +458,7 @@
     </div>
 
     <!-- 生成中：环形进度 + 已用秒数 + 取消（对齐 libTV 的节点态） -->
-    <div v-if="running && isMediaType" class="run-overlay">
+    <div v-if="running && (isMediaType || type === 'TEXT')" class="run-overlay">
       <div class="run-ring">
         <svg viewBox="0 0 44 44" aria-hidden="true">
           <circle class="run-track" cx="22" cy="22" r="18" />

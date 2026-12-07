@@ -1,5 +1,5 @@
 {
-  "version": "2.2.288",
-  "notes": "第4步加每段目标时长输入，解决分镜只有10-15秒",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.288.zip"
+  "version": "2.2.289",
+  "notes": "第4步分镜改为按分镜结构输出，档位/冲突用弹窗，节点显示提示词与进度",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.289.zip?v=1796658883"
 }
