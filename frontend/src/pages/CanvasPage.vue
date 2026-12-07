@@ -8127,6 +8127,13 @@ function studioNode(role: string) {
   return nodes.value.find((node) => node.data?.studioRole === role) ?? null
 }
 
+/** 工作流固定使用的官方流程技能（后端内置包，slug 固定、用户改不了正文归属）。 */
+const STUDIO_SKILL_SLUG = 'scene-extraction-exec'
+
+function studioSkill() {
+  return skills.value.find((item) => item.slug === STUDIO_SKILL_SLUG) ?? null
+}
+
 function studioScript() {
   return nodes.value.find((node) => node.data?.type === 'SCRIPT') ?? null
 }
@@ -8145,9 +8152,19 @@ function studioPrimary() {
       focusNode(node.id)
       return
     }
-    const id = addNode('TEXT', { studioRole: 'script', title: '本集剧本' })
+    // 工作流和官方流程技能绑定：节点建出来就是「场景与资产」技能节点，技能不可改
+    const skill = studioSkill()
+    if (!skill) {
+      notify('官方流程技能「场景与资产」还没有安装：到技能市场启用后再回来', 'error')
+      return
+    }
+    const id = addNode('SKILL', {
+      studioRole: 'script',
+      skillId: skill.skillId,
+      title: '本集剧本 · 场景与资产'
+    })
     focusNode(id)
-    notify('剧本节点已建好：整段贴进去，不用排版', 'success')
+    notify('剧本节点已建好：整段贴进去，生成时按「场景与资产」拆场', 'success')
     return
   }
   if (step === 'assets') {

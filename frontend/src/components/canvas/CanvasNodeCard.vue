@@ -358,7 +358,14 @@
 
       <!-- 技能 -->
       <div v-else-if="type === 'SKILL'" class="skill-node">
+        <!-- 工作流节点用官方流程技能，技能本身锁死，只能改正文 -->
+        <p v-if="data.studioRole" class="skill-locked" :title="`工作流固定使用官方技能 ${studioSkillName}`">
+          <el-icon :size="12"><Lock /></el-icon>
+          <span>{{ studioSkillName }}</span>
+          <em>工作流固定</em>
+        </p>
         <el-select
+          v-else
           v-model="data.skillId"
           class="nodrag"
           size="small"
@@ -377,7 +384,7 @@
         <textarea
           v-model="data.text"
           class="text-area small nodrag nowheel"
-          placeholder="补充本次任务要求，技能指令会排在提示词之前"
+          :placeholder="data.studioRole ? '把这一集剧本整段贴进来，不用排版' : '补充本次任务要求，技能指令会排在提示词之前'"
           @change="actions.commit()"
         />
         <div class="skill-file nodrag">
@@ -512,6 +519,7 @@ import {
   FolderAdd,
   FolderChecked,
   InfoFilled,
+  Lock,
   MagicStick,
   Picture,
   PictureFilled,
@@ -649,6 +657,11 @@ function swallowImageDblClick(event: MouseEvent) {
 }
 
 const type = computed(() => props.data.type)
+/** 工作流节点绑定的官方技能名（锁定后只读展示）。 */
+const studioSkillName = computed(() => {
+  const row = actions.skills?.find((item) => item.skillId === props.data.skillId)
+  return row ? `${row.name} · v${row.version}` : '官方流程技能'
+})
 const spec = computed(() => specOf(props.data.type))
 const typeKey = computed(() => props.data.type.toLowerCase())
 const statusKey = computed(() => (props.data.status || 'IDLE').toLowerCase())

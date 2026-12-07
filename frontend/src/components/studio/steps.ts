@@ -30,7 +30,8 @@ export function inferStudioDone(nodes: NodeLike[]): boolean[] {
   const text = (d: Record<string, unknown>) => String(d.text ?? '').trim()
   const url = (d: Record<string, unknown>) => String(d.url ?? '').trim()
   return [
-    rows.some((d) => d.type === 'TEXT' && text(d) !== ''),
+    // 工作流的剧本节点是绑定了官方技能的 SKILL；手写 TEXT 也认，别逼用户重开
+    rows.some((d) => (d.type === 'TEXT' || role(d) === 'script') && text(d) !== ''),
     rows.some((d) => ['scene', 'char', 'prop'].includes(role(d))),
     rows.some((d) => d.type === 'IMAGE' && role(d) === 'image' && url(d) !== ''),
     rows.some((d) => d.type === 'SCRIPT' && Array.isArray(d.shots) && d.shots.length > 0),

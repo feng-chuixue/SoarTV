@@ -94,12 +94,13 @@
 
           <div class="field">
             <label>套用技能</label>
-            <select v-model="data.skillId" class="ipt" @change="$emit('change')">
+            <select v-model="data.skillId" class="ipt" :disabled="!!data.studioRole" @change="$emit('change')">
               <option :value="null">不套用技能</option>
               <option v-for="item in skills" :key="item.skillId" :value="item.skillId">
                 {{ item.name }} · v{{ item.version }}
               </option>
             </select>
+            <p v-if="data.studioRole" class="hint">工作流固定使用官方流程技能，不可更改。</p>
           </div>
 
           <div class="field">
@@ -136,12 +137,13 @@
         <template v-else-if="data.type === 'SKILL'">
           <div class="field">
             <label>技能</label>
-            <select v-model="data.skillId" class="ipt" @change="$emit('change')">
+            <select v-model="data.skillId" class="ipt" :disabled="!!data.studioRole" @change="$emit('change')">
               <option :value="null">选择技能</option>
               <option v-for="item in skills" :key="item.skillId" :value="item.skillId">
                 {{ item.name }} · v{{ item.version }}
               </option>
             </select>
+            <p v-if="data.studioRole" class="hint">工作流固定使用官方流程技能，不可更改。</p>
             <p v-if="skills.length === 0" class="hint">
               还没有启用的技能，去 <router-link to="/skills" class="link">技能市场</router-link> 安装。
             </p>
