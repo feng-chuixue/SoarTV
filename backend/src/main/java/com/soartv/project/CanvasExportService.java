@@ -113,6 +113,8 @@ public class CanvasExportService {
         Set<String> wanted = types == null || types.isEmpty() ? ALL_TYPES : types;
 
         Map<String, AssetRef> refs = new LinkedHashMap<>();
+        // 素材文件名用节点名，重名时加 -2/-3；这张表记录每个名字用过几次
+        Map<String, Integer> usedNames = new LinkedHashMap<>();
         List<Map<String, Object>> nodes = new ArrayList<>();
         for (ProjectDtos.NodeView node : detail.nodes()) {
             Map<String, Object> item = new LinkedHashMap<>();
@@ -125,7 +127,7 @@ public class CanvasExportService {
             item.put("height", node.height());
             item.put("zIndex", node.zIndex());
             item.put("status", node.status());
-            item.put("data", rewrite(node.data(), refs, wanted));
+            item.put("data", rewrite(node.data(), refs, wanted, nodeNamed(node)));
             nodes.add(item);
         }
         List<Map<String, Object>> edges = new ArrayList<>();
@@ -176,6 +178,15 @@ public class CanvasExportService {
                 refs.values().stream().filter(r -> r.ok).count());
     }
 
+    /** 节点的展示名：标题优先，没标题用类型名。 */
+    private String nodeNamed(ProjectDtos.NodeView node) {
+        String title = node.title();
+        if (title != null && !title.isBlank()) {
+            return title.trim();
+        }
+        return node.type() == null ? "素材" : node.type();
+    }
+
     private String projectName(Long userId, Canvas canvas) {
         try {
             Project project = projectService.requireProject(userId, canvas.getProjectId());
@@ -187,27 +198,27 @@ public class CanvasExportService {
 
     // ---------- 节点数据里的素材地址改写 ----------
 
-    private Object rewrite(Object value, Map<String, AssetRef> refs, Set<String> wanted) {
+    private Object rewrite(Object value, Map<String, AssetRef> refs, Set<String> wanted, String ownerName) {
         if (value instanceof Map<?, ?> raw) {
             @SuppressWarnings("unchecked")
             Map<String, Object> map = (Map<String, Object>) raw;
             for (Map.Entry<String, Object> entry : map.entrySet()) {
                 Object child = entry.getValue();
                 if (child instanceof String text && MEDIA_KEYS.contains(entry.getKey())) {
-                    AssetRef ref = register(text, refs, wanted);
+                    AssetRef ref = register(text, refs, wanted, ownerName);
                     if (ref != null) {
                         entry.setValue(ref.path);
                         continue;
                     }
                 }
-                entry.setValue(rewrite(child, refs, wanted));
+                entry.setValue(rewrite(child, refs, wanted, ownerName));
             }
             return map;
         }
         if (value instanceof List<?> list) {
             List<Object> out = new ArrayList<>(list.size());
             for (Object item : list) {
-                out.add(rewrite(item, refs, wanted));
+                out.add(rewrite(item, refs, wanted, ownerName));
             }
             return out;
         }
@@ -215,7 +226,7 @@ public class CanvasExportService {
     }
 
     /** 同一个地址只打包一次（多个节点/版本常复用同一张图）。 */
-    private AssetRef register(String raw, Map<String, AssetRef> refs, Set<String> wanted) {
+    private AssetRef register(String raw, Map<String, AssetRef> refs, Set<String> wanted, String ownerName) {
         String url = raw.trim();
         if (url.isEmpty() || url.startsWith("assets/") || url.startsWith("data:")) {
             return null;
@@ -229,7 +240,7 @@ public class CanvasExportService {
         if (cached != null) {
             return cached;
         }
-        AssetRef ref = AssetRef.of(url, refs.size() + 1);
+        AssetRef ref = AssetRef.of(url, ownerName, refs);
         // 不在导出范围内的素材：不改写地址、不进包（canvas.json 保留原 URL）
         if (!wanted.contains(ref.kind())) {
             return null;
@@ -475,7 +486,7 @@ public class CanvasExportService {
             return "image";
         }
 
-        static AssetRef of(String url, int index) {
+        static AssetRef of(String url, String ownerName, Map<String, AssetRef> refs) {
             String clean = url;
             int cut = clean.indexOf('?');
             if (cut >= 0) {
@@ -493,20 +504,53 @@ public class CanvasExportService {
             if (ext.length() > 6) {
                 ext = "";
             }
-            String base = (dot > 0 ? file.substring(0, dot) : file).replaceAll("[^A-Za-z0-9_-]", "");
-            if (base.isEmpty()) {
-                base = "asset";
-            }
-            if (base.length() > 40) {
-                base = base.substring(0, 40);
-            }
             if (ext.isEmpty()) {
                 ext = "bin";
             }
+            // 包内文件名优先用节点名（用户按节点找素材），拿不到才退回 URL 里的文件名。
+            // 只用文件名的 ASCII 部分会把中文名清空，所以这里保留中文，只替换文件系统非法字符。
+            String base = sanitizeName(ownerName);
+            if (base.isEmpty()) {
+                base = (dot > 0 ? file.substring(0, dot) : file).replaceAll("[^A-Za-z0-9_-]", "");
+            }
+            if (base.isEmpty()) {
+                base = "asset";
+            }
+            if (base.length() > 60) {
+                base = base.substring(0, 60);
+            }
             String mime = mimeOf(ext);
             String dir = mime.startsWith("video/") ? "videos" : mime.startsWith("audio/") ? "audios" : "images";
-            String path = "assets/%s/%03d-%s.%s".formatted(dir, index, base, ext);
+            // 同名节点/同一节点多个素材：加序号区分，避免 zip 里出现重复条目
+            String path = "assets/%s/%s.%s".formatted(dir, base, ext);
+            int n = 1;
+            while (pathTaken(refs, path)) {
+                n++;
+                path = "assets/%s/%s-%d.%s".formatted(dir, base, n, ext);
+            }
             return new AssetRef(path, url, mime);
+        }
+
+        /** 包内路径是否已被占用（素材量是几十到几百，线性查足够）。 */
+        private static boolean pathTaken(Map<String, AssetRef> refs, String path) {
+            for (AssetRef ref : refs.values()) {
+                if (ref.path.equals(path)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /** 节点名转成安全的文件名：去掉路径分隔符和 Windows 非法字符，保留中文。 */
+        private static String sanitizeName(String name) {
+            if (name == null) {
+                return "";
+            }
+            return name.trim()
+                    .replaceAll("[\\\\/:*?\"<>|\\r\\n\\t]", "_")
+                    .replaceAll("^\\.+", "")
+                    .replaceAll("\\s+", " ")
+                    .trim();
         }
 
         static String mimeOf(String ext) {
