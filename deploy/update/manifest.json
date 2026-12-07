@@ -1,5 +1,5 @@
 {
-  "version": "2.2.259",
-  "notes": "工作台第 1-4 步不可跳过：跳过按钮禁用、步骤条越级跳步拦截",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.259.zip"
+  "version": "2.2.260",
+  "notes": "后端补齐文档导入接口（txt/md/Word/PDF），修复「导入剧本文件」报接口不存在",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.260.zip"
 }
