@@ -1,5 +1,5 @@
 {
-  "version": "2.2.257",
-  "notes": "工作流技能节点去掉「上传 .md 技能」，锁定行补样式与文案",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.257.zip"
+  "version": "2.2.258",
+  "notes": "工作流技能节点按钮改为实线整行样式",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.258.zip"
 }

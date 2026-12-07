@@ -396,10 +396,18 @@
             :disabled="skillUploading"
             @click.stop="pickSkillFile"
           >
-            {{ skillUploading ? '上传中…' : '上传 .md 技能' }}
+            <el-icon :size="12"><Upload /></el-icon>
+            {{ skillUploading ? '上传中…' : '上传技能' }}
           </button>
-          <button type="button" class="skill-upload" @click.stop="actions.importTextFile(id)">
-            {{ data.file ? '换文件' : (data.studioRole ? '导入剧本' : '导入文件') }}
+          <button
+            type="button"
+            class="skill-upload"
+            :class="{ wide: !!data.studioRole }"
+            :title="data.studioRole ? '导入 txt / md / Word / PDF 剧本，正文写进这个节点' : '导入本地文档，正文写进这个节点'"
+            @click.stop="actions.importTextFile(id)"
+          >
+            <el-icon :size="12"><FolderAdd /></el-icon>
+            {{ data.file ? '换一个文件' : (data.studioRole ? '导入剧本文件' : '导入文件') }}
           </button>
         </div>
         <button
@@ -2483,19 +2491,29 @@ watch(toolsEl, (el) => {
 }
 
 .skill-upload {
-  height: 24px;
-  padding: 0 8px;
-  border: 1px dashed var(--cv-node-border);
-  border-radius: 5px;
-  background: transparent;
-  color: var(--cv-muted);
-  font-size: 11px;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 27px;
+  padding: 0 10px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 6px;
+  background: var(--cv-surface-2);
+  color: var(--cv-text);
+  font-size: 11.5px;
   cursor: pointer;
 }
 
+/* 工作流节点只剩一个按钮：撑满一行，点起来不吃力 */
+.skill-upload.wide {
+  flex: 1;
+}
+
 .skill-upload:hover:not(:disabled) {
-  background: var(--cv-surface-2);
-  color: var(--cv-text);
+  border-color: var(--cv-node-border-hover);
+  background: var(--cv-surface-3);
 }
 
 .skill-upload:disabled {
