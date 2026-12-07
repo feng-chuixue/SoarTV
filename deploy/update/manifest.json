@@ -1,5 +1,5 @@
 {
-  "version": "2.2.251",
-  "notes": "节点支持导入 txt/md/Word/PDF 剧本并查看全文",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.251.zip"
+  "version": "2.2.252",
+  "notes": "新增剧集工作台：七步向导（贴剧本→拆场→出图→分镜→摆位→白膜→出片），项目库新建/打开默认进工作台，可一键切回纯画布",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.252.zip"
 }

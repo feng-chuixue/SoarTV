@@ -1,0 +1,48 @@
+/**
+ * 剧集工作台七步：进度从节点推断，不建新表（docs/studio-workbench-plan.md §6）。
+ * 工作台与纯画布共用同一份节点数据，所以在画布上手动做出的产物同样推进步骤。
+ */
+export interface StudioStep {
+  id: 'script' | 'assets' | 'images' | 'storyboard' | 'stage' | 'whitemodel' | 'finals'
+  title: string
+  /** 一句话说明，不超过 30 字 */
+  hint: string
+  /** 该步唯一的主按钮文案 */
+  primary: string
+}
+
+export const STUDIO_STEPS: StudioStep[] = [
+  { id: 'script', title: '贴剧本', hint: '把这一集剧本整段贴进来，不用排版。', primary: '打开剧本节点' },
+  { id: 'assets', title: '拆场资产', hint: '先确认有哪些人、哪些场景，后面都以这里为准。', primary: '添加场次卡' },
+  { id: 'images', title: '出图', hint: '场景图定空间和机位，人物图保证长相一致。', primary: '生成场景图' },
+  { id: 'storyboard', title: '分镜', hint: '按场景图摆人物和机位，可以进导演台微调。', primary: '打开分镜节点' },
+  { id: 'stage', title: '摆位', hint: '角色站哪、机位从哪拍，已经按分镜摆好了。', primary: '自动摆位并录白膜' },
+  { id: 'whitemodel', title: '录白膜', hint: '录一段灰模动画，让视频模型知道镜头怎么动。', primary: '录制白膜' },
+  { id: 'finals', title: '出片', hint: '确认后开始生成视频，单条失败不阻塞其他。', primary: '全部生成' }
+]
+
+type NodeLike = { data?: Record<string, unknown> }
+
+/** 每步完成条件（顺序与 STUDIO_STEPS 一致）。 */
+export function inferStudioDone(nodes: NodeLike[]): boolean[] {
+  const rows = nodes.map((node) => node.data ?? {})
+  const role = (d: Record<string, unknown>) => String(d.studioRole ?? '')
+  const text = (d: Record<string, unknown>) => String(d.text ?? '').trim()
+  const url = (d: Record<string, unknown>) => String(d.url ?? '').trim()
+  return [
+    rows.some((d) => d.type === 'TEXT' && text(d) !== ''),
+    rows.some((d) => ['scene', 'char', 'prop'].includes(role(d))),
+    rows.some((d) => d.type === 'IMAGE' && role(d) === 'image' && url(d) !== ''),
+    rows.some((d) => d.type === 'SCRIPT' && Array.isArray(d.shots) && d.shots.length > 0),
+    rows.some((d) => d.type === 'STAGE3D' && Array.isArray((d.stage3d as { objects?: unknown[] } | undefined)?.objects)
+      && ((d.stage3d as { objects: unknown[] }).objects.length > 0)),
+    rows.some((d) => d.type === 'VIDEO' && role(d) === 'whitemodel'),
+    rows.some((d) => d.type === 'VIDEO' && role(d) !== 'whitemodel')
+  ]
+}
+
+/** 当前步骤 = 第一个未完成的步骤；全部完成时停在最后一步。 */
+export function currentStudioStep(done: boolean[]): number {
+  const at = done.findIndex((item) => !item)
+  return at < 0 ? Math.max(0, done.length - 1) : at
+}

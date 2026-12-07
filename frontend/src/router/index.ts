@@ -36,6 +36,12 @@ const router = createRouter({
       name: 'canvas',
       component: () => import('@/pages/CanvasPage.vue')
     },
+    // 剧集工作台：同一份画布数据，只是外面套步骤条 + 引导卡（docs/studio-workbench-plan.md）
+    {
+      path: '/studio/:canvasId',
+      name: 'studio',
+      component: () => import('@/pages/CanvasPage.vue')
+    },
     { path: '/:pathMatch(.*)*', redirect: '/' }
   ]
 })

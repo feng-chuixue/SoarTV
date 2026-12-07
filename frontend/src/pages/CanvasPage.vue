@@ -1,7 +1,7 @@
 <template>
   <div
     class="canvas-root"
-    :class="{ 'is-dragging': nodeDragging, 'is-panning': viewportMoving, 'space-pan': toolMode === 'move' }"
+    :class="{ 'is-dragging': nodeDragging, 'is-panning': viewportMoving, 'space-pan': toolMode === 'move', 'is-studio': studioMode }"
     :data-theme="appearance.theme"
     :style="{ '--cv-inv-zoom': 1 / (vp.zoom || 1) }"
     @contextmenu.prevent
@@ -294,6 +294,9 @@
         </div>
 
         <div class="tb-right">
+          <button v-if="!studioMode" type="button" class="tb-btn" title="剧集工作台：按七步走完一集" @click="toggleStudioMode">
+            <el-icon :size="13"><MagicStick /></el-icon> 工作台
+          </button>
           <div v-if="collabStatus !== 'offline' || peers.length" class="collab-strip" :title="collabTitle">
             <span class="collab-dot" :class="collabStatus" />
             <span
@@ -341,6 +344,28 @@
           </button>
         </div>
       </header>
+
+      <!-- 剧集工作台外壳：步骤条 + 引导卡 + 底部状态条，画布能力不做任何裁剪 -->
+      <StudioStepBar v-if="studioMode" :steps="STUDIO_STEPS" :done="studioDone" :current="studioStep" @jump="studioJump" />
+      <StudioGuide
+        v-if="studioMode"
+        :index="studioStep"
+        :total="STUDIO_STEPS.length"
+        :title="STUDIO_STEPS[studioStep].title"
+        :hint="STUDIO_STEPS[studioStep].hint"
+        :primary="STUDIO_STEPS[studioStep].primary"
+        :done="studioDone[studioStep]"
+        @primary="studioPrimary"
+        @prev="studioJump(studioStep - 1)"
+        @skip="studioJump(studioStep + 1)"
+        @canvas="toggleStudioMode"
+      />
+      <div v-if="studioMode" class="studio-status">
+        <span>已完成 {{ studioDoneCount }}/{{ STUDIO_STEPS.length }} 步</span>
+        <span>{{ nodes.length }} 个节点</span>
+        <span v-if="studioRunning">· 任务进行中 {{ studioRunning }}</span>
+        <span class="ss-mode">改动画布会自动更新步骤</span>
+      </div>
 
       <CanvasTaskCapsule :jobs="canvasJobs" @refresh="loadJobs" @insert="insertJob" @clear="clearFinishedJobs" />
 
@@ -999,6 +1024,9 @@ import CanvasMembersDialog from '@/components/canvas/CanvasMembersDialog.vue'
 import CloudCollabPanel from '@/components/canvas/CloudCollabPanel.vue'
 import CanvasTaskCapsule from '@/components/canvas/CanvasTaskCapsule.vue'
 import CanvasPresence from '@/components/canvas/CanvasPresence.vue'
+import StudioStepBar from '@/components/studio/StudioStepBar.vue'
+import StudioGuide from '@/components/studio/StudioGuide.vue'
+import { currentStudioStep, inferStudioDone, STUDIO_STEPS } from '@/components/studio/steps'
 import { ACTION_LABEL, type AgentAction } from '@/components/canvas/agent'
 import type { ContextItem } from '@/components/canvas/contextMenu'
 import {
@@ -8056,6 +8084,117 @@ function focusNode(nodeId: string) {
   searchQuery.value = ''
 }
 
+/* ---------- 剧集工作台（/studio/:canvasId）：七步引导，复用画布既有函数 ---------- */
+
+/** 路由决定外壳：/studio 是工作台，/canvas 是纯画布；同一组件、同一份数据，切换不重载。 */
+const studioMode = computed(() => route.name === 'studio')
+const studioDone = computed(() => inferStudioDone(nodes.value))
+const studioDoneCount = computed(() => studioDone.value.filter(Boolean).length)
+const studioRunning = computed(() => nodes.value.filter((node) => node.data?.status === 'RUNNING').length)
+const studioStep = ref(0)
+
+// 当前步做完自动进下一步；用户手动跳步不会被拽回，直到跳到的这一步也做完。
+watch(studioDone, (done) => {
+  if (studioMode.value && done[studioStep.value]) {
+    studioStep.value = currentStudioStep(done)
+  }
+})
+
+watch(studioMode, (on) => {
+  if (on) {
+    studioStep.value = currentStudioStep(studioDone.value)
+  }
+})
+
+function toggleStudioMode() {
+  router.replace(studioMode.value ? `/canvas/${canvasId.value}` : `/studio/${canvasId.value}`)
+}
+
+function studioJump(index: number) {
+  studioStep.value = Math.min(Math.max(index, 0), STUDIO_STEPS.length - 1)
+}
+
+/** 工作台产出的节点都带 studioRole：步骤推断与「哪些资产已确认」都靠它。 */
+function studioNode(role: string) {
+  return nodes.value.find((node) => node.data?.studioRole === role) ?? null
+}
+
+function studioScript() {
+  return nodes.value.find((node) => node.data?.type === 'SCRIPT') ?? null
+}
+
+/** 每步唯一的主按钮：只调画布既有函数，不另起一套逻辑。 */
+function studioPrimary() {
+  if (!ensureEditable()) {
+    return
+  }
+  const step = STUDIO_STEPS[studioStep.value].id
+  if (step === 'script') {
+    // 手动作的剧本节点（有文本的 TEXT）也认，不逼用户重开一个
+    const node = studioNode('script')
+      ?? nodes.value.find((item) => item.data?.type === 'TEXT' && String(item.data?.text ?? '').trim()) ?? null
+    if (node) {
+      focusNode(node.id)
+      return
+    }
+    const id = addNode('TEXT', { studioRole: 'script', title: '本集剧本' })
+    focusNode(id)
+    notify('剧本节点已建好：整段贴进去，不用排版', 'success')
+    return
+  }
+  if (step === 'assets') {
+    const node = studioNode('scene')
+    if (node) {
+      focusNode(node.id)
+      return
+    }
+    const id = addNode('TEXT', { studioRole: 'scene', title: '场次卡' })
+    focusNode(id)
+    notify('用「第1场 白天 内景」开头写场次，人物和场景从剧本里带出', 'info')
+    return
+  }
+  if (step === 'images') {
+    const node = studioNode('image')
+    if (node) {
+      void generate(node.id)
+    } else {
+      focusNode(addNode('IMAGE', { studioRole: 'image', title: '场景图' }))
+      notify('场景图节点已建好：写清空间、光线和机位，再点一次生成', 'info')
+    }
+    return
+  }
+  if (step === 'storyboard') {
+    const node = studioScript()
+    if (node) {
+      focusNode(node.id)
+    } else {
+      focusNode(addNode('SCRIPT', { studioRole: 'storyboard' }))
+      notify('分镜节点已建好：接上剧本和场景图，让模型一次产出镜头表', 'info')
+    }
+    return
+  }
+  // ⑤⑥⑦ 都以分镜节点的镜头表为输入
+  const script = studioScript()
+  if (!script || !script.data.shots?.length) {
+    notify('还没有镜头表：先完成第 4 步分镜', 'info')
+    studioJump(3)
+    return
+  }
+  if (step === 'stage' || step === 'whitemodel') {
+    runWorkflow(script.id)
+    return
+  }
+  const hasVideos = edges.value.some(
+    (edge) => edge.source === script.id && findNode(edge.target)?.data?.type === 'VIDEO'
+  )
+  if (hasVideos) {
+    void batchGenerate(script.id)
+  } else {
+    spawnBatch(script.id)
+    notify('已派生本场视频节点，检查参考后再点「全部生成」', 'success')
+  }
+}
+
 function toggleSearch() {
   searchOpen.value = !searchOpen.value
   if (searchOpen.value) {
@@ -9689,6 +9828,72 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   left: 50%;
   z-index: 20;
   transform: translateX(-50%);
+}
+
+/* 剧集工作台：画布与顶栏给右栏让位，底部让出状态条 */
+.is-studio .stage {
+  right: 320px;
+}
+
+.is-studio .topbar {
+  right: 332px;
+}
+
+.is-studio .dock-slot {
+  bottom: 42px;
+}
+
+.is-studio .zoom-slot {
+  bottom: 42px;
+}
+
+/* 任务胶囊在工作台模式下也要给右栏让位（它是子组件根节点，所以要 :deep） */
+.is-studio :deep(.task-capsule) {
+  right: 332px;
+}
+
+.studio-status {
+  position: absolute;
+  right: 320px;
+  bottom: 0;
+  left: 0;
+  z-index: 17;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 26px;
+  padding: 0 14px;
+  border-top: 1px solid var(--cv-divider);
+  background: var(--cv-canvas-deep);
+  color: var(--cv-muted);
+  font-size: 11.5px;
+}
+
+.studio-status .ss-mode {
+  margin-left: auto;
+  color: var(--cv-faint);
+}
+
+@media (max-width: 1180px) {
+  .is-studio .stage {
+    right: 260px;
+  }
+
+  .is-studio .topbar {
+    right: 272px;
+  }
+
+  .is-studio .dock-slot {
+    bottom: 42px;
+  }
+
+  .studio-status {
+    right: 260px;
+  }
+
+  .is-studio :deep(.task-capsule) {
+    right: 272px;
+  }
 }
 
 .dock-popover {

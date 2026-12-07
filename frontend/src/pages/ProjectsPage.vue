@@ -254,7 +254,7 @@ async function openProject(project: ProjectView) {
     const canvases = await projectApi.canvases(project.id)
     if (canvases.length === 0) {
       const created = await projectApi.createCanvas(project.id)
-      router.push(`/canvas/${created.id}`)
+      router.push(`/studio/${created.id}`)
       return
     }
     // 优先回到这个项目上次打开的画布；后端记录优先（换端口/重启不丢），
@@ -268,7 +268,8 @@ async function openProject(project: ProjectView) {
       }
     }
     const target = canvases.find((item) => item.id === lastCanvasId) ?? canvases[0]
-    router.push(`/canvas/${target.id}`)
+    // 继续制作进工作台：步骤从节点推断，自动停在上次没做完的那一步；要纯画布在工作台里一键切
+    router.push(`/studio/${target.id}`)
   } catch (e) {
     ElMessage.error(apiErrorMessage(e))
   }
@@ -280,11 +281,12 @@ async function createProject() {
   }
   creating.value = true
   try {
-    // 不弹框：用带时间的默认名直接建项目 + 一张画布，完成后立刻进入画布。
+    // 不弹框：用带时间的默认名直接建项目 + 一张画布。新建项目默认进工作台（七步引导），
+    // 老手可以在工作台里一键切回纯画布。
     const name = `新建项目 ${dayjs().format('MM-DD HH:mm')}`
     const created = await projectApi.create({ name })
     const target = await projectApi.createCanvas(created.id)
-    router.push(`/canvas/${target.id}`)
+    router.push(`/studio/${target.id}`)
   } catch (e) {
     ElMessage.error(apiErrorMessage(e))
   } finally {
