@@ -5542,11 +5542,16 @@ function collectContext(nodeId: string) {
   // 技能节点上的「补充本次任务要求」也要进请求：以前写了不生效，只在界面上看着像生效。
   // 资产图连着剧本技能节点，但剧本全文不能进图片提示词：只连链路，不搬正文
   const isStudioAsset = ['char', 'scene', 'prop'].includes(String(node.data.studioRole ?? ''))
+  const storyboardText = String(node.data.studioRole ?? '') === 'storyboard'
+  // 分镜节点的提示词框显示的是分镜结果；真正提交给模型的是 storyboardRequest（系统指令 + 本场剧本）
+  const basePrompt = storyboardText
+    ? String(node.data.storyboardRequest ?? node.data.prompt ?? '')
+    : String(node.data.prompt ?? '')
   const skillNote = isStudioAsset ? '' : String(skillNode?.data?.text ?? '').trim()
   const promptParts = [
     config?.prefix?.trim(),
     ...sceneDocBlocks(nodeId, node.data.type),
-    node.data.prompt?.trim(),
+    basePrompt.trim(),
     skillNote,
     config?.suffix?.trim()
   ].filter(Boolean) as string[]
@@ -5562,7 +5567,6 @@ function collectContext(nodeId: string) {
   // 只收「直接连线」的素材：递归上游会把上游节点的自己的参考素材也带进来
   // （例如 32-2 → 32-2-尾帧视频 → 生成节点，32-2 本身没连过来却被算成参考视频）。
   // 分镜脚本节点（SCRIPT）也收：文本任务要把场景图/角色图交给模型「看」，才有看图分镜。
-  const storyboardText = String(node.data.studioRole ?? '') === 'storyboard'
   if (['IMAGE', 'VIDEO', 'AUDIO'].includes(node.data.type) || node.data.type === 'SCRIPT' || storyboardText) {
     // 没有地址的媒体节点（产物被清空 / 云端还没同步回来）不算参考素材：跳过，
     // 不从列表里硬塞一条空项，也不因为它挡住整次生成。
@@ -5922,6 +5926,33 @@ function groupStoryboardShots(shots: ShotRow[]): ShotRow[][] {
   return groups
 }
 
+/** 分镜结果的可读提示词：每镜一段，显示在底部提示词框。 */
+function storyboardShotsText(shots: ShotRow[]): string {
+  return shots
+    .map((shot) => {
+      const lines = [
+        `镜头 ${shot.label ?? shot.no} · ${shot.duration} 秒 · ${shot.shotSize || '镜头'}`
+      ]
+      if (shot.description) {
+        lines.push(`画面：${shot.description}`)
+      }
+      if (shot.action) {
+        lines.push(`动作：${shot.action}`)
+      }
+      if (shot.dialogue) {
+        lines.push(`台词：${shot.dialogue}`)
+      }
+      if (shot.cameraMove || shot.camera) {
+        lines.push(`运镜：${shot.cameraMove || shot.camera}`)
+      }
+      if (shot.sound) {
+        lines.push(`声音：${shot.sound}`)
+      }
+      return lines.join('\n')
+    })
+    .join('\n\n')
+}
+
 /** 每个分镜文本节点下游的白膜占位：录完回填 url，第 6 步据此判断完成。 */
 function ensureWhiteModelNode(scriptNode: any) {
   const linked = edges.value
@@ -5987,7 +6018,7 @@ function layoutStoryboardBoards() {
  */
 function applyStoryboardGroups(node: any, parsed: StoryboardOutput) {
   if (!parsed.shots.length) {
-    node.data.text = String(node.data.prompt ?? '')
+    node.data.text = ''
     notify('分镜结果里没解析到镜头表：打开节点可看模型全文', 'error')
     return
   }
@@ -6042,8 +6073,9 @@ function applyStoryboardGroups(node: any, parsed: StoryboardOutput) {
           sceneName,
           shotGroup: index,
           title,
-          prompt: String(node.data.prompt ?? ''),
-          text: String(node.data.prompt ?? '')
+          prompt: '',
+          text: '',
+          storyboardRequest: node.data.storyboardRequest
         },
         { x: x + width / 2, y: y + height / 2 },
         { width, height }
@@ -6062,7 +6094,8 @@ function applyStoryboardGroups(node: any, parsed: StoryboardOutput) {
     target.data.storyboardDuration = group.duration
     target.data.shots = shots
     target.data.title = title
-    target.data.text = String(target.data.prompt ?? '')
+    target.data.prompt = storyboardShotsText(shots)
+    target.data.text = ''
     target.data.sceneName = sceneName
     if (group.stage3d) {
       target.data.stage3d = group.stage3d
@@ -8954,7 +8987,7 @@ function studioEnsureBoard(
   part: { no: number; title: string; text: string },
   heading: string
 ): any | null {
-  const prompt = `按下面这一场的剧本拆解分镜；场景与人物以连入的场景图为准。${studioShotBandHint()}\n\n${part.text}`
+  const request = `按下面这一场的剧本拆解分镜；场景与人物以连入的场景图为准。${studioShotBandHint()}\n\n${part.text}`
   const existed = studioBoardOf(chunkIndex, sceneIndex)
   if (existed) {
     // 正在跑的场不再提交第二个 job：旧 job 照样计费，两个结果还会互相覆盖
@@ -8962,11 +8995,9 @@ function studioEnsureBoard(
       ElMessage.info('这一场还在生成：等它完成，或先在节点上取消')
       return null
     }
-    // 重做要按当前剧本与档位重算：只写新建节点会让「改了档位再重做」看起来没生效
-    if (String(existed.data.prompt ?? '') !== prompt) {
-      existed.data.prompt = prompt
-      // 卡片正文显示提示词，不显示模型返回的 JSON
-      existed.data.text = prompt
+    // 重做要按当前剧本与档位重算请求；卡片/提示词框显示的是结果，不在这里覆盖
+    if (String(existed.data.storyboardRequest ?? '') !== request) {
+      existed.data.storyboardRequest = request
       commit()
     }
     // 换了分镜模型再点重做，要按新模型提交
@@ -9003,8 +9034,9 @@ function studioEnsureBoard(
       sceneId: `SC${String(part.no).padStart(3, '0')}`,
       sceneName: part.title || heading,
       title: `分镜 · ${heading}`,
-      prompt,
-      text: prompt,
+      prompt: '',
+      text: '',
+      storyboardRequest: request,
     },
     { x: left + width / 2, y: y + height / 2 },
     { width, height }

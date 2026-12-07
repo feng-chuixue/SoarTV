@@ -142,7 +142,7 @@
     <div v-if="type !== 'FRAME'" class="node-body" :class="{ 'no-pad': type === 'SCRIPT' || type === 'IMAGE' }">
       <!-- 文本 -->
       <textarea
-        v-if="type === 'TEXT'"
+        v-if="type === 'TEXT' && !isStoryboard"
         v-model="data.text"
         class="text-area nodrag nowheel"
         :placeholder="spec.placeholder"
@@ -688,6 +688,8 @@ const statusKey = computed(() => (props.data.status || 'IDLE').toLowerCase())
 const running = computed(() => props.data.status === 'RUNNING')
 /** 图片/视频/音频节点才盖生成遮罩；文本与脚本节点没有产物进度可看。 */
 const isMediaType = computed(() => ['IMAGE', 'VIDEO', 'AUDIO'].includes(String(props.data.type)))
+/** 分镜结果节点不在卡片上铺正文：分镜提示词看底部提示词框 */
+const isStoryboard = computed(() => String(props.data.studioRole ?? '') === 'storyboard')
 /** 环形进度的周长（r=18）。 */
 const RUN_RING = 2 * Math.PI * 18
 const runPercent = computed(() => Math.min(100, Math.max(3, Math.round(Number(props.data.progress) || 8))))
