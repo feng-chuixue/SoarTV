@@ -21,8 +21,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -54,8 +52,6 @@ public class CanvasExportService {
     private static final Set<String> LOCAL_PREFIXES = Set.of("/files/", "/uploads/");
     /** 单个外部素材的下载上限，防止把整个画布卡死。 */
     private static final long MAX_REMOTE_BYTES = 512L * 1024 * 1024;
-    private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmm")
-            .withZone(ZoneId.systemDefault());
 
     private final ProjectService projectService;
     private final FileStorageService storageService;
@@ -91,7 +87,8 @@ public class CanvasExportService {
         if (base.length() > 60) {
             base = base.substring(0, 60);
         }
-        return base + "-" + STAMP.format(Instant.now()) + ".soartv.zip";
+        // 文件名就是画布（节点）名，不拼时间戳：用户按名字找包更直观
+        return base + ".soartv.zip";
     }
 
     /**

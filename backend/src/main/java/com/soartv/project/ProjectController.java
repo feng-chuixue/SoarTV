@@ -249,7 +249,7 @@ public class ProjectController {
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_TYPE, "application/zip")
                 .header(HttpHeaders.CONTENT_DISPOSITION,
-                        "attachment; filename=\"canvas-export.zip\"; filename*=UTF-8''" + encoded)
+                        "attachment; filename=\"" + encoded + "\"; filename*=UTF-8''" + encoded)
                 .header(HttpHeaders.CACHE_CONTROL, "no-store")
                 .body(body);
     }
@@ -314,7 +314,7 @@ public class ProjectController {
                 .header(HttpHeaders.CONTENT_TYPE, "application/zip")
                 .header(HttpHeaders.CONTENT_LENGTH, String.valueOf(size))
                 .header(HttpHeaders.CONTENT_DISPOSITION,
-                        "attachment; filename=\"canvas-export.zip\"; filename*=UTF-8''" + encoded)
+                        "attachment; filename=\"" + encoded + "\"; filename*=UTF-8''" + encoded)
                 .header(HttpHeaders.CACHE_CONTROL, "no-store")
                 .body(body);
     }

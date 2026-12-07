@@ -80,7 +80,8 @@ export async function exportCanvasZip(
   if (!(blob instanceof Blob) || blob.size === 0) {
     throw new Error('导出失败：压缩包为空')
   }
-  downloadBlob(blob, `${safeFileName(canvasName)}-${new Date().toISOString().slice(0, 10)}.soartv.zip`)
+  // 文件名直接用画布（节点）名，不再拼日期：用户按名字找包，日期只会让名字变长
+  downloadBlob(blob, `${safeFileName(canvasName)}.soartv.zip`)
 }
 
 /** 把 axios 错误里被当成 blob 的 JSON 错误体读成一句话。 */
