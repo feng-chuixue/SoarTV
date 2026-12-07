@@ -1,5 +1,5 @@
 {
-  "version": "2.2.265",
-  "notes": "修复工作台模型列表为空；右键加技能/生成配置；工作流删除保护与连带清理",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.265.zip"
+  "version": "2.2.266",
+  "notes": "第1步剧本节点可重建；删剧本前确认并说明内容会一起删掉",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.266.zip"
 }

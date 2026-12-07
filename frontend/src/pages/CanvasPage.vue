@@ -4711,14 +4711,26 @@ function removeNode(nodeId: string) {
     ElMessage.warning(plan.blocked)
     return
   }
-  const drop = new Set([nodeId, ...(plan?.cascade ?? [])])
+  if (plan?.cascade.length) {
+    // 删剧本会连带删掉内容与版本记录，先说清楚再删
+    void ElMessageBox.confirm(
+      '删除剧本节点会把剧本正文和改稿记录一起删掉，之后需要重新粘贴。确定删除吗？',
+      '删除剧本节点',
+      { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning' }
+    )
+      .then(() => dropNodes(new Set([nodeId, ...plan.cascade])))
+      .catch(() => undefined)
+    return
+  }
+  dropNodes(new Set([nodeId, ...(plan?.cascade ?? [])]))
+}
+
+/** 真正从画布里摘掉一批节点（含连线），供删除路径共用。 */
+function dropNodes(drop: Set<string>) {
   nodes.value = nodes.value.filter((node) => !drop.has(node.id))
   edges.value = edges.value.filter((edge) => !drop.has(edge.source) && !drop.has(edge.target))
   selectedIds.value = selectedIds.value.filter((id) => !drop.has(id))
   commit()
-  if (plan?.cascade.length) {
-    notify('剧本删掉了，连带清掉了拆场结果', 'info')
-  }
 }
 
 function deleteSelection() {
@@ -4730,11 +4742,7 @@ function deleteSelection() {
     ElMessage.warning(plan.blocked)
     return
   }
-  const removing = new Set([...selectedIds.value, ...(plan?.cascade ?? [])])
-  nodes.value = nodes.value.filter((node) => !removing.has(node.id))
-  edges.value = edges.value.filter((edge) => !removing.has(edge.source) && !removing.has(edge.target))
-  selectedIds.value = []
-  commit()
+  dropNodes(new Set([...selectedIds.value, ...(plan?.cascade ?? [])]))
 }
 
 /**
@@ -8454,11 +8462,21 @@ function studioPrimary() {
   const step = STUDIO_STEPS[studioStep.value].id
   if (step === 'script') {
     const text = studioScriptDraft.value.trim()
+    let node = studioNode('script')
+    if (!node && !text) {
+      // 剧本节点被删掉后要能重建：先建一个空节点，用户再贴/导入
+      const created = studioCreateScriptNode()
+      if (!created) {
+        return
+      }
+      focusNode(created.id)
+      ElMessage.success('剧本节点已重建：把剧本贴进来，或点「导入剧本文件」')
+      return
+    }
     if (!text) {
       ElMessage.warning('先把这一集剧本贴进来')
       return
     }
-    let node = studioNode('script')
     if (!node) {
       const created = studioCreateScriptNode()
       if (!created) {
