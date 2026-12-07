@@ -686,6 +686,59 @@
           还没有可用的文本模型：先在「设置 → 默认模型」里连一个文本渠道。
         </p>
       </template>
+      <template v-else-if="studioStep === 2">
+        <div class="studio-kinds">
+          <label v-for="kind in studioKindRows" :key="kind.role" class="studio-kind">
+            <input
+              type="checkbox"
+              :checked="studioKinds[kind.role] !== false"
+              @change="studioKinds[kind.role] = ($event.target as HTMLInputElement).checked"
+            />
+            <span>{{ kind.label }}</span>
+            <em>{{ kind.total }}</em>
+          </label>
+        </div>
+        <label class="studio-field">
+          <span>图片模型</span>
+          <select v-model="studioImageModelId" class="studio-select">
+            <option v-for="item in studioImageModels" :key="item.id" :value="item.id">
+              {{ item.displayName || item.modelKey }}{{ item.channelName ? ` · ${item.channelName}` : '' }}{{ item.isDefault ? '（默认）' : '' }}
+            </option>
+          </select>
+        </label>
+        <p v-if="!studioImageModels.length" class="studio-tip">
+          没有可用的图片模型：先在「设置 → 默认模型」里连一个图片渠道。
+        </p>
+        <div class="studio-grid">
+          <label class="studio-field">
+            <span>画幅</span>
+            <select v-model="studioImageSize" class="studio-select">
+              <option value="1792x1024">16:9 横版</option>
+              <option value="1024x1792">9:16 竖版</option>
+              <option value="1024x1024">1:1 方形</option>
+            </select>
+          </label>
+          <label class="studio-field">
+            <span>清晰度</span>
+            <select v-model="studioImageQuality" class="studio-select">
+              <option value="1K">1K</option>
+              <option value="2K">2K</option>
+              <option value="4K">4K</option>
+            </select>
+          </label>
+        </div>
+        <label class="studio-field">
+          <span>统一前缀（可选）</span>
+          <input v-model="studioPromptPrefix" class="studio-input" placeholder="例如：电影感布光，" @keydown.stop />
+        </label>
+        <label class="studio-field">
+          <span>统一后缀（可选）</span>
+          <input v-model="studioPromptSuffix" class="studio-input" placeholder="例如：，中性浅灰背景" @keydown.stop />
+        </label>
+        <p class="studio-tip">
+          未勾选的类型本次不生成，也不会挡住第 3 步完成。
+        </p>
+      </template>
       <template v-else-if="studioStep === 1 && studioConflict">
         <div class="studio-conflict">
           <p class="studio-conflict-title">剧本里发现冲突，先改剧本</p>
@@ -8457,6 +8510,48 @@ const studioSelectedModel = computed(
   () => studioTextModels.value.find((item) => item.id === studioModelId.value) ?? null
 )
 
+/* ---- 第 3 步：出图参数（模型 / 画幅 / 清晰度 / 统一前后缀 / 生成哪几类） ---- */
+
+const STUDIO_ASSET_KINDS = [
+  { role: 'char', label: '人物' },
+  { role: 'scene', label: '场景' },
+  { role: 'prop', label: '道具' }
+] as const
+
+const studioImageModels = computed(() => modelsFor('IMAGE'))
+const studioImageModelId = ref<number | null>(null)
+const studioImageSize = ref('1792x1024')
+const studioImageQuality = ref('2K')
+const studioPromptPrefix = ref('')
+const studioPromptSuffix = ref('')
+const studioKinds = reactive<Record<string, boolean>>({ char: true, scene: true, prop: true })
+
+const studioKindRows = computed(() =>
+  STUDIO_ASSET_KINDS.map((kind) => ({
+    ...kind,
+    total: nodes.value.filter((node) => node.data?.studioRole === kind.role).length
+  }))
+)
+
+const studioImageSelectedModel = computed(
+  () => studioImageModels.value.find((item) => item.id === studioImageModelId.value) ?? null
+)
+
+watch(studioImageModels, (list) => {
+  if (studioImageModelId.value !== null && list.some((item) => item.id === studioImageModelId.value)) {
+    return
+  }
+  const preferred = list.find((item) => item.isDefault) ?? list[0]
+  studioImageModelId.value = preferred ? preferred.id : null
+}, { immediate: true })
+
+/** 进入工作台也把图片模型拉一次（第 3 步要用）。 */
+watch(studioMode, (on) => {
+  if (on) {
+    ensureModels('IMAGE')
+  }
+}, { immediate: true })
+
 watch([studioMode, studioStep], () => {
   if (studioMode.value && studioStep.value === 0) {
     syncStudioScriptDraft()
@@ -8639,7 +8734,33 @@ async function studioGenerateAssets() {
     studioJump(1)
     return
   }
-  const pending = targets.filter((node) => node.data?.status !== 'RUNNING' && !node.data?.url)
+  const picked = targets.filter((node) => studioKinds[String(node.data?.studioRole ?? '')] !== false)
+  if (!picked.length) {
+    ElMessage.warning('至少勾选一类资产再生成')
+    return
+  }
+  // 未勾选的类型标记为跳过，第 3 步的完成判定会放过它们
+  targets.forEach((node) => {
+    const on = studioKinds[String(node.data?.studioRole ?? '')] !== false
+    node.data.studioSkipped = on ? false : true
+  })
+  const prefix = studioPromptPrefix.value.trim()
+  const suffix = studioPromptSuffix.value.trim()
+  const model = studioImageSelectedModel.value
+  picked.forEach((node) => {
+    // 原始提示词只存一次：之后改前缀/后缀都从它重拼，不会越拼越长
+    if (!node.data.studioBasePrompt) {
+      node.data.studioBasePrompt = String(node.data.prompt ?? '')
+    }
+    node.data.prompt = [prefix, String(node.data.studioBasePrompt ?? ''), suffix].filter(Boolean).join('\n')
+    if (model) {
+      node.data.modelKey = model.modelKey
+    }
+    node.data.size = studioImageSize.value
+    node.data.quality = studioImageQuality.value
+  })
+  commit()
+  const pending = picked.filter((node) => node.data?.status !== 'RUNNING' && !node.data?.url)
   if (!pending.length) {
     notify('资产图都已经出好了', 'info')
     return
@@ -10434,6 +10555,58 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
 .studio-script-input:focus {
   border-color: var(--cv-accent-line);
   outline: none;
+}
+
+.studio-input {
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 8px;
+  background: var(--cv-surface);
+  color: var(--cv-text);
+  font-size: 12px;
+}
+
+.studio-input:focus {
+  border-color: var(--cv-accent-line);
+  outline: none;
+}
+
+.studio-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.studio-kinds {
+  display: flex;
+  gap: 8px;
+}
+
+.studio-kind {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 8px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 8px;
+  background: var(--cv-surface);
+  color: var(--cv-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.studio-kind input {
+  margin: 0;
+  accent-color: var(--cv-accent);
+}
+
+.studio-kind em {
+  margin-left: auto;
+  color: var(--cv-faint);
+  font-size: 11px;
+  font-style: normal;
 }
 
 .studio-field {

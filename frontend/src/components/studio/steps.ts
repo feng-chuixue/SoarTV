@@ -49,9 +49,9 @@ export function inferStudioDone(nodes: NodeLike[]): boolean[] {
     ),
     rows.some((d) => ['scene', 'char', 'prop'].includes(role(d))),
     (() => {
-      // 拆场出来的资产卡本身就是待生成图片的节点：全部出图才算这一步完成
+      // 拆场出来的资产卡本身就是待生成图片的节点：出图（或明确跳过）才算这一步完成
       const shots = rows.filter((d) => ['char', 'scene', 'prop', 'image'].includes(role(d)))
-      return shots.length > 0 && shots.every((d) => url(d) !== '')
+      return shots.length > 0 && shots.every((d) => url(d) !== '' || d.studioSkipped === true)
     })(),
     rows.some((d) => d.type === 'SCRIPT' && Array.isArray(d.shots) && d.shots.length > 0),
     rows.some((d) => d.type === 'STAGE3D' && Array.isArray((d.stage3d as { objects?: unknown[] } | undefined)?.objects)
