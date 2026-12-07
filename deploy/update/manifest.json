@@ -1,5 +1,5 @@
 {
-  "version": "2.2.272",
-  "notes": "修复打组后提示词条/截取条/聚焦等定位偏移：统一按绝对坐标计算",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.272.zip"
+  "version": "2.2.273",
+  "notes": "进入画布默认纯画布；工作流画布自动切到工作台，并记住用户选的模式",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.273.zip"
 }

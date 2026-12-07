@@ -2444,6 +2444,8 @@ async function load() {
       }
     }, 260)
   }
+  // 载入完成后再决定外壳：纯画布是默认，工作流画布自动进工作台
+  applyInitialCanvasMode()
   // 刷新/重新进入画布时，轮询定时器是内存态、不会随画布恢复。
   // 把持久化的 RUNNING 节点按后端 job 真实状态对账，避免"生成成功却一直转圈"。
   void reconcileRunningJobs()
@@ -8260,8 +8262,48 @@ watch(studioMode, (on) => {
   }
 }, { immediate: true })
 
+const canvasModeKey = () => `soartv.canvasMode.${canvasId.value}`
+
+/** 用户手动选过「画布模式」就一直保持；没选过则由画布本身决定。 */
+function rememberCanvasMode(mode: 'studio' | 'canvas') {
+  try {
+    localStorage.setItem(canvasModeKey(), mode)
+  } catch {
+    // 隐私模式写不进去就算了，下次按画布内容推断
+  }
+}
+
+let modeCheckedFor = -1
+
+/**
+ * 进入画布默认纯画布：只有当这张画布是工作流（存在 studioRole 节点），
+ * 或用户上次显式停在工作流模式时，才自动切到 /studio。
+ */
+function applyInitialCanvasMode() {
+  if (route.name !== 'canvas' || modeCheckedFor === canvasId.value) {
+    return
+  }
+  modeCheckedFor = canvasId.value
+  let remembered = ''
+  try {
+    remembered = localStorage.getItem(canvasModeKey()) ?? ''
+  } catch {
+    remembered = ''
+  }
+  if (remembered === 'canvas') {
+    return
+  }
+  const isStudio = nodes.value.some((node) => !!node.data?.studioRole)
+  if (remembered === 'studio' || isStudio) {
+    modeCheckedFor = canvasId.value
+    router.replace(`/studio/${canvasId.value}`)
+  }
+}
+
 function toggleStudioMode() {
-  router.replace(studioMode.value ? `/canvas/${canvasId.value}` : `/studio/${canvasId.value}`)
+  const next = studioMode.value ? 'canvas' : 'studio'
+  rememberCanvasMode(next)
+  router.replace(next === 'studio' ? `/studio/${canvasId.value}` : `/canvas/${canvasId.value}`)
 }
 
 /** 引导卡里的「工作流模式 / 画布模式」切换：同一份画布数据，只换外壳。 */
