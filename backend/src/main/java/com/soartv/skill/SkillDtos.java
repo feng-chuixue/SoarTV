@@ -33,4 +33,9 @@ public final class SkillDtos {
 
     public record ContentRequest(String contentMd, String changelog) {
     }
+
+    /** 导入本地 Markdown 技能：内容直接作为一个私有技能的版本落库并自动安装。 */
+    public record ImportRequest(String name, String summary, String category, String version,
+                                String contentMd, Boolean updateIfExists) {
+    }
 }

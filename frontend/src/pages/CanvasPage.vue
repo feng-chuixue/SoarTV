@@ -350,6 +350,8 @@
         :project-id="projectId ?? undefined"
         :storyboard="stage3dStoryboard"
         :initial="stage3dInitial"
+        :script="stage3dRender"
+        :auto-record="stage3dAutoRecord"
         @close="closeStage3D"
         @save="saveStage3D"
         @capture="insertStageCapture"
@@ -994,6 +996,9 @@ import {
   type CanvasActions,
   type CanvasNodeData,
   type MediaVersion,
+  type RenderCamera,
+  type RenderScript,
+  type RenderShot,
   type ShotRow
 } from '@/components/canvas/actions'
 import { capabilityOf, COLOR_FOR_TYPE, isNodeKind, NODE_KINDS, specOf, type NodeKind } from '@/components/canvas/nodeRegistry'
@@ -4997,6 +5002,22 @@ function dropReferencesWithoutUrl(node: Node) {
   }
 }
 
+/**
+ * 分镜节点的文字上游：把直连的 TEXT 节点正文拼成【场景要素】块，放在剧本前面。
+ *
+ * <p>场景图只是视觉依据（空间长什么样），场景图要素/空间骨架是文字依据（方位、锚点、坐标）。
+ * 两份一起进请求，模型才不用从图里猜尺度，也不至于另编一套坐标。
+ * 节点标题会当块名（例如「场景要素 · 维修间」），没标题时用「场景要素」。
+ */
+function sceneDocBlocks(nodeId: string, type: string): string[] {
+  if (type !== 'SCRIPT') {
+    return []
+  }
+  return directUpstreamNodes(nodeId)
+    .filter((item) => item.data?.type === 'TEXT' && String(item.data.text ?? '').trim())
+    .map((item) => `【${item.data.title || '场景要素'}】\n${String(item.data.text).trim()}`)
+}
+
 /** 把上游「生成配置」「技能」节点合并进来，让连线真正影响生成参数。 */
 function collectContext(nodeId: string) {
   const node = findNode(nodeId)!
@@ -5005,7 +5026,13 @@ function collectContext(nodeId: string) {
     | { size?: string; duration?: string; negativePrompt?: string; suffix?: string }
     | undefined
   const skillNode = ups.find((item) => item.data.type === 'SKILL')
-  const promptParts = [node.data.prompt?.trim(), config?.suffix?.trim()].filter(Boolean) as string[]
+  // 分镜节点还要带上「场景要素」：上游文本节点给出方位、锚点与坐标，
+  // 和场景图（视觉依据）一起给模型，才算拿到同一套空间，摆位与分镜才不各说各话。
+  const promptParts = [
+    ...sceneDocBlocks(nodeId, node.data.type),
+    node.data.prompt?.trim(),
+    config?.suffix?.trim()
+  ].filter(Boolean) as string[]
   const params: Record<string, unknown> = { ...buildParams(node.data) }
   if (config?.size && node.data.type !== 'AUDIO' && node.data.type !== 'TEXT') {
     params.size = config.size
@@ -5020,11 +5047,14 @@ function collectContext(nodeId: string) {
   // 之前只收图片和视频，音频连线被丢掉，模型拿不到参考音频。
   // 只收「直接连线」的素材：递归上游会把上游节点的自己的参考素材也带进来
   // （例如 32-2 → 32-2-尾帧视频 → 生成节点，32-2 本身没连过来却被算成参考视频）。
-  if (['IMAGE', 'VIDEO', 'AUDIO'].includes(node.data.type)) {
+  // 分镜脚本节点（SCRIPT）也收：文本任务要把场景图/角色图交给模型「看」，才有看图分镜。
+  if (['IMAGE', 'VIDEO', 'AUDIO'].includes(node.data.type) || node.data.type === 'SCRIPT') {
     // 没有地址的媒体节点（产物被清空 / 云端还没同步回来）不算参考素材：跳过，
     // 不从列表里硬塞一条空项，也不因为它挡住整次生成。
+    // 文本任务只收图片：视频/音频在对话接口里没有对应结构，后端也会忽略。
+    const wanted = node.data.type === 'SCRIPT' ? ['IMAGE'] : ['IMAGE', 'VIDEO', 'AUDIO']
     const linked = directUpstreamNodes(nodeId)
-      .filter((item) => ['IMAGE', 'VIDEO', 'AUDIO'].includes(item.data.type) && item.data.url)
+      .filter((item) => wanted.includes(item.data.type) && item.data.url)
       .map((item) => ({ url: item.data.url as string, type: item.data.type, name: item.data.title || '' }))
     if (linked.length) {
       const merged = new Map<string, { url: string; type?: string; name?: string }>()
@@ -5308,10 +5338,30 @@ function applyResult(node: any, job: JobView) {
     fitNodeToMedia(node.id)
   }
   if (node.data.type === 'SCRIPT' && job.resultText) {
-    const shots = parseShots(job.resultText)
-    if (shots.length) {
-      node.data.shots = shots
+    const parsed = parseStoryboard(job.resultText)
+    if (parsed.shots.length) {
+      node.data.shots = parsed.shots
       node.data.title = node.data.title || '分镜脚本'
+    }
+    if (parsed.sceneId) {
+      node.data.sceneId = parsed.sceneId
+    }
+    if (parsed.sceneName) {
+      node.data.sceneName = parsed.sceneName
+    }
+    if (parsed.layout) {
+      node.data.layout = parsed.layout
+    }
+    if (parsed.render) {
+      node.data.render = parsed.render
+    }
+    if (parsed.notes) {
+      node.data.notes = parsed.notes
+    }
+    // 分镜带出了导演台脚本/空间骨架：自动建一个已摆好的导演台节点，人只需微调
+    if (parsed.stage3d) {
+      node.data.stage3d = parsed.stage3d
+      ensureStage3DNode(node.id, parsed.stage3d, parsed.sceneName)
     }
   }
   ElMessage.success('生成完成')
@@ -5319,32 +5369,282 @@ function applyResult(node: any, job: JobView) {
   loadJobs()
 }
 
-/** 从模型输出里抠出分镜数组，容忍 ``` 包裹、字段别名与多余说明。 */
-function parseShots(text: string): ShotRow[] {
-  const start = text.indexOf('[')
-  const end = text.lastIndexOf(']')
-  if (start < 0 || end <= start) {
-    return []
+/**
+ * 一次分镜解析的全部产出：镜头表 + 导演台场景 + 白膜脚本 + 场次与空间骨架。
+ * 兼容旧版：只有 shots，其余为 null。
+ */
+interface StoryboardOutput {
+  shots: ShotRow[]
+  stage3d: Stage3DData | null
+  render: RenderScript | null
+  layout: Record<string, unknown> | null
+  notes: string
+  sceneId?: string
+  sceneName?: string
+}
+
+/**
+ * 从模型输出里抠出分镜：优先读 v2 的整对象契约（scene/layout/shots/stage3d/render），
+ * 兜底读旧版的裸数组。容忍 ``` 包裹、字段别名与多余说明。
+ *
+ * <p>v2 契约见 docs/storyboard-pipeline-plan.md：一次输出就能带出镜头表、导演台摆位脚本
+ * 与白膜录制脚本，前端据此自动建导演台、自动录白膜、批量派生视频节点。
+ */
+function parseStoryboard(text: string): StoryboardOutput {
+  const empty: StoryboardOutput = { shots: [], stage3d: null, render: null, layout: null, notes: '' }
+  // 优先只解析 ```json 代码块里的内容：模型偶尔在 JSON 前后夹说明，直接把整段当 JSON 会解析失败
+  const fenced = /```[a-zA-Z]*\s*([\s\S]*?)```/.exec(text)
+  const body = fenced?.[1]?.trim() || text
+  const objectText = sliceBetween(body, '{', '}')
+  if (objectText) {
+    try {
+      const root = JSON.parse(objectText) as Record<string, unknown>
+      if (root && typeof root === 'object' && Array.isArray(root.shots)) {
+        return storyboardFromV2(root)
+      }
+    } catch {
+      // 不是合法对象：继续按旧版数组兜底
+    }
+  }
+  const arrayText = sliceBetween(body, '[', ']')
+  if (!arrayText) {
+    return empty
   }
   try {
-    const rows = JSON.parse(text.slice(start, end + 1)) as Array<Record<string, any>>
+    const rows = JSON.parse(arrayText) as Array<Record<string, unknown>>
     if (!Array.isArray(rows)) {
-      return []
+      return empty
     }
-    return rows.slice(0, 24).map((row, index) => ({
-      id: `shot-${Date.now().toString(36)}-${index}`,
-      no: Number(row.shotNumber ?? row.no ?? index + 1),
-      duration: Number(row.durationSeconds ?? row.duration ?? 5),
-      shotSize: String(row.shotSize ?? row.size ?? ''),
-      description: String(row.plotDescription ?? row.description ?? ''),
-      dialogue: String(row.dialogue ?? row.audio ?? ''),
-      camera: String(row.camera ?? row.motion ?? ''),
-      imagePrompt: String(row.imageGenerationPrompt ?? row.imagePrompt ?? row.plotDescription ?? ''),
-      videoPrompt: String(row.videoMotionPrompt ?? row.videoPrompt ?? '')
-    }))
+    return { ...empty, shots: rows.slice(0, MAX_SHOTS).map((row, index) => toShotRow(row, index)) }
   } catch {
-    return []
+    return empty
   }
+}
+
+/** 单场最多解析的镜头数：再多就得按场拆分（录制太长、画布节点太多）。 */
+const MAX_SHOTS = 24
+
+function sliceBetween(text: string, open: string, close: string): string | null {
+  const start = text.indexOf(open)
+  const end = text.lastIndexOf(close)
+  return start >= 0 && end > start ? text.slice(start, end + 1) : null
+}
+
+function toShotRow(row: Record<string, unknown>, index: number): ShotRow {
+  const stage = toRenderCamera(row.stage)
+  const refs = Array.isArray(row.refs)
+    ? (row.refs as unknown[]).map((item) => Number(item)).filter((item) => Number.isFinite(item))
+    : undefined
+  return {
+    id: `shot-${Date.now().toString(36)}-${index}`,
+    no: Number(row.shotNumber ?? row.no ?? index + 1),
+    duration: Number(row.durationSeconds ?? row.duration ?? 5),
+    shotSize: String(row.shotSize ?? row.size ?? ''),
+    description: String(row.plotDescription ?? row.description ?? ''),
+    dialogue: String(row.dialogue ?? row.audio ?? ''),
+    camera: String(row.camera ?? row.cameraMove ?? row.motion ?? ''),
+    cameraMove: String(row.cameraMove ?? row.camera ?? row.motion ?? ''),
+    imagePrompt: String(row.imageGenerationPrompt ?? row.imagePrompt ?? row.plotDescription ?? row.description ?? ''),
+    videoPrompt: String(row.videoMotionPrompt ?? row.videoPrompt ?? ''),
+    frame: row.frame == null ? undefined : String(row.frame),
+    action: row.action == null ? undefined : String(row.action),
+    sound: row.sound == null ? undefined : String(row.sound),
+    refs,
+    stage: stage ?? undefined
+  }
+}
+
+function toRenderCamera(value: unknown): RenderCamera | null {
+  if (!value || typeof value !== 'object') {
+    return null
+  }
+  const row = value as Record<string, unknown>
+  const position = toVec3(row.position)
+  const target = toVec3(row.target)
+  if (!position || !target) {
+    return null
+  }
+  return { position, target, fov: clampFov(Number(row.fov ?? 40)) }
+}
+
+function toVec3(value: unknown): [number, number, number] | null {
+  if (!Array.isArray(value) || value.length < 3) {
+    return null
+  }
+  const out = value.slice(0, 3).map((item) => Number(item))
+  return out.every((item) => Number.isFinite(item)) ? (out as [number, number, number]) : null
+}
+
+function clampFov(value: number): number {
+  return Number.isFinite(value) ? Math.min(120, Math.max(8, value)) : 40
+}
+
+function storyboardFromV2(root: Record<string, unknown>): StoryboardOutput {
+  const scene = (root.scene ?? {}) as Record<string, unknown>
+  const shots = (root.shots as Array<Record<string, unknown>>).slice(0, MAX_SHOTS).map((row, index) => toShotRow(row, index))
+  const layout = (root.layout && typeof root.layout === 'object' ? root.layout : null) as Record<string, unknown> | null
+  const stage3d = toStage3D(root.stage3d) ?? (layout ? layoutToStage3D(layout, shots) : null)
+  const render = toRenderScript(root.render, shots)
+  return {
+    shots,
+    stage3d,
+    render,
+    layout,
+    notes: String(root.notes ?? ''),
+    sceneId: scene.id == null ? '' : String(scene.id),
+    sceneName: scene.name == null ? '' : String(scene.name)
+  }
+}
+
+function toStage3D(value: unknown): Stage3DData | null {
+  if (!value || typeof value !== 'object') {
+    return null
+  }
+  const row = value as Record<string, unknown>
+  if (!Array.isArray(row.objects) || !Array.isArray(row.shots)) {
+    return null
+  }
+  return {
+    objects: row.objects as Stage3DData['objects'],
+    shots: (row.shots as Array<Record<string, unknown>>).map((item, index) => {
+      const position = toVec3(item.position)
+      const target = toVec3(item.target)
+      if (!position || !target) {
+        return null
+      }
+      return {
+        id: String(item.id ?? `s${index + 1}`),
+        name: String(item.name ?? `镜头${index + 1}`),
+        position,
+        target,
+        fov: clampFov(Number(item.fov ?? 40))
+      }
+    }).filter((item): item is Stage3DData['shots'][number] => !!item),
+    camera: toRenderCamera(row.camera) ?? { position: [0, 1.6, 5], target: [0, 1, 0], fov: 40 }
+  }
+}
+
+/** 白膜脚本：缺 from/to 的镜头用该镜 stage 补；holdMs 缺省由镜头时长换算。 */
+function toRenderScript(value: unknown, shots: ShotRow[]): RenderScript | null {
+  if (!value || typeof value !== 'object') {
+    return null
+  }
+  const row = value as Record<string, unknown>
+  const list = Array.isArray(row.shots) ? (row.shots as Array<Record<string, unknown>>) : []
+  if (!list.length) {
+    return null
+  }
+  const mapped: RenderShot[] = []
+  for (const item of list) {
+    const no = Number(item.no ?? mapped.length + 1)
+    const fallback = shots.find((shot) => shot.no === no)?.stage ?? null
+    const from = toRenderCamera(item.from) ?? fallback
+    const to = toRenderCamera(item.to) ?? from
+    if (!from || !to) {
+      continue
+    }
+    const shot = shots.find((entry) => entry.no === no)
+    const holdMs = Number(item.holdMs ?? (shot ? shot.duration * 1000 : 1600))
+    mapped.push({ no, holdMs: Math.max(200, Math.round(Number.isFinite(holdMs) ? holdMs : 1600)), from, to })
+  }
+  if (!mapped.length) {
+    return null
+  }
+  return {
+    fps: Number(row.fps ?? 30),
+    aspect: row.aspect == null ? undefined : String(row.aspect),
+    width: Number(row.width ?? 1280),
+    height: Number(row.height ?? 720),
+    showGround: row.showGround !== false,
+    showBones: row.showBones === true,
+    shots: mapped
+  }
+}
+
+/** 场景体块的默认尺寸（模型只给坐标时用它补齐，导演台里才看得见东西）。 */
+const PROP_DEFAULT_SCALE: Record<string, [number, number, number]> = {
+  wall: [6, 3, 0.2],
+  door: [1, 2.2, 0.2],
+  window: [1.6, 1.2, 0.1],
+  desk: [1.6, 0.8, 0.8],
+  bed: [1.5, 0.5, 2],
+  car: [2, 1.4, 4.2]
+}
+
+/**
+ * 空间骨架 → 导演台场景：与 Stage3DData 同构，零翻译。
+ *
+ * <p>人物位置优先用语义方位 { anchor, side, dist, facing }；只有缺锚点时退回原点，
+ * 并在导播台里由人微调——绝不让模型直接编绝对坐标（坐标幻觉会摆得离谱）。
+ */
+function layoutToStage3D(layout: Record<string, unknown>, shots: ShotRow[]): Stage3DData {
+  const anchors = Array.isArray(layout.anchors) ? (layout.anchors as Array<Record<string, unknown>>) : []
+  const anchorPoint = (id: string): [number, number, number] | null => {
+    const found = anchors.find((item) => String(item.id ?? '') === id)
+    return found ? toVec3(found.position) : null
+  }
+  const objects: Stage3DData['objects'] = []
+  const props = Array.isArray(layout.props) ? (layout.props as Array<Record<string, unknown>>) : []
+  for (const item of props) {
+    const position = toVec3(item.position)
+    const prop = String(item.prop ?? '')
+    if (!position || !prop) {
+      continue
+    }
+    objects.push({
+      kind: 'prop',
+      prop,
+      position,
+      rotation: toVec3(item.rotation) ?? [0, 0, 0],
+      scale: toVec3(item.scale) ?? PROP_DEFAULT_SCALE[prop] ?? [1, 1, 1],
+      color: String(item.color ?? '#6f7682')
+    })
+  }
+  const people = Array.isArray(layout.people) ? (layout.people as Array<Record<string, unknown>>) : []
+  for (const item of people) {
+    const explicit = toVec3(item.position)
+    const place = (item.place ?? {}) as Record<string, unknown>
+    const position = explicit ?? resolvePlacement(anchorPoint(String(place.anchor ?? '')), place)
+    objects.push({
+      kind: 'person',
+      name: String(item.name ?? '角色'),
+      gender: item.gender === 'female' ? 'female' : 'male',
+      pose: String(item.pose ?? 'stand'),
+      position,
+      // 语义方位里的 facing=center 表示面朝场景中心，其余保持 0 度
+      rotation: [0, place.facing === 'center' ? Math.PI : 0, 0],
+      scale: [1, 1, 1],
+      color: String(item.color ?? '#6a7080')
+    })
+  }
+  // 机位：v2 的 shots[].stage 已经带着每镜坐标，直接进机位库
+  const stageShots = shots
+    .filter((shot) => !!shot.stage)
+    .map((shot) => ({
+      id: `s${shot.no}`,
+      name: `镜头${String(shot.no).padStart(2, '0')}`,
+      position: shot.stage!.position,
+      target: shot.stage!.target,
+      fov: clampFov(shot.stage!.fov)
+    }))
+  return {
+    objects,
+    shots: stageShots,
+    camera: toRenderCamera(layout.cameraDefault) ?? { position: [0, 1.6, 5], target: [0, 1, 0], fov: 40 }
+  }
+}
+
+/** 语义方位 → 绝对坐标：锚点旁 side 左右偏、dist 前后退，都为 0 就站在锚点旁。 */
+function resolvePlacement(
+  anchor: [number, number, number] | null,
+  place: Record<string, unknown>
+): [number, number, number] {
+  const base = anchor ?? [0, 0, 0]
+  const dist = Number(place.dist ?? 0)
+  const side = String(place.side ?? 'center')
+  const lateral = side === 'left' ? -1.2 : side === 'right' ? 1.2 : 0
+  const depth = Number.isFinite(dist) && dist !== 0 ? dist : 1.2
+  return [base[0] + lateral, base[1], base[2] + depth]
 }
 
 function stopPolling(nodeId: string) {
@@ -5388,6 +5688,222 @@ function cancelRun(nodeId: string) {
 }
 
 /* ---------- 分镜派生 ---------- */
+
+/** 分镜节点对应的导演台节点：一个分镜只建一个，重新生成分镜时覆盖脚本（不重复建）。 */
+function stageNodeFor(scriptId: string): Node | null {
+  return (
+    nodes.value.find(
+      (item) => item.data?.type === 'STAGE3D' && item.data?.scriptNodeId === scriptId
+    ) ?? null
+  )
+}
+
+/**
+ * 把分镜产出的导演台脚本落到一个 STAGE3D 节点上。
+ * 已有就覆盖场景（重新跑分镜要跟着更新），没有就新建并连线。
+ */
+function ensureStage3DNode(scriptId: string, stage3d: Stage3DData, sceneName?: string): Node | null {
+  const script = findNode(scriptId)
+  if (!script) {
+    return null
+  }
+  const existing = stageNodeFor(scriptId)
+  if (existing) {
+    existing.data.stage3d = { ...stage3d }
+    return existing
+  }
+  const size = nodeSize(script)
+  const origin = absPos(script)
+  const id = addNode(
+    'STAGE3D',
+    {
+      title: `导演台 · ${sceneName || '本场'}`,
+      stage3d: { ...stage3d },
+      scriptNodeId: scriptId
+    },
+    { x: origin.x + size.width + 96, y: origin.y }
+  )
+  edges.value.push({ id: edgeId(), source: scriptId, target: id, ...EDGE_STYLE })
+  commit()
+  return findNode(id)
+}
+
+/** 批量派生铺节点的网格参数：每行 4 个，按视频节点尺寸留出间距。 */
+const BATCH_COLUMNS = 4
+const BATCH_GAP = 48
+
+/**
+ * 批量派生：一场的所有镜头各建一个视频节点。
+ *
+ * <p>参考分配顺序与提示词里的编号一致：**白膜首帧 → 角色/场景图**；只提交原始素材地址
+ * （asset.url / node.data.url），不提交转码/缩略图派生地址。
+ * <p>建完**不自动提交**：由用户点「批量生成」再串行排队，避免一次误点烧掉整场。
+ */
+function spawnBatch(nodeId: string) {
+  const script = findNode(nodeId)
+  const shots: ShotRow[] = script?.data?.shots ?? []
+  if (!script || !shots.length) {
+    notify('还没有镜头：先跑一次分镜生成，或手动补镜头', 'info')
+    return
+  }
+  const size = nodeSize(script)
+  const spec = specOf('VIDEO')
+  const stepX = spec.size.width + BATCH_GAP
+  const stepY = spec.size.height + BATCH_GAP
+  // 起点用绝对坐标：分镜节点可能被放进 FRAME 背板里，position 是相对背板的
+  const origin = absPos(script)
+  const startX = origin.x + size.width + 120
+  const startY = origin.y
+  const stills: Array<{ no: number; assetId: number; url: string }> =
+    (script.data.whiteModel?.stills as Array<{ no: number; assetId: number; url: string }> | undefined) ?? []
+  // 上游连线上的图片（场景图 / 角色三视图）作为一致性参考；顺序按连线先后
+  const upstreamImages = directUpstreamNodes(nodeId).filter(
+    (item) => item.data?.type === 'IMAGE' && item.data.url
+  )
+  const config = upstreamNodes(nodeId).find((item) => item.data?.type === 'CONFIG')?.data?.config as
+    | { size?: string; duration?: string; negativePrompt?: string }
+    | undefined
+  const created: string[] = []
+  shots.forEach((shot, index) => {
+    const references: Array<{ id: string; type: string; url: string; name: string }> = []
+    const seen = new Set<string>()
+    const push = (url: string, type: string, name: string) => {
+      if (!url || seen.has(url)) {
+        return
+      }
+      seen.add(url)
+      references.push({ id: `ref-${Date.now().toString(36)}-${references.length}`, type, url, name })
+    }
+    // 1. 白膜首帧（首选）：每镜机位截图，画面构图与导演台一致
+    const still = stills.find((item) => Number(item.no) === Number(shot.no))
+    if (still?.url) {
+      push(still.url, 'IMAGE', `镜头${String(shot.no).padStart(2, '0')} 首帧`)
+    }
+    // 2. 角色图 / 场景图
+    for (const image of upstreamImages) {
+      push(String(image.data.url), 'IMAGE', String(image.data.title || '参考图'))
+    }
+    const row = Math.floor(index / BATCH_COLUMNS)
+    const col = index % BATCH_COLUMNS
+    const id = addNode(
+      'VIDEO',
+      {
+        title: `${String(shot.no).padStart(2, '0')} · ${shot.shotSize || '镜头'}`,
+        prompt: shot.videoPrompt || shot.description || '',
+        promptOpen: false,
+        duration: String(Math.max(1, Math.round(Number(shot.duration) || 5))),
+        negativePrompt: config?.negativePrompt || '',
+        ...(config?.size ? { size: config.size } : {}),
+        references
+      },
+      { x: startX + col * stepX, y: startY + row * stepY }
+    )
+    edges.value.push({ id: edgeId(), source: nodeId, target: id, ...EDGE_STYLE })
+    created.push(id)
+  })
+  const frameId = wrapNodesInFrame(created, `${script.data.sceneName || '本场'} · 镜头`)
+  commit()
+  ElMessage.success(
+    `已派生 ${created.length} 个视频节点（还没提交）${frameId ? '，已放进场次背板' : ''}：检查参考与参数后点「批量生成」`
+  )
+}
+
+/**
+ * 把一批节点包进 FRAME 背板（与「打组」同一套坐标转换）。
+ * 拖动背板可整组移动，一场的镜头不会散落四处。
+ */
+function wrapNodesInFrame(ids: string[], title: string): string | null {
+  const members = nodes.value.filter((node) => ids.includes(node.id) && node.type !== 'FRAME')
+  if (members.length < 2) {
+    return null
+  }
+  const boxes = members.map((node) => {
+    const size = nodeSize(node)
+    const point = absPos(node)
+    return { node, x: point.x, y: point.y, w: size.width, h: size.height }
+  })
+  const pad = 28
+  const titleSpace = 40
+  const minX = Math.min(...boxes.map((box) => box.x)) - pad
+  const minY = Math.min(...boxes.map((box) => box.y)) - titleSpace
+  const maxX = Math.max(...boxes.map((box) => box.x + box.w)) + pad
+  const maxY = Math.max(...boxes.map((box) => box.y + box.h)) + pad
+  const id = `frame-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`
+  for (const box of boxes) {
+    box.node.data.parentNode = id
+    box.node.position.x -= minX
+    box.node.position.y -= minY
+  }
+  nodes.value.push({
+    id,
+    type: 'FRAME',
+    position: { x: minX, y: minY },
+    style: { width: `${maxX - minX}px`, height: `${maxY - minY}px` },
+    data: { ...defaultData('FRAME'), title }
+  })
+  return id
+}
+
+/** 批量生成：下游视频节点按并发 2 提交，已在生成中的跳过。 */
+async function batchGenerate(nodeId: string) {
+  const targets = edges.value
+    .filter((edge) => edge.source === nodeId)
+    .map((edge) => findNode(edge.target))
+    .filter((node): node is Node => !!node && node.data?.type === 'VIDEO')
+  const pending = targets.filter((node) => node.data?.status !== 'RUNNING' && node.data?.status !== 'DONE')
+  if (!pending.length) {
+    notify(targets.length ? '下游视频节点都已生成' : '下游还没有视频节点：先点「批量派生」', 'info')
+    return
+  }
+  ElMessage.info(`开始批量生成 ${pending.length} 个视频，并发 2`)
+  const queue = [...pending]
+  const worker = async () => {
+    while (queue.length) {
+      const next = queue.shift()
+      if (!next) {
+        return
+      }
+      await generate(next.id)
+    }
+  }
+  await Promise.all([worker(), worker()])
+  loadJobs()
+}
+
+/** 工作流目标：录完白膜后自动批量派生。 */
+const stage3dWorkflowScript = ref<string | null>(null)
+
+/**
+ * 工作流：分镜 → 导演台 → 自动录白膜（整场视频 + 每镜首帧）→ 批量派生视频节点。
+ * 中途任何一步都可以由人接手：手动拖机位后重录、手动改参考、手动提交。
+ */
+function runWorkflow(nodeId: string) {
+  const script = findNode(nodeId)
+  const shots = script?.data?.shots ?? []
+  if (!script || !shots.length) {
+    notify('还没有镜头：先让分镜模型产出镜头表', 'info')
+    return
+  }
+  const stage = script.data.stage3d as Stage3DData | undefined
+  if (!stage || (!stage.objects?.length && !stage.shots?.length)) {
+    notify('这次分镜没带导演台脚本：已打开空白导演台，摆好机位后可手动录制', 'info')
+    stage3dNodeId.value = nodeId
+    stage3dAutoRecord.value = false
+    stage3dOpen.value = true
+    return
+  }
+  const stageNode = ensureStage3DNode(nodeId, stage, script.data.sceneName as string | undefined)
+  if (!stageNode) {
+    return
+  }
+  stage3dWorkflowScript.value = nodeId
+  stageRecordScriptId.value = nodeId
+  stageRecordStills.clear()
+  stage3dAutoRecord.value = true
+  stage3dNodeId.value = stageNode.id
+  stage3dOpen.value = true
+  ElMessage.success('导演台已按分镜摆好，正在自动录制白膜…')
+}
 
 function spawnFromShot(nodeId: string, shotIndex: number, kind: 'IMAGE' | 'VIDEO') {
   const script = findNode(nodeId)
@@ -5461,6 +5977,11 @@ function triggerUpload() {
 function closeStage3D() {
   stage3dOpen.value = false
   stage3dNodeId.value = null
+  // 手动关掉导演台：未完成的白膜录制标记一并清掉，下次打开不再自动开录
+  stage3dAutoRecord.value = false
+  stage3dWorkflowScript.value = null
+  stageRecordScriptId.value = null
+  stageRecordStills.clear()
 }
 
 /** 导演台节点里已保存的场景（打开时恢复）。 */
@@ -5478,6 +5999,37 @@ function saveStage3D(data: Stage3DData) {
   node.data.stage3d = data
   commit()
 }
+
+/** 工作流自动录制标记：打开导演台后立刻按 render 脚本录白膜。 */
+const stage3dAutoRecord = ref(false)
+/** 正在录白膜的分镜节点：白膜产物回写到它身上。 */
+const stageRecordScriptId = ref<string | null>(null)
+/** 录制途中收到的每镜首帧：镜头号 → 已上传素材（录完统一写进 whiteModel）。 */
+const stageRecordStills = new Map<number, { assetId: number; url: string }>()
+/** 白膜首帧是并发上传的：视频回传时要等它们全部落库，否则 whiteModel 会少首帧。 */
+const stageRecordPending: Array<Promise<unknown>> = []
+
+/** 当前导演台对应的分镜节点（手动从分镜打开导演台时，靠它把白膜写回分镜）。 */
+function currentScriptNodeId(): string | null {
+  const node = stage3dNodeId.value ? findNode(stage3dNodeId.value) : null
+  const linked = node?.data?.scriptNodeId as string | undefined
+  if (linked) {
+    return linked
+  }
+  // 直接从分镜节点打开空白导演台时，节点自己就是分镜
+  return node?.data?.type === 'SCRIPT' ? node.id : null
+}
+
+/**
+ * 白膜录制脚本：导演台节点身上记着来源分镜节点，录制脚本在分镜节点上。
+ * （直接从分镜节点手动打开导演台时，节点自己就带 render。）
+ */
+const stage3dRender = computed<RenderScript | null>(() => {
+  const node = stage3dNodeId.value ? findNode(stage3dNodeId.value) : null
+  const scriptId = node?.data?.scriptNodeId as string | undefined
+  const script = scriptId ? findNode(scriptId) : node
+  return (script?.data?.render as RenderScript | undefined) ?? null
+})
 
 /** 3D 导演台打开时带上的分镜：优先打开来源节点，其次当前选中，最后画布上第一个分镜节点。 */
 const stage3dStoryboard = computed(() => {
@@ -5497,9 +6049,33 @@ const stage3dStoryboard = computed(() => {
   }
 })
 
+/** 导演台回传的素材：白膜录制会带镜头号与用途，普通截图/手动预演不带。 */
+interface StageCapturePayload {
+  blob: Blob
+  name: string
+  shotNo?: number
+  purpose?: 'white-model'
+}
+
 /** 3D 导演台的截图：上传素材后作为图片节点落到画布中心（多张时错开）。 */
 let stageCaptureSeq = 0
-async function insertStageCapture(payload: { blob: Blob; name: string }) {
+async function insertStageCapture(payload: StageCapturePayload) {
+  // 白膜录制途中的每镜首帧：只上传入库、不建节点。
+  // 它们优先作为每个视频节点的首帧参考（构图与导演台一致），录完后统一整理进 whiteModel。
+  if (payload.purpose === 'white-model' && payload.shotNo != null) {
+    if (!stageRecordScriptId.value) {
+      stageRecordScriptId.value = currentScriptNodeId()
+    }
+    const file = new File([payload.blob], payload.name, { type: payload.blob.type || 'image/png' })
+    const upload = assetApi
+      .upload(file, projectId.value ?? undefined)
+      .then((asset) => {
+        stageRecordStills.set(Number(payload.shotNo), { assetId: asset.id, url: asset.url })
+      })
+      .catch((e) => notifyError(apiErrorMessage(e)))
+    stageRecordPending.push(upload)
+    return
+  }
   try {
     const file = new File([payload.blob], payload.name, { type: payload.blob.type || 'image/png' })
     const asset = await assetApi.upload(file, projectId.value ?? undefined)
@@ -5520,7 +6096,7 @@ async function insertStageCapture(payload: { blob: Blob; name: string }) {
 }
 
 /** 3D 预演视频：上传后作为视频节点落到画布中心。 */
-async function insertStageVideo(payload: { blob: Blob; name: string }) {
+async function insertStageVideo(payload: StageCapturePayload) {
   try {
     const file = new File([payload.blob], payload.name, { type: payload.blob.type || 'video/webm' })
     const asset = await assetApi.upload(file, projectId.value ?? undefined)
@@ -5531,10 +6107,50 @@ async function insertStageVideo(payload: { blob: Blob; name: string }) {
     const offset = (stageCaptureSeq++ % 8) * 48
     const id = addNode('VIDEO', { url: asset.url, assetId: asset.id, title: payload.name, uploaded: true }, { x: base.x + offset, y: base.y + offset })
     fitNodeToMedia(id)
+    if (payload.purpose === 'white-model') {
+      // 首帧是并发上传的，视频可能先回：等它们全部落库再写 whiteModel
+      await Promise.allSettled(stageRecordPending.splice(0))
+      if (!stageRecordScriptId.value) {
+        stageRecordScriptId.value = currentScriptNodeId()
+      }
+      finishWhiteModel(asset)
+    } else {
+      ElMessage.success('3D 预演视频已放到画布')
+    }
     commit()
-    ElMessage.success('3D 预演视频已放到画布')
   } catch (e) {
     notifyError(apiErrorMessage(e))
+  }
+}
+
+/**
+ * 白膜录完：写回分镜节点的 whiteModel（整场视频 + 每镜首帧），
+ * 工作流触发时接着批量派生视频节点。首帧是**原始素材地址**，可直接当参考提交。
+ */
+function finishWhiteModel(videoAsset: { id: number; url: string }) {
+  const scriptId = stageRecordScriptId.value
+  const stills = [...stageRecordStills.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([no, item]) => ({ no, assetId: item.assetId, url: item.url }))
+  const script = scriptId ? findNode(scriptId) : null
+  if (script) {
+    script.data.whiteModel = { videoAssetId: videoAsset.id, videoUrl: videoAsset.url, stills }
+  }
+  const workflow = stage3dWorkflowScript.value
+  stage3dWorkflowScript.value = null
+  stageRecordScriptId.value = null
+  stage3dAutoRecord.value = false
+  stageRecordStills.clear()
+  stageRecordPending.length = 0
+  stage3dOpen.value = false
+  stage3dNodeId.value = null
+  if (script) {
+    ElMessage.success(`白膜录完：整场视频 + ${stills.length} 张镜头首帧已写入分镜节点`)
+    if (scriptId && workflow === scriptId) {
+      spawnBatch(scriptId)
+    }
+  } else {
+    ElMessage.success('白膜视频已放到画布')
   }
 }
 
@@ -7810,6 +8426,9 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
     }
   },
   spawnFromShot,
+  spawnBatch,
+  batchGenerate,
+  runWorkflow,
   addShot,
   removeShot,
   commit,

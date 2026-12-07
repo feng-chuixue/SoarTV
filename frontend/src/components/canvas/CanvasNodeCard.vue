@@ -312,6 +312,18 @@
           </div>
           <p v-if="shots.length === 0" class="script-empty">还没有镜头。点下方「新增镜头」开始拆解。</p>
         </div>
+        <div class="script-tools nodrag">
+          <button type="button" class="st" title="分镜 → 导演台 → 自动录白膜 → 批量派生" @click.stop="actions.runWorkflow(id)">
+            工作流
+          </button>
+          <button type="button" class="st" title="按镜头批量建视频节点（建完不自动提交）" @click.stop="actions.spawnBatch(id)">
+            批量派生
+          </button>
+          <button type="button" class="st" title="把下游视频节点按并发 2 提交生成" @click.stop="actions.batchGenerate(id)">
+            批量生成
+          </button>
+          <span class="st-meta">{{ storyboardSummary }}</span>
+        </div>
         <button type="button" class="script-add nodrag" @click.stop="actions.addShot(id)">
           <el-icon :size="12"><Plus /></el-icon> 新增镜头
         </button>
@@ -1239,6 +1251,15 @@ function cycleVersion(offset: -1 | 1) {
 }
 
 const shots = computed(() => props.data.shots ?? [])
+
+/** 分镜卡片底部的状态小标：镜头数 + 白膜首帧数（都来自分镜节点的 v2 数据）。 */
+const storyboardSummary = computed(() => {
+  const stills = props.data.whiteModel?.stills?.length ?? 0
+  if (!stills) {
+    return `${shots.value.length} 镜`
+  }
+  return `${shots.value.length} 镜 · 白膜首帧 ${stills}`
+})
 const config = computed(() => {
   if (!props.data.config) {
     props.data.config = { size: '1024x1024', duration: '5', negativePrompt: '', suffix: '' }
@@ -2211,6 +2232,38 @@ watch(toolsEl, (el) => {
   color: var(--cv-faint);
   font-size: 11px;
   text-align: center;
+}
+
+/* 分镜卡片工作流工具条：工作流 / 批量派生 / 批量生成 + 状态小标 */
+.script-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 6px;
+}
+
+.script-tools .st {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--cv-muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.script-tools .st:hover {
+  background: var(--cv-surface-2);
+  color: var(--cv-text);
+}
+
+.script-tools .st-meta {
+  margin-left: auto;
+  color: var(--cv-faint);
+  font-size: 10.5px;
+  white-space: nowrap;
 }
 
 .script-add {

@@ -27,6 +27,10 @@ public class SkillService {
     private final SkillVersionMapper versionMapper;
     private final UserSkillMapper userSkillMapper;
 
+    /** 技能正文上限：生成任务提示词上限 64KB，留 4KB 余量。 */
+    private static final int MAX_SKILL_CONTENT_CHARS = 60 * 1024;
+    private static final List<String> SKILL_CATEGORIES = List.of("STORYBOARD", "INTERVIEW", "ASSET", "STORY", "GENERAL");
+
     public SkillService(SkillMapper skillMapper, SkillVersionMapper versionMapper, UserSkillMapper userSkillMapper) {
         this.skillMapper = skillMapper;
         this.versionMapper = versionMapper;
@@ -191,6 +195,137 @@ public class SkillService {
         return toView(copy, row);
     }
 
+    /**
+     * 导入本地 Markdown 技能：正文作为一个私有技能版本落库，并自动安装给当前用户。
+     *
+     * <p>同名判定只看当前用户的私有技能（visibility=0 且 ownerId=userId），
+     * 绝不读取或改动官方技能。同名且 updateIfExists=true 时只追加新版本，不新建技能。
+     */
+    @Transactional
+    public SkillDtos.SkillView importSkill(Long userId, SkillDtos.ImportRequest req) {
+        if (req == null) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "导入请求不能为空");
+        }
+        String name = req.name() == null ? "" : req.name().trim();
+        if (name.isEmpty()) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "技能名称不能为空");
+        }
+        if (name.length() > 128) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "技能名称不能超过 128 个字符");
+        }
+        String contentMd = req.contentMd();
+        if (contentMd == null || contentMd.isBlank()) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "技能正文不能为空");
+        }
+        if (contentMd.length() > MAX_SKILL_CONTENT_CHARS) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "技能正文不能超过 60KB（生成任务提示词上限 64KB）");
+        }
+        String category = req.category() == null ? "" : req.category().trim().toUpperCase(java.util.Locale.ROOT);
+        if (category.isEmpty()) {
+            category = "STORYBOARD";
+        }
+        if (!SKILL_CATEGORIES.contains(category)) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "技能分类只能是 " + String.join("/", SKILL_CATEGORIES));
+        }
+        String version = req.version() == null || req.version().isBlank() ? "1.0.0" : req.version().trim();
+        if (version.length() > 32) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "版本号不能超过 32 个字符");
+        }
+        String summary = req.summary() == null || req.summary().isBlank() ? null : req.summary().trim();
+        if (summary != null && summary.length() > 512) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "技能简介不能超过 512 个字符");
+        }
+
+        Skill existing = findOwnedByName(userId, name);
+        if (existing != null) {
+            if (!Boolean.TRUE.equals(req.updateIfExists())) {
+                throw new BizException(ErrorCode.CONFLICT, "已有同名技能：" + name);
+            }
+            String nextVersion = bumpPatch(existing.getLatestVersion());
+            SkillVersion fresh = new SkillVersion();
+            fresh.setSkillId(existing.getId());
+            fresh.setVersion(nextVersion);
+            fresh.setChangelog("导入更新");
+            fresh.setContentMd(contentMd);
+            versionMapper.insert(fresh);
+            existing.setLatestVersion(nextVersion);
+            skillMapper.updateById(existing);
+            UserSkill row = findInstalled(userId, existing.getId());
+            if (row == null) {
+                row = new UserSkill();
+                row.setUserId(userId);
+                row.setSkillId(existing.getId());
+                row.setVersion(nextVersion);
+                row.setStatus(1);
+                row.setSourceSkillId(existing.getId());
+                userSkillMapper.insert(row);
+            } else {
+                row.setVersion(nextVersion);
+                userSkillMapper.updateById(row);
+            }
+            return toView(existing, row);
+        }
+
+        Skill skill = new Skill();
+        skill.setSlug(importSlug(name));
+        skill.setName(name);
+        skill.setSummary(summary);
+        skill.setCategory(category);
+        skill.setAuthor("我");
+        skill.setOfficial(0);
+        skill.setVisibility(0);
+        skill.setLatestVersion(version);
+        skill.setRequiredCapabilities(null);
+        skill.setEnabled(1);
+        skill.setOwnerId(userId);
+        skill.setInstallCount(1);
+        skillMapper.insert(skill);
+
+        SkillVersion first = new SkillVersion();
+        first.setSkillId(skill.getId());
+        first.setVersion(version);
+        first.setChangelog("导入");
+        first.setContentMd(contentMd);
+        versionMapper.insert(first);
+
+        UserSkill row = new UserSkill();
+        row.setUserId(userId);
+        row.setSkillId(skill.getId());
+        row.setVersion(version);
+        row.setStatus(1);
+        row.setSourceSkillId(skill.getId());
+        userSkillMapper.insert(row);
+        return toView(skill, row);
+    }
+
+    /** 当前用户的私有同名技能；官方技能不参与同名判定。 */
+    private Skill findOwnedByName(Long userId, String name) {
+        List<Skill> rows = skillMapper.selectList(new LambdaQueryWrapper<Skill>()
+                .eq(Skill::getVisibility, 0)
+                .eq(Skill::getOwnerId, userId)
+                .eq(Skill::getName, name)
+                .orderByAsc(Skill::getId));
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    /** slug = 名称的 ASCII 安全串 + base36 时间戳（中文名不会产出空 slug，也不易撞号）。 */
+    private String importSlug(String name) {
+        StringBuilder ascii = new StringBuilder();
+        for (char c : name.toLowerCase(java.util.Locale.ROOT).toCharArray()) {
+            if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+                ascii.append(c);
+            } else if (ascii.length() > 0 && ascii.charAt(ascii.length() - 1) != '-') {
+                ascii.append('-');
+            }
+        }
+        String base = ascii.length() > 40 ? ascii.substring(0, 40) : ascii.toString();
+        base = base.replaceAll("-+$", "");
+        if (base.isEmpty()) {
+            base = "skill";
+        }
+        return base + "-" + Long.toString(System.currentTimeMillis(), 36);
+    }
+
     /** 仅私有技能允许改内容；每次保存生成一个新版本，历史版本可用于回退。 */
     @Transactional
     public SkillDtos.SkillDetail updateContent(Long userId, Long skillId, String contentMd, String changelog) {
@@ -217,12 +352,16 @@ public class SkillService {
 
     @Transactional
     public void uninstall(Long userId, Long skillId) {
+        Skill skill = skillMapper.selectById(skillId);
+        // 官方技能（含随应用内置的官方技能包）不可删除：用户只能停用，或复制为我的版本后再改副本。
+        if (skill != null && skill.getOfficial() != null && skill.getOfficial() == 1) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "官方技能不可卸载，可以在「我的技能」里停用");
+        }
         UserSkill row = findInstalled(userId, skillId);
         if (row == null) {
             return;
         }
         userSkillMapper.deleteById(row.getId());
-        Skill skill = skillMapper.selectById(skillId);
         if (skill != null && skill.getInstallCount() != null && skill.getInstallCount() > 0) {
             skill.setInstallCount(skill.getInstallCount() - 1);
             skillMapper.updateById(skill);

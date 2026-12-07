@@ -228,11 +228,24 @@ public class JobExecutor {
 
     private void runText(GenerationJob job, ModelChannel channel, String apiKey, Map<String, Object> params) {
         String system = stringParam(params, "system");
-        List<Map<String, String>> messages = new java.util.ArrayList<>();
+        String prompt = job.getPrompt() == null ? "" : job.getPrompt();
+        // 画布上传/关联的参考图要进请求，否则「看图分镜」这类 TEXT 任务拿不到画面信息。
+        List<String> images = referenceImageUrls(params);
+        List<Map<String, Object>> messages = new java.util.ArrayList<>();
         if (system != null && !system.isBlank()) {
             messages.add(Map.of("role", "system", "content", system));
         }
-        messages.add(Map.of("role", "user", "content", job.getPrompt() == null ? "" : job.getPrompt()));
+        if (images.isEmpty()) {
+            // 没有参考图时保持原来的纯字符串 content，不改变旧行为
+            messages.add(Map.of("role", "user", "content", prompt));
+        } else {
+            List<Map<String, Object>> parts = new java.util.ArrayList<>();
+            parts.add(Map.of("type", "text", "text", prompt));
+            for (String url : images) {
+                parts.add(Map.of("type", "image_url", "image_url", Map.of("url", url)));
+            }
+            messages.add(Map.of("role", "user", "content", parts));
+        }
 
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", job.getModelKey());
@@ -412,7 +425,6 @@ public class JobExecutor {
             return;
         }
         List<String> images = new java.util.ArrayList<>();
-        java.nio.file.Path root = storageService.root();
         for (Object item : items) {
             // 用 stringValue 而不是 String.valueOf(map.get("url"))：后者在没有 url 键时
             // 得到字符串 "null"，会走到下面的「地址不可用」分支报一个假错误
@@ -425,39 +437,106 @@ public class JobExecutor {
                 // 没有地址的引用不是素材：跳过不提交
                 continue;
             }
-            if (url.startsWith("/files/") || url.startsWith("/uploads/")) {
-                String relative = url.startsWith("/files/")
-                        ? url.substring("/files/".length())
-                        : url.substring("/uploads/".length());
-                java.nio.file.Path file = root.resolve(relative).normalize();
-                if (!file.startsWith(root) || !java.nio.file.Files.isRegularFile(file)) {
-                    throw BizException.badRequest(label + "在本机不存在（" + url + "），已阻止提交给模型："
-                            + "请重新上传，或等云端素材补下载完成后再生成");
-                }
-                try {
-                    byte[] bytes = java.nio.file.Files.readAllBytes(file);
-                    if (bytes.length > 40L * 1024 * 1024) {
-                        throw BizException.badRequest(label + "超过 40 MB，请先压缩后再用");
-                    }
-                    String mime = url.toLowerCase(Locale.ROOT).endsWith(".png") ? "image/png" : "image/jpeg";
-                    images.add("data:" + mime + ";base64," + java.util.Base64.getEncoder().encodeToString(bytes));
-                } catch (BizException e) {
-                    throw e;
-                } catch (Exception e) {
-                    throw BizException.badRequest(label + "读取失败（" + url + "），已阻止提交给模型：" + e.getMessage());
-                }
-            } else if (url.startsWith("data:")) {
-                // 已经是 Base64 data URL 的素材原样提交，不能当成「地址不可用」丢掉
-                images.add(url);
-            } else if (url.startsWith("http://") || url.startsWith("https://")) {
-                images.add(url);
-            } else {
-                throw BizException.badRequest(label + "地址不可用（" + url + "），已阻止提交给模型：请重新上传或更换素材");
-            }
+            images.add(resolveReferenceUrl(url, label));
         }
         if (!images.isEmpty()) {
             params.put("images", images);
         }
+    }
+
+    /**
+     * 把单个参考素材地址转成能提交给模型的地址：本地 /files、/uploads 读文件转 data URL，
+     * data:/http(s) 原样返回，其余协议直接报错。
+     *
+     * <p>这里只做「原样透传或本地转 Base64」，**不生成任何派生地址**：参考素材必须用
+     * 原始素材地址提交给模型（见 AGENTS.md 第 1 条），缩略图/转码/封面地址不得进入请求。
+     */
+    private String resolveReferenceUrl(String url, String label) {
+        if (url.startsWith("/files/") || url.startsWith("/uploads/")) {
+            java.nio.file.Path root = storageService.root();
+            String relative = url.startsWith("/files/")
+                    ? url.substring("/files/".length())
+                    : url.substring("/uploads/".length());
+            java.nio.file.Path file = root.resolve(relative).normalize();
+            if (!file.startsWith(root) || !java.nio.file.Files.isRegularFile(file)) {
+                throw BizException.badRequest(label + "在本机不存在（" + url + "），已阻止提交给模型："
+                        + "请重新上传，或等云端素材补下载完成后再生成");
+            }
+            try {
+                byte[] bytes = java.nio.file.Files.readAllBytes(file);
+                if (bytes.length > 40L * 1024 * 1024) {
+                    throw BizException.badRequest(label + "超过 40 MB，请先压缩后再用");
+                }
+                String mime = url.toLowerCase(Locale.ROOT).endsWith(".png") ? "image/png" : "image/jpeg";
+                return "data:" + mime + ";base64," + java.util.Base64.getEncoder().encodeToString(bytes);
+            } catch (BizException e) {
+                throw e;
+            } catch (Exception e) {
+                throw BizException.badRequest(label + "读取失败（" + url + "），已阻止提交给模型：" + e.getMessage());
+            }
+        }
+        if (url.startsWith("data:")) {
+            // 已经是 Base64 data URL 的素材原样提交，不能当成「地址不可用」丢掉
+            return url;
+        }
+        if (url.startsWith("http://") || url.startsWith("https://")) {
+            return url;
+        }
+        throw BizException.badRequest(label + "地址不可用（" + url + "），已阻止提交给模型：请重新上传或更换素材");
+    }
+
+    /**
+     * 从 params.references 里挑出图片素材（type=IMAGE，或 type 缺失但地址像图片），
+     * 最多 6 张，转成可直接放进 image_url 的地址。
+     *
+     * <p>TEXT 任务只提交图片：视频/音频引用在文本对话里没有对应结构，直接忽略。
+     * 地址一律用原始素材地址（见 AGENTS.md 第 1 条）。
+     */
+    private List<String> referenceImageUrls(Map<String, Object> params) {
+        Object raw = params == null ? null : params.get("references");
+        if (!(raw instanceof java.util.Collection<?> items) || items.isEmpty()) {
+            return List.of();
+        }
+        List<String> urls = new java.util.ArrayList<>();
+        for (Object item : items) {
+            if (urls.size() >= 6) {
+                break;
+            }
+            String url = item instanceof Map<?, ?> map
+                    ? stringValue(map.get("url"), map.get("value"))
+                    : (item == null ? "" : String.valueOf(item));
+            if (url.isBlank()) {
+                continue;
+            }
+            url = url.trim();
+            String type = item instanceof Map<?, ?> map ? stringValue(map.get("type")) : "";
+            String name = item instanceof Map<?, ?> map ? stringValue(map.get("name"), map.get("title")) : "";
+            boolean image = "IMAGE".equalsIgnoreCase(type) || (type.isBlank() && looksLikeImageUrl(url));
+            if (!image) {
+                continue;
+            }
+            urls.add(resolveReferenceUrl(url, name.isBlank() ? "参考图片" : "参考图片「" + name + "」"));
+        }
+        return urls;
+    }
+
+    /** type 缺失时按扩展名猜是不是图片；判断只看扩展名，不改写地址。 */
+    private boolean looksLikeImageUrl(String url) {
+        String lower = url.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("data:image/")) {
+            return true;
+        }
+        String path = lower;
+        int query = path.indexOf('?');
+        if (query >= 0) {
+            path = path.substring(0, query);
+        }
+        int fragment = path.indexOf('#');
+        if (fragment >= 0) {
+            path = path.substring(0, fragment);
+        }
+        return path.endsWith(".png") || path.endsWith(".jpg") || path.endsWith(".jpeg")
+                || path.endsWith(".webp") || path.endsWith(".gif") || path.endsWith(".bmp");
     }
 
     /** 未绑插件时按能力走内置 Provider。 */

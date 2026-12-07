@@ -417,5 +417,14 @@ export const skillApi = {
   fork: (id: number) => unwrap<SkillView>(http.post(`/skills/${id}/fork`)),
   saveContent: (id: number, contentMd: string, changelog?: string) =>
     unwrap<SkillDetail>(http.put(`/skills/${id}/content`, { contentMd, changelog })),
+  /** 导入本地 Markdown 技能：建成当前用户的私有技能并自动安装（默认同名覆盖为新版本）。 */
+  importSkill: (payload: {
+    name: string
+    summary?: string
+    category?: string
+    version?: string
+    contentMd: string
+    updateIfExists?: boolean
+  }) => unwrap<SkillView>(http.post('/skills/import', payload)),
   uninstall: (id: number) => http.delete(`/skills/${id}/install`)
 }

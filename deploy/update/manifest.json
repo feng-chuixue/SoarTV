@@ -1,5 +1,5 @@
 {
-  "version": "2.2.243",
-  "notes": "导出包内素材文件名改为节点名",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.243.zip"
+  "version": "2.2.244",
+  "notes": "内置「分镜执行」「场景与资产」官方技能；分镜节点支持场景要素文本上游；批量派生/白膜工作流",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.244.zip"
 }

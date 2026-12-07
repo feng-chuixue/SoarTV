@@ -45,6 +45,31 @@ export interface Stage3DData {
   camera: { position: [number, number, number]; target: [number, number, number]; fov: number }
 }
 
+/** 一台机位（白膜脚本里的起止画面）：导演台相机参数的机器可读形态。 */
+export interface RenderCamera {
+  position: [number, number, number]
+  target: [number, number, number]
+  fov: number
+}
+
+/** 白膜录制脚本：分镜模型一次产出的「每镜起止机位 + 停留时长」。 */
+export interface RenderScript {
+  fps?: number
+  aspect?: string
+  width?: number
+  height?: number
+  showGround?: boolean
+  showBones?: boolean
+  shots: RenderShot[]
+}
+
+export interface RenderShot {
+  no: number
+  holdMs: number
+  from: RenderCamera
+  to: RenderCamera
+}
+
 export interface ShotRow {
   id: string
   no: number
@@ -55,6 +80,25 @@ export interface ShotRow {
   camera: string
   imagePrompt: string
   videoPrompt: string
+  /** 构图 / 画面位置（v2：主体偏左三分 · 中景偏上） */
+  frame?: string
+  /** 人物状态与动作（v2） */
+  action?: string
+  /** 环境声音（v2） */
+  sound?: string
+  /** 镜头运动原文（v2，camera 为旧字段别名） */
+  cameraMove?: string
+  /** 该镜用到的资产 id（v2） */
+  refs?: number[]
+  /** 该镜机位（v2）：缺省时退回按景别关键词估算 */
+  stage?: RenderCamera
+}
+
+/** 导演台自动录制产出的白膜素材：整场视频 + 每镜首帧。 */
+export interface WhiteModelData {
+  videoAssetId?: number
+  videoUrl?: string
+  stills?: Array<{ no: number; assetId: number; url: string }>
 }
 
 /** 媒体节点的一次产物版本：重新生成 / 上传后累积，供右上角徽章翻页切换。 */
@@ -236,6 +280,17 @@ export interface CanvasNodeData {
   versionIndex?: number
   /** 分镜脚本节点：镜头表 */
   shots?: ShotRow[]
+  /** 分镜脚本节点 v2：场次标识与场景名 */
+  sceneId?: string
+  sceneName?: string
+  /** 分镜脚本节点 v2：空间骨架（地面尺寸 / 锚点 / 人物 / 默认机位），原样 JSON */
+  layout?: Record<string, unknown>
+  /** 分镜脚本节点 v2：白膜录制脚本 */
+  render?: RenderScript
+  /** 分镜脚本节点 v2：白膜产物（整场视频 + 每镜首帧） */
+  whiteModel?: WhiteModelData
+  /** 分镜脚本节点 v2：模型对空间/输入的说明，例如「缺少场景图，空间为推断」 */
+  notes?: string
   /** 导演台节点的 3D 场景（人物/几何/机位/机位库） */
   stage3d?: Stage3DData
   /** 生成配置节点：下游参数 */
@@ -283,6 +338,12 @@ export interface CanvasActions {
   /** 断开两个节点之间的连线，并把该资产从目标节点参考里移除（删 @ 时用） */
   cutLink: (sourceId: string, targetId: string) => void
   spawnFromShot: (nodeId: string, shotIndex: number, kind: 'IMAGE' | 'VIDEO') => void
+  /** 批量派生：一场的所有镜头各建一个视频节点，参考/参数/连线一次挂好（建完不自动提交） */
+  spawnBatch: (nodeId: string) => void
+  /** 批量生成：把该分镜节点下游的视频节点按并发 2 串行提交 */
+  batchGenerate: (nodeId: string) => void
+  /** 工作流：分镜 → 导演台 → 自动录白膜 → 批量派生（中途可随时手动接手） */
+  runWorkflow: (nodeId: string) => void
   addShot: (nodeId: string) => void
   removeShot: (nodeId: string, shotIndex: number) => void
   commit: () => void

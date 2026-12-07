@@ -42,6 +42,12 @@ public class SkillController {
         return ApiResponse.ok(skillService.detail(SecurityUtils.currentUserId(), id, version));
     }
 
+    /** 导入本地 Markdown 技能：落成当前用户的私有技能并自动安装。精确路径优先于 /{id} 匹配。 */
+    @PostMapping("/import")
+    public ApiResponse<SkillDtos.SkillView> importSkill(@RequestBody SkillDtos.ImportRequest req) {
+        return ApiResponse.ok(skillService.importSkill(SecurityUtils.currentUserId(), req));
+    }
+
     @PostMapping("/{id}/install")
     public ApiResponse<SkillDtos.SkillView> install(@PathVariable Long id,
                                                    @RequestBody(required = false) SkillDtos.InstallRequest req) {

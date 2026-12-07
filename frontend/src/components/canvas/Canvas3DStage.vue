@@ -319,6 +319,15 @@
       <button type="button" class="d3-footbtn" :disabled="recording || shots.length < 2" @click="recordPreview">
         {{ recording ? '录制中…' : '预演视频' }}
       </button>
+      <button
+        type="button"
+        class="d3-footbtn"
+        :disabled="recording || !script?.shots?.length"
+        :title="script?.shots?.length ? '按分镜脚本逐镜录制白膜，并截每镜首帧' : '本次分镜没有白膜脚本'"
+        @click="recordScript()"
+      >
+        {{ recording ? '录制中…' : '录白膜' }}
+      </button>
       <span class="d3-spacer" />
       <input v-model="scenePrompt" class="d3-ai" placeholder="描述想搭建的场景" @keydown.enter="aiBuild" />
       <button type="button" class="d3-footbtn primary" :disabled="aiLoading" @click="aiBuild">
@@ -339,7 +348,7 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js'
 import { agentApi, assetApi } from '@/api'
 import { ElMessage } from 'element-plus'
-import type { Stage3DData } from './actions'
+import type { RenderCamera, RenderScript, Stage3DData } from './actions'
 import { Camera, Collection, Grid, Picture, Setting, Upload, User, VideoCamera } from '@element-plus/icons-vue'
 
 const props = defineProps<{
@@ -348,14 +357,19 @@ const props = defineProps<{
   storyboard?: { shotSize?: string; camera?: string; description?: string } | null
   /** 导演台节点里已保存的场景（打开时恢复） */
   initial?: Stage3DData | null
+  /** 分镜模型产出的白膜脚本：每镜起止机位 + 停留时长 */
+  script?: RenderScript | null
+  /** 打开即按 script 自动录制（工作流用），录完把整场视频与每镜首帧回传画布 */
+  autoRecord?: boolean
   /** 上传 3D 模型时挂到哪个项目下 */
   projectId?: number
 }>()
 
 const emit = defineEmits<{
   (event: 'close'): void
-  (event: 'capture', payload: { blob: Blob; name: string }): void
-  (event: 'capture-video', payload: { blob: Blob; name: string }): void
+  // 白膜录制会自动带上 shotNo + purpose，父组件据此把首帧收进 whiteModel（而不是每张都建节点）
+  (event: 'capture', payload: { blob: Blob; name: string; shotNo?: number; purpose?: 'white-model' }): void
+  (event: 'capture-video', payload: { blob: Blob; name: string; purpose?: 'white-model' }): void
   (event: 'save', payload: Stage3DData): void
 }>()
 
@@ -3184,6 +3198,147 @@ async function recordPreview() {
   emit('capture-video', { blob, name: `3D 预演 ${stamp}.webm` })
 }
 
+/** 把相机摆到脚本机位并应用（白膜录制用）。 */
+function placeCamera(cam: RenderCamera) {
+  cameraRig.position.set(cam.position[0], cam.position[1], cam.position[2])
+  cameraRig.target.set(cam.target[0], cam.target[1], cam.target[2])
+  cameraFov.value = Math.round(cam.fov)
+  applyCameraRig()
+}
+
+/** 缓入缓出：镜头过渡不生硬。 */
+function easeInOut(t: number) {
+  return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2
+}
+
+function recorderMime() {
+  return MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+    ? 'video/webm;codecs=vp9'
+    : MediaRecorder.isTypeSupported('video/webm;codecs=vp8')
+      ? 'video/webm;codecs=vp8'
+      : 'video/webm'
+}
+
+/**
+ * 白膜：按分镜脚本逐镜录制（from → to 插值，holdMs 为该镜时长），并给每镜截一张首帧。
+ *
+ * <p>两处刻意的设计：
+ * <ul>
+ *   <li>录制驱动用 setInterval 而不是 requestAnimationFrame——页面切后台时 rAF 会被节流，
+ *       录出来的时间轴会断；</li>
+ *   <li>首帧在录制前逐镜摆机位截图，不带 gizmo / 机位辅助线，入库后直接当视频节点的首帧参考。</li>
+ * </ul>
+ */
+async function recordScript(script = props.script) {
+  const list = script?.shots ?? []
+  if (!list.length) {
+    ElMessage.warning('没有白膜脚本：先让分镜模型产出 render 字段，或手动摆机位后点「录制」')
+    return
+  }
+  if (!renderer || !scene || !shotCamera || !host.value || recording.value) {
+    return
+  }
+  const canvasEl = renderer.domElement
+  if (typeof MediaRecorder === 'undefined' || typeof canvasEl.captureStream !== 'function') {
+    ElMessage.warning('当前环境不支持录制视频')
+    return
+  }
+  recording.value = true
+  const gizmo = transform as unknown as { visible: boolean } | null
+  const prevGizmo = gizmo?.visible ?? false
+  const prevHelper = cameraHelper?.visible ?? false
+  const stream = canvasEl.captureStream(script?.fps || 30)
+  const recorder = new MediaRecorder(stream, { mimeType: recorderMime() })
+  const chunks: Blob[] = []
+  recorder.ondataavailable = (event) => {
+    if (event.data.size > 0) {
+      chunks.push(event.data)
+    }
+  }
+  const finished = new Promise<Blob>((resolve) => {
+    recorder.onstop = () => resolve(new Blob(chunks, { type: recorder.mimeType }))
+  })
+  try {
+    // 1. 每镜首帧：先逐镜摆好机位截图，画面里不带手柄与辅助线
+    for (const item of list) {
+      placeCamera(item.from)
+      const blob = renderShotBlob(`镜头${String(item.no).padStart(2, '0')}`, currentRatio())
+      if (blob) {
+        emit('capture', {
+          blob,
+          name: `镜头${String(item.no).padStart(2, '0')} 首帧.png`,
+          shotNo: item.no,
+          purpose: 'white-model'
+        })
+      }
+    }
+    // 2. 整场白膜：按脚本时间轴插值录制（定时器驱动，切后台也不断）
+    if (gizmo) gizmo.visible = false
+    if (cameraHelper) cameraHelper.visible = false
+    const durations = list.map((item) => Math.max(200, item.holdMs))
+    const total = durations.reduce((sum, item) => sum + item, 0)
+    const start = performance.now()
+    recorder.start()
+    await new Promise<void>((resolve) => {
+      const timer = setInterval(() => {
+        const elapsed = performance.now() - start
+        let acc = 0
+        let index = durations.length - 1
+        let local = 1
+        for (let i = 0; i < durations.length; i += 1) {
+          if (elapsed < acc + durations[i]) {
+            index = i
+            local = (elapsed - acc) / durations[i]
+            break
+          }
+          acc += durations[i]
+        }
+        const t = easeInOut(Math.min(1, Math.max(0, local)))
+        const from = list[index].from
+        const to = list[index].to
+        cameraRig.position.set(
+          lerp(from.position[0], to.position[0], t),
+          lerp(from.position[1], to.position[1], t),
+          lerp(from.position[2], to.position[2], t)
+        )
+        cameraRig.target.set(
+          lerp(from.target[0], to.target[0], t),
+          lerp(from.target[1], to.target[1], t),
+          lerp(from.target[2], to.target[2], t)
+        )
+        cameraFov.value = Math.round(lerp(from.fov, to.fov, t))
+        applyCameraRig()
+        renderer!.render(scene!, shotCamera!)
+        if (elapsed >= total) {
+          clearInterval(timer)
+          recorder.stop()
+          resolve()
+        }
+      }, 16)
+    })
+    const blob = await finished
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')
+    emit('capture-video', { blob, name: `白膜 ${stamp}.webm`, purpose: 'white-model' })
+    ElMessage.success(`白膜录完：${list.length} 镜 / ${(total / 1000).toFixed(1)} 秒`)
+  } catch (e) {
+    ElMessage.error(`白膜录制失败：${(e as Error)?.message || '未知错误'}`)
+  } finally {
+    stream.getTracks().forEach((track) => track.stop())
+    if (gizmo) gizmo.visible = prevGizmo
+    if (cameraHelper) cameraHelper.visible = prevHelper
+    recording.value = false
+  }
+}
+
+/** 工作流打开时自动开录：等场景恢复与首帧渲染完成再开始，避免录到空场景。 */
+async function maybeAutoRecord() {
+  if (!props.autoRecord || !props.script?.shots?.length) {
+    return
+  }
+  await new Promise((resolve) => setTimeout(resolve, 800))
+  await recordScript()
+}
+
 /** 用机位相机渲染一帧，返回 PNG Blob。 */
 function renderShotBlob(label: string, ratio = 0): Blob | null {
   if (!renderer || !scene || !shotCamera || !host.value) {
@@ -3380,9 +3535,10 @@ onMounted(() => {
     }
   })()
   if (props.initial) {
-    void restoreStage(props.initial)
+    void restoreStage(props.initial).then(() => maybeAutoRecord())
   } else {
     loadShots()
+    void maybeAutoRecord()
   }
 })
 

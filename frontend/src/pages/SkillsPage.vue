@@ -24,6 +24,7 @@
           <el-option label="素材" value="ASSET" />
           <el-option label="通用" value="GENERAL" />
         </el-select>
+        <button class="btn-primary" @click="importVisible = true">导入技能</button>
       </div>
     </header>
 
@@ -95,7 +96,8 @@
                 升级
               </button>
               <button v-if="!skill.official" class="btn-ghost sm" @click="editSkill(skill)">编辑</button>
-              <button class="btn-ghost sm danger" @click="uninstall(skill)">卸载</button>
+              <button v-if="!skill.official" class="btn-ghost sm danger" @click="uninstall(skill)">卸载</button>
+              <span v-else class="official sm" title="官方技能不可删除、不可改，可停用；要改就复制为我的版本">不可卸载</span>
             </div>
           </article>
         </div>
@@ -163,6 +165,36 @@
         </section>
       </div>
     </el-drawer>
+
+    <!-- 导入本地技能：选一份 Markdown，直接建成当前用户的私有技能并自动安装 -->
+    <el-dialog v-model="importVisible" title="导入本地技能" width="560px">
+      <div class="import-form">
+        <label>技能名称</label>
+        <el-input v-model="importForm.name" placeholder="例如：分镜执行 · SoarTV" maxlength="128" />
+        <label>一句话简介</label>
+        <el-input v-model="importForm.summary" placeholder="读场景图输出 shots + stage3d + render（可留空）" maxlength="512" />
+        <label>分类</label>
+        <el-select v-model="importForm.category" style="width: 100%">
+          <el-option label="分镜" value="STORYBOARD" />
+          <el-option label="故事" value="STORY" />
+          <el-option label="采访" value="INTERVIEW" />
+          <el-option label="素材" value="ASSET" />
+          <el-option label="通用" value="GENERAL" />
+        </el-select>
+        <label>Markdown 文件</label>
+        <input class="import-file" type="file" accept=".md,text/markdown" @change="onImportFile" />
+        <p class="import-hint">
+          {{ importForm.contentMd ? `已读入 ${importForm.contentMd.length} 个字符（上限 60KB）` : '选一份 .md 技能正文' }}
+        </p>
+        <el-checkbox v-model="importForm.updateIfExists">同名技能已存在时覆盖为新版本</el-checkbox>
+      </div>
+      <template #footer>
+        <button class="btn-ghost" @click="importVisible = false">取消</button>
+        <button class="btn-primary" :disabled="importLoading" @click="submitImport">
+          {{ importLoading ? '导入中…' : '导入并安装' }}
+        </button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -186,6 +218,74 @@ const detail = ref<SkillDetail | null>(null)
 const previewVersion = ref<string | null>(null)
 const editing = ref(false)
 const editContent = ref('')
+
+/** 导入本地技能：选一份 Markdown，建成私有技能并自动安装（同名默认覆盖为新版本）。 */
+const importVisible = ref(false)
+const importLoading = ref(false)
+const importForm = ref({
+  name: '',
+  summary: '',
+  category: 'STORYBOARD',
+  updateIfExists: true,
+  contentMd: ''
+})
+
+function resetImportForm() {
+  importForm.value = { name: '', summary: '', category: 'STORYBOARD', updateIfExists: true, contentMd: '' }
+}
+
+async function onImportFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) {
+    return
+  }
+  try {
+    importForm.value.contentMd = await file.text()
+    if (!importForm.value.name.trim()) {
+      importForm.value.name = file.name.replace(/\.md$/i, '')
+    }
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e) || '读取文件失败')
+  }
+}
+
+async function submitImport() {
+  const name = importForm.value.name.trim()
+  const contentMd = importForm.value.contentMd
+  if (!name) {
+    ElMessage.warning('先填技能名称')
+    return
+  }
+  if (!contentMd.trim()) {
+    ElMessage.warning('先选一份 .md 技能正文')
+    return
+  }
+  if (contentMd.length > 60 * 1024) {
+    ElMessage.warning('技能正文超过 60KB：生成任务提示词上限 64KB，请先精简')
+    return
+  }
+  importLoading.value = true
+  try {
+    const view = await skillApi.importSkill({
+      name,
+      summary: importForm.value.summary.trim() || undefined,
+      category: importForm.value.category,
+      contentMd,
+      updateIfExists: importForm.value.updateIfExists
+    })
+    ElMessage.success(`已导入「${view.name}」v${view.latestVersion}，已安装到我的技能`)
+    importVisible.value = false
+    resetImportForm()
+    await Promise.all([loadMarket(), loadMine()])
+    tab.value = 'mine'
+  } catch (e) {
+    ElMessage.error(apiErrorMessage(e) || '导入失败')
+  } finally {
+    importLoading.value = false
+  }
+}
 
 const categoryLabel = (value: string) =>
   ({ STORYBOARD: '分镜', STORY: '故事', INTERVIEW: '采访', ASSET: '素材', GENERAL: '通用' } as Record<string, string>)[value] || value
@@ -786,6 +886,34 @@ function renderMarkdown(source: string) {
   padding: 4px 0;
   color: #9aa1ae;
   font-family: 'SFMono-Regular', Consolas, monospace;
+  font-size: 11.5px;
+}
+
+/* 导入技能对话框 */
+.import-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.import-form label {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.import-file {
+  padding: 8px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.import-hint {
+  margin: 0;
+  color: var(--muted);
   font-size: 11.5px;
 }
 </style>
