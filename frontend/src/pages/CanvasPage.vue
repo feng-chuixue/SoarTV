@@ -664,7 +664,8 @@
             </option>
           </select>
         </label>
-        <p v-if="modelsFor('TEXT').length === 0" class="studio-tip">
+        <p v-if="!models.TEXT" class="studio-tip">正在读取模型列表…</p>
+        <p v-else-if="modelsFor('TEXT').length === 0" class="studio-tip">
           还没有可用的文本模型：先在「设置 → 默认模型」里连一个文本渠道。
         </p>
       </template>
@@ -1111,6 +1112,7 @@ import {
   inferStudioDone,
   nextScriptHistory,
   parseStudioAssets,
+  planStudioDelete,
   parseStudioNotes,
   STUDIO_STEPS
 } from '@/components/studio/steps'
@@ -2042,6 +2044,9 @@ const menuItems = computed<ContextItem[]>(() => {
     ...creatable,
     { id: 'add-director', label: '导演台', icon: Collection },
     { id: 'add-SCRIPT', label: specOf('SCRIPT').label, icon: specOf('SCRIPT').icon as ContextItem['icon'] },
+    { section: '编排' },
+    { id: 'add-SKILL', label: specOf('SKILL').label, icon: specOf('SKILL').icon as ContextItem['icon'] },
+    { id: 'add-CONFIG', label: specOf('CONFIG').label, icon: specOf('CONFIG').icon as ContextItem['icon'] },
     { section: '导入资源' },
     { id: 'upload', label: '上传', icon: Upload },
     { id: 'history', label: '从生成历史选择', icon: Clock },
@@ -4700,17 +4705,32 @@ function startBatchConnect() {
   notify(`点一个目标节点，把选中的 ${selectedIds.value.length} 个节点都连到它；Esc 取消`, 'info')
 }
 
-function removeNode(nodeId: string) {  nodes.value = nodes.value.filter((node) => node.id !== nodeId)
-  edges.value = edges.value.filter((edge) => edge.source !== nodeId && edge.target !== nodeId)
-  selectedIds.value = selectedIds.value.filter((id) => id !== nodeId)
+function removeNode(nodeId: string) {
+  const plan = studioMode.value ? planStudioDelete(nodes.value, [nodeId]) : null
+  if (plan?.blocked) {
+    ElMessage.warning(plan.blocked)
+    return
+  }
+  const drop = new Set([nodeId, ...(plan?.cascade ?? [])])
+  nodes.value = nodes.value.filter((node) => !drop.has(node.id))
+  edges.value = edges.value.filter((edge) => !drop.has(edge.source) && !drop.has(edge.target))
+  selectedIds.value = selectedIds.value.filter((id) => !drop.has(id))
   commit()
+  if (plan?.cascade.length) {
+    notify('剧本删掉了，连带清掉了拆场结果', 'info')
+  }
 }
 
 function deleteSelection() {
   if (!ensureEditable() || !selectedIds.value.length) {
     return
   }
-  const removing = new Set(selectedIds.value)
+  const plan = studioMode.value ? planStudioDelete(nodes.value, [...selectedIds.value]) : null
+  if (plan?.blocked) {
+    ElMessage.warning(plan.blocked)
+    return
+  }
+  const removing = new Set([...selectedIds.value, ...(plan?.cascade ?? [])])
   nodes.value = nodes.value.filter((node) => !removing.has(node.id))
   edges.value = edges.value.filter((edge) => !removing.has(edge.source) && !removing.has(edge.target))
   selectedIds.value = []
@@ -8194,8 +8214,10 @@ watch(studioDone, (done) => {
 watch(studioMode, (on) => {
   if (on) {
     studioStep.value = currentStudioStep(studioDone.value)
+    // 工作台第 1 步要有模型可选：不建节点就不会触发 ensureModels，这里主动取一次
+    ensureModels('TEXT')
   }
-})
+}, { immediate: true })
 
 function toggleStudioMode() {
   router.replace(studioMode.value ? `/canvas/${canvasId.value}` : `/studio/${canvasId.value}`)

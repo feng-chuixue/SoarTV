@@ -129,3 +129,72 @@ export function parseStudioAssets(text: string): Array<{ kind: string; name: str
     })
     .filter((item) => ['role', 'scene', 'prop'].includes(item.kind) && item.name && item.prompt)
 }
+
+/** 节点属于工作流第几步（0 起）；-1 = 不是工作流节点（纯画布随便删）。 */
+export function studioStageOf(data: Record<string, unknown> | undefined): number {
+  if (!data) {
+    return -1
+  }
+  const role = String(data.studioRole ?? '')
+  if (role === 'script') {
+    return 0
+  }
+  if (role === 'assets') {
+    return 1
+  }
+  if (['char', 'scene', 'prop', 'image'].includes(role)) {
+    return 2
+  }
+  if (role === 'storyboard' || data.type === 'SCRIPT') {
+    return 3
+  }
+  if (data.type === 'STAGE3D') {
+    return 4
+  }
+  if (role === 'whitemodel') {
+    return 5
+  }
+  if (data.type === 'VIDEO' && role !== 'whitemodel') {
+    return 6
+  }
+  return -1
+}
+
+export interface StudioDeletePlan {
+  /** 允许删除时要一起删掉的下游节点（删剧本连拆场结果一起清） */
+  cascade: string[]
+  /** 不允许删除时给用户的说明；null 表示放行 */
+  blocked: string | null
+}
+
+/**
+ * 工作流模式的删除策略：前面步骤的节点在「后面已经有产物」时不能单独删。
+ * 先删后面的，才能回头删前面——否则链路会断在半空。
+ */
+export function planStudioDelete(
+  nodes: Array<{ id: string; data?: Record<string, unknown> }>,
+  ids: string[]
+): StudioDeletePlan {
+  const selected = nodes.filter((node) => ids.includes(node.id))
+  const stages = selected.map((node) => studioStageOf(node.data)).filter((stage) => stage >= 0)
+  if (!stages.length) {
+    return { cascade: [], blocked: null }
+  }
+  // 剧本走了，它的拆场结果就没有依据：允许一起删
+  const cascade = nodes.filter(
+    (node) => !ids.includes(node.id) && node.data?.studioRole === 'assets'
+      && selected.some((item) => item.data?.studioRole === 'script')
+  ).map((node) => node.id)
+  const removing = new Set([...ids, ...cascade])
+  const target = Math.max(...stages)
+  const behind = nodes.find((node) => !removing.has(node.id) && studioStageOf(node.data) > target)
+  if (behind) {
+    const stage = studioStageOf(behind.data)
+    const name = STUDIO_STEPS[stage]?.title ?? '后续'
+    return {
+      cascade: [],
+      blocked: `第 ${stage + 1} 步「${name}」的节点还在画布上：先把后面的删掉，再回头删这里`
+    }
+  }
+  return { cascade, blocked: null }
+}
