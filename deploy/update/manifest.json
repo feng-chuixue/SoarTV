@@ -1,5 +1,5 @@
 {
-  "version": "2.2.255",
-  "notes": "工作流剧本节点改为绑定官方「场景与资产」技能，技能锁定不可改",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.255.zip"
+  "version": "2.2.256",
+  "notes": "工作台布局：顶栏与引导卡贴窗口右缘，画布让位不再挤顶栏；任务胶囊避让步骤条",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.256.zip"
 }

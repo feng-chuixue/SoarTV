@@ -203,171 +203,6 @@
         <p v-if="searchResults.length === 0" class="search-empty">没有匹配的节点</p>
       </div>
 
-      <header class="topbar">
-        <div class="tb-left">
-          <button type="button" class="tb-icon" title="返回项目库" @click="leaveCanvas">
-            <el-icon :size="15"><ArrowLeft /></el-icon>
-          </button>
-          <div class="crumb">
-            <input
-              v-if="editingProject"
-              ref="projectNameInput"
-              v-model="projectNameDraft"
-              class="crumb-input"
-              maxlength="200"
-              @keydown.enter="saveProjectName"
-              @keydown.esc="editingProject = false"
-              @keydown.stop
-              @blur="saveProjectName"
-            />
-            <strong v-else class="crumb-name" title="点击重命名项目" @click="startEditProject">
-              {{ projectName || '项目' }}
-            </strong>
-            <span class="slash">/</span>
-            <div ref="canvasMenuRef" class="canvas-switch">
-              <button
-                type="button"
-                class="tb-canvas"
-                :class="{ open: canvasMenuOpen }"
-                title="切换 / 管理画布"
-                @click="toggleCanvasMenu"
-              >
-                {{ canvasName || '画布' }}
-                <el-icon :size="11"><ArrowDown /></el-icon>
-              </button>
-
-              <!-- 画布菜单：新建 + 列表，选中打勾，右侧「…」展开画布管理 -->
-              <div v-if="canvasMenuOpen" class="canvas-menu" @pointerdown.stop @wheel.stop>
-                <div class="cm-head">
-                  <span>画布</span>
-                  <button type="button" class="cm-add" title="新建画布" :disabled="canvasBusy" @click="createCanvasFromMenu">
-                    <el-icon :size="18"><Plus /></el-icon>
-                  </button>
-                </div>
-                <div class="cm-list nowheel" @scroll.passive="canvasActionId = null">
-                  <div
-                    v-for="(item, index) in canvases"
-                    :key="item.id"
-                    class="cm-row"
-                    :class="{ current: item.id === canvasId, renaming: renamingCanvasId === item.id }"
-                  >
-                    <input
-                      v-if="renamingCanvasId === item.id"
-                      v-model="canvasNameDraft"
-                      class="cm-rename"
-                      maxlength="60"
-                      @keydown.enter.prevent="commitCanvasRename"
-                      @keydown.esc.prevent="cancelCanvasRename"
-                      @blur="commitCanvasRename"
-                    />
-                    <button v-else type="button" class="cm-name" @click="switchCanvasTo(item.id)">
-                      {{ item.name || `画布 ${index + 1}` }}
-                    </button>
-                    <span class="cm-end">
-                      <el-icon v-if="item.id === canvasId" class="cm-check" :size="16"><Check /></el-icon>
-                      <button type="button" class="cm-more" title="画布操作" @click.stop="toggleCanvasActions(item.id, $event)">
-                        <el-icon :size="16"><MoreFilled /></el-icon>
-                      </button>
-                    </span>
-                  </div>
-                  <p v-if="canvases.length === 0" class="cm-empty">还没有画布，点右上角 + 新建</p>
-                </div>
-
-                <!-- 每张画布的管理菜单：挂在面板层，避免被列表滚动裁掉 -->
-                <div v-if="canvasActionId !== null" class="cm-actions" :style="canvasActionStyle" @pointerdown.stop>
-                  <button type="button" @click="openCanvasInNewWindow(canvasActionId)">在新窗口打开</button>
-                  <button type="button" @click="startRenameCanvas(canvasActionId)">重命名画布</button>
-                  <button type="button" :disabled="canvasBusy" @click="duplicateCanvas(canvasActionId)">复制画布</button>
-                  <button type="button" :disabled="exporting" @click="exportCanvasById(canvasActionId)">导出画布（含素材）</button>
-                  <button type="button" class="danger" @click="removeCanvas(canvasActionId)">删除画布</button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div v-if="saveConflict" class="tb-conflict">
-          <el-icon :size="13"><WarningFilled /></el-icon>
-          <span>画布已被其他成员修改</span>
-          <button type="button" @click="reloadFromServer">载入最新</button>
-          <button type="button" class="danger" @click="overwriteFromLocal">覆盖保存</button>
-        </div>
-
-        <div class="tb-right">
-          <button v-if="!studioMode" type="button" class="tb-btn" title="剧集工作台：按七步走完一集" @click="toggleStudioMode">
-            <el-icon :size="13"><MagicStick /></el-icon> 工作台
-          </button>
-          <div v-if="collabStatus !== 'offline' || peers.length" class="collab-strip" :title="collabTitle">
-            <span class="collab-dot" :class="collabStatus" />
-            <span
-              v-for="peer in peers.slice(0, 4)"
-              :key="peer.clientId"
-              class="collab-avatar"
-              :style="{ background: peer.color }"
-              :title="`${peer.nickname}（${peer.role === 'VIEWER' ? '只读' : '可编辑'}）`"
-            >{{ initialOf(peer.nickname) }}</span>
-            <span v-if="peers.length > 4" class="collab-more">+{{ peers.length - 4 }}</span>
-          </div>
-          <span class="save" :class="saveState"><i />{{ saveLabel }}</span>
-          <button type="button" class="tb-btn" :disabled="exporting" title="导出画布压缩包（canvas.json + 全部素材）" @click="exportCanvas">
-            <el-icon :size="13"><Download /></el-icon> 导出
-          </button>
-          <button
-            type="button"
-            class="tb-btn tb-collab"
-            :class="{ 'has-badge': pendingJoinCount > 0 }"
-            title="协作成员与权限"
-            @click="openMembers"
-          >
-            <el-icon :size="13"><User /></el-icon> 协作
-            <span v-if="pendingJoinCount > 0" class="tb-count" :title="`${pendingJoinCount} 条加入申请待审批`">{{ pendingJoinCount }}</span>
-          </button>
-          <button type="button" class="tb-btn" @click="openAssets">
-            <el-icon :size="13"><FolderOpened /></el-icon> 素材
-          </button>
-          <button type="button" class="tb-btn" @click="openHistory">
-            <el-icon :size="13"><Clock /></el-icon> 历史
-          </button>
-          <button
-            v-if="isCollabProject"
-            type="button"
-            class="tb-btn"
-            title="云端历史版本：每次保存自动备份，保留最近 200 版，可恢复到某一版"
-            @click="openVersions"
-          >
-            <el-icon :size="13"><Refresh /></el-icon> 版本
-          </button>
-          <button type="button" class="tb-agent" :class="{ on: agentOpen }" title="Agent：用一句话改这张画布" @click="toggleAgent">
-            <span class="orb"><el-icon :size="12"><MagicStick /></el-icon></span>
-            Agent
-            <i class="live" />
-          </button>
-        </div>
-      </header>
-
-      <!-- 剧集工作台外壳：步骤条 + 引导卡 + 底部状态条，画布能力不做任何裁剪 -->
-      <StudioStepBar v-if="studioMode" :steps="STUDIO_STEPS" :done="studioDone" :current="studioStep" @jump="studioJump" />
-      <StudioGuide
-        v-if="studioMode"
-        :index="studioStep"
-        :total="STUDIO_STEPS.length"
-        :title="STUDIO_STEPS[studioStep].title"
-        :hint="STUDIO_STEPS[studioStep].hint"
-        :primary="STUDIO_STEPS[studioStep].primary"
-        :done="studioDone[studioStep]"
-        mode="studio"
-        @primary="studioPrimary"
-        @prev="studioJump(studioStep - 1)"
-        @skip="studioJump(studioStep + 1)"
-        @mode="setStudioMode"
-      />
-      <div v-if="studioMode" class="studio-status">
-        <span>已完成 {{ studioDoneCount }}/{{ STUDIO_STEPS.length }} 步</span>
-        <span>{{ nodes.length }} 个节点</span>
-        <span v-if="studioRunning">· 任务进行中 {{ studioRunning }}</span>
-        <span class="ss-mode">改动画布会自动更新步骤</span>
-      </div>
-
       <CanvasTaskCapsule :jobs="canvasJobs" @refresh="loadJobs" @insert="insertJob" @clear="clearFinishedJobs" />
 
       <Canvas3DStage
@@ -636,6 +471,171 @@
         :items="connectMenuItems"
         @run="runConnectMenu"
       />
+    </div>
+
+    <!-- 剧集工作台外壳：步骤条 + 引导卡 + 底部状态条，画布能力不做任何裁剪 -->
+    <header class="topbar">
+      <div class="tb-left">
+        <button type="button" class="tb-icon" title="返回项目库" @click="leaveCanvas">
+          <el-icon :size="15"><ArrowLeft /></el-icon>
+        </button>
+        <div class="crumb">
+          <input
+            v-if="editingProject"
+            ref="projectNameInput"
+            v-model="projectNameDraft"
+            class="crumb-input"
+            maxlength="200"
+            @keydown.enter="saveProjectName"
+            @keydown.esc="editingProject = false"
+            @keydown.stop
+            @blur="saveProjectName"
+          />
+          <strong v-else class="crumb-name" title="点击重命名项目" @click="startEditProject">
+            {{ projectName || '项目' }}
+          </strong>
+          <span class="slash">/</span>
+          <div ref="canvasMenuRef" class="canvas-switch">
+            <button
+              type="button"
+              class="tb-canvas"
+              :class="{ open: canvasMenuOpen }"
+              title="切换 / 管理画布"
+              @click="toggleCanvasMenu"
+            >
+              {{ canvasName || '画布' }}
+              <el-icon :size="11"><ArrowDown /></el-icon>
+            </button>
+
+            <!-- 画布菜单：新建 + 列表，选中打勾，右侧「…」展开画布管理 -->
+            <div v-if="canvasMenuOpen" class="canvas-menu" @pointerdown.stop @wheel.stop>
+              <div class="cm-head">
+                <span>画布</span>
+                <button type="button" class="cm-add" title="新建画布" :disabled="canvasBusy" @click="createCanvasFromMenu">
+                  <el-icon :size="18"><Plus /></el-icon>
+                </button>
+              </div>
+              <div class="cm-list nowheel" @scroll.passive="canvasActionId = null">
+                <div
+                  v-for="(item, index) in canvases"
+                  :key="item.id"
+                  class="cm-row"
+                  :class="{ current: item.id === canvasId, renaming: renamingCanvasId === item.id }"
+                >
+                  <input
+                    v-if="renamingCanvasId === item.id"
+                    v-model="canvasNameDraft"
+                    class="cm-rename"
+                    maxlength="60"
+                    @keydown.enter.prevent="commitCanvasRename"
+                    @keydown.esc.prevent="cancelCanvasRename"
+                    @blur="commitCanvasRename"
+                  />
+                  <button v-else type="button" class="cm-name" @click="switchCanvasTo(item.id)">
+                    {{ item.name || `画布 ${index + 1}` }}
+                  </button>
+                  <span class="cm-end">
+                    <el-icon v-if="item.id === canvasId" class="cm-check" :size="16"><Check /></el-icon>
+                    <button type="button" class="cm-more" title="画布操作" @click.stop="toggleCanvasActions(item.id, $event)">
+                      <el-icon :size="16"><MoreFilled /></el-icon>
+                    </button>
+                  </span>
+                </div>
+                <p v-if="canvases.length === 0" class="cm-empty">还没有画布，点右上角 + 新建</p>
+              </div>
+
+              <!-- 每张画布的管理菜单：挂在面板层，避免被列表滚动裁掉 -->
+              <div v-if="canvasActionId !== null" class="cm-actions" :style="canvasActionStyle" @pointerdown.stop>
+                <button type="button" @click="openCanvasInNewWindow(canvasActionId)">在新窗口打开</button>
+                <button type="button" @click="startRenameCanvas(canvasActionId)">重命名画布</button>
+                <button type="button" :disabled="canvasBusy" @click="duplicateCanvas(canvasActionId)">复制画布</button>
+                <button type="button" :disabled="exporting" @click="exportCanvasById(canvasActionId)">导出画布（含素材）</button>
+                <button type="button" class="danger" @click="removeCanvas(canvasActionId)">删除画布</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="saveConflict" class="tb-conflict">
+        <el-icon :size="13"><WarningFilled /></el-icon>
+        <span>画布已被其他成员修改</span>
+        <button type="button" @click="reloadFromServer">载入最新</button>
+        <button type="button" class="danger" @click="overwriteFromLocal">覆盖保存</button>
+      </div>
+
+      <div class="tb-right">
+        <button v-if="!studioMode" type="button" class="tb-btn" title="剧集工作台：按七步走完一集" @click="toggleStudioMode">
+          <el-icon :size="13"><MagicStick /></el-icon> 工作台
+        </button>
+        <div v-if="collabStatus !== 'offline' || peers.length" class="collab-strip" :title="collabTitle">
+          <span class="collab-dot" :class="collabStatus" />
+          <span
+            v-for="peer in peers.slice(0, 4)"
+            :key="peer.clientId"
+            class="collab-avatar"
+            :style="{ background: peer.color }"
+            :title="`${peer.nickname}（${peer.role === 'VIEWER' ? '只读' : '可编辑'}）`"
+          >{{ initialOf(peer.nickname) }}</span>
+          <span v-if="peers.length > 4" class="collab-more">+{{ peers.length - 4 }}</span>
+        </div>
+        <span class="save" :class="saveState"><i />{{ saveLabel }}</span>
+        <button type="button" class="tb-btn" :disabled="exporting" title="导出画布压缩包（canvas.json + 全部素材）" @click="exportCanvas">
+          <el-icon :size="13"><Download /></el-icon> 导出
+        </button>
+        <button
+          type="button"
+          class="tb-btn tb-collab"
+          :class="{ 'has-badge': pendingJoinCount > 0 }"
+          title="协作成员与权限"
+          @click="openMembers"
+        >
+          <el-icon :size="13"><User /></el-icon> 协作
+          <span v-if="pendingJoinCount > 0" class="tb-count" :title="`${pendingJoinCount} 条加入申请待审批`">{{ pendingJoinCount }}</span>
+        </button>
+        <button type="button" class="tb-btn" @click="openAssets">
+          <el-icon :size="13"><FolderOpened /></el-icon> 素材
+        </button>
+        <button type="button" class="tb-btn" @click="openHistory">
+          <el-icon :size="13"><Clock /></el-icon> 历史
+        </button>
+        <button
+          v-if="isCollabProject"
+          type="button"
+          class="tb-btn"
+          title="云端历史版本：每次保存自动备份，保留最近 200 版，可恢复到某一版"
+          @click="openVersions"
+        >
+          <el-icon :size="13"><Refresh /></el-icon> 版本
+        </button>
+        <button type="button" class="tb-agent" :class="{ on: agentOpen }" title="Agent：用一句话改这张画布" @click="toggleAgent">
+          <span class="orb"><el-icon :size="12"><MagicStick /></el-icon></span>
+          Agent
+          <i class="live" />
+        </button>
+      </div>
+    </header>
+
+    <StudioStepBar v-if="studioMode" :steps="STUDIO_STEPS" :done="studioDone" :current="studioStep" @jump="studioJump" />
+    <StudioGuide
+      v-if="studioMode"
+      :index="studioStep"
+      :total="STUDIO_STEPS.length"
+      :title="STUDIO_STEPS[studioStep].title"
+      :hint="STUDIO_STEPS[studioStep].hint"
+      :primary="STUDIO_STEPS[studioStep].primary"
+      :done="studioDone[studioStep]"
+      mode="studio"
+      @primary="studioPrimary"
+      @prev="studioJump(studioStep - 1)"
+      @skip="studioJump(studioStep + 1)"
+      @mode="setStudioMode"
+    />
+    <div v-if="studioMode" class="studio-status">
+      <span>已完成 {{ studioDoneCount }}/{{ STUDIO_STEPS.length }} 步</span>
+      <span>{{ nodes.length }} 个节点</span>
+      <span v-if="studioRunning">· 任务进行中 {{ studioRunning }}</span>
+      <span class="ss-mode">改动画布会自动更新步骤</span>
     </div>
 
     <el-drawer v-model="assetsVisible" title="素材" size="560px" class="assets-drawer">
@@ -9860,17 +9860,17 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   right: 320px;
 }
 
+/* 任务胶囊是 stage 的子节点：工作台模式下往下让出步骤条那一行 */
+.is-studio :deep(.task-capsule) {
+  top: 104px;
+}
+
 .is-studio .dock-slot {
   bottom: 42px;
 }
 
 .is-studio .zoom-slot {
   bottom: 42px;
-}
-
-/* 任务胶囊在工作台模式下也要给右栏让位（它是子组件根节点，所以要 :deep） */
-.is-studio :deep(.task-capsule) {
-  right: 332px;
 }
 
 .studio-status {
@@ -9906,10 +9906,6 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
 
   .studio-status {
     right: 260px;
-  }
-
-  .is-studio :deep(.task-capsule) {
-    right: 272px;
   }
 }
 
