@@ -400,14 +400,14 @@
             {{ skillUploading ? '上传中…' : '上传技能' }}
           </button>
           <button
+            v-if="!data.studioRole"
             type="button"
             class="skill-upload"
-            :class="{ wide: !!data.studioRole }"
-            :title="data.studioRole ? '导入 txt / md / Word / PDF 剧本，正文写进这个节点' : '导入本地文档，正文写进这个节点'"
+            title="导入本地文档，正文写进这个节点"
             @click.stop="actions.importTextFile(id)"
           >
             <el-icon :size="12"><FolderAdd /></el-icon>
-            {{ data.file ? '换一个文件' : (data.studioRole ? '导入剧本文件' : '导入文件') }}
+            {{ data.file ? '换一个文件' : '导入文件' }}
           </button>
         </div>
         <button

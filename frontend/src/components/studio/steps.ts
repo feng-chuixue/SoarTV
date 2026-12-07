@@ -17,7 +17,7 @@ export const STUDIO_STEPS: StudioStep[] = [
   { id: 'script', title: '贴剧本', hint: '把这一集剧本整段贴进来，不用排版。', primary: '提交并拆场', skippable: false },
   { id: 'assets', title: '拆场资产', hint: '点一下从剧本里自动提取人物、场景、道具。', primary: '自动拆场', skippable: false },
   { id: 'images', title: '出图', hint: '拆场出的每张资产图都会按提示词生成。', primary: '生成资产图', skippable: false },
-  { id: 'storyboard', title: '分镜', hint: '自动挂官方分镜技能，一次产出镜头表与摆位。', primary: '生成本场分镜', skippable: false },
+  { id: 'storyboard', title: '分镜', hint: '自动挂官方分镜技能，一次产出镜头表与摆位。', primary: '批量分镜', skippable: false },
   { id: 'stage', title: '摆位', hint: '角色站哪、机位从哪拍，已经按分镜摆好了。', primary: '自动摆位并录白膜', skippable: true },
   { id: 'whitemodel', title: '录白膜', hint: '录一段灰模动画，让视频模型知道镜头怎么动。', primary: '录制白膜', skippable: true },
   { id: 'finals', title: '出片', hint: '确认后开始生成视频，单条失败不阻塞其他。', primary: '全部生成', skippable: true }
@@ -53,7 +53,14 @@ export function inferStudioDone(nodes: NodeLike[]): boolean[] {
       const shots = rows.filter((d) => ['char', 'scene', 'prop', 'image'].includes(role(d)))
       return shots.length > 0 && shots.every((d) => url(d) !== '' || d.studioSkipped === true)
     })(),
-    rows.some((d) => d.type === 'SCRIPT' && Array.isArray(d.shots) && d.shots.length > 0),
+    (() => {
+      // 工作流按场铺分镜：每一场都有镜头表才算这一步完成
+      const boards = rows.filter((d) => role(d) === 'storyboard')
+      if (boards.length) {
+        return boards.every((d) => Array.isArray(d.shots) && d.shots.length > 0)
+      }
+      return rows.some((d) => d.type === 'SCRIPT' && Array.isArray(d.shots) && d.shots.length > 0)
+    })(),
     rows.some((d) => d.type === 'STAGE3D' && Array.isArray((d.stage3d as { objects?: unknown[] } | undefined)?.objects)
       && ((d.stage3d as { objects: unknown[] }).objects.length > 0)),
     rows.some((d) => d.type === 'VIDEO' && role(d) === 'whitemodel'),
@@ -225,6 +232,47 @@ export function splitScriptScenes(text: string): ScriptScene[] {
   let current: ScriptScene | null = null
   for (const line of text.split('\n')) {
     const hit = /^\s*第\s*(\d+)\s*场\s*(.*)$/.exec(line)
+    if (hit) {
+      if (current) {
+        out.push(current)
+      }
+      current = { no: Number(hit[1]), title: hit[2].trim(), text: `${line.trim()}\n` }
+      continue
+    }
+    if (current) {
+      current.text += `${line}\n`
+    }
+  }
+  if (current) {
+    out.push(current)
+  }
+  return out
+}
+
+export interface ScriptChunk {
+  no: number
+  title: string
+  text: string
+  /** 剧本按「集」切的用 episode，按「场」切的用 scene */
+  kind: 'episode' | 'scene'
+}
+
+/** 按「第 N 集 / 第 N 场」切剧本。有集标记先按集，否则按场，都没有返回空。 */
+export function splitScriptChunks(text: string): ScriptChunk[] {
+  const episodes = splitByUnit(text, '集')
+  if (episodes.length >= 1) {
+    return episodes.map((row) => ({ ...row, kind: 'episode' as const }))
+  }
+  const scenes = splitByUnit(text, '场')
+  return scenes.map((row) => ({ ...row, kind: 'scene' as const }))
+}
+
+function splitByUnit(text: string, unit: '集' | '场'): Array<{ no: number; title: string; text: string }> {
+  const re = new RegExp(`^\\s*第\\s*(\\d+)\\s*${unit}\\s*(.*)$`)
+  const out: Array<{ no: number; title: string; text: string }> = []
+  let current: { no: number; title: string; text: string } | null = null
+  for (const line of text.split('\n')) {
+    const hit = re.exec(line)
     if (hit) {
       if (current) {
         out.push(current)
