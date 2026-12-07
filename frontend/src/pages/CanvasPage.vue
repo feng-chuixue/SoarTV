@@ -718,7 +718,7 @@
           一个分镜里还有多个分镜头，档位只管单个分镜的上限。
         </p>
         <p class="studio-tip">
-          每一段只提交自己的剧本与关联场景图，参考图上限 {{ STUDIO_SCENE_REF_LIMIT }} 张。
+          每一段只提交本场剧本与本场场景图 1 张；角色/道具图不参与分镜。
         </p>
         <label class="studio-field">
           <span>分镜模型</span>
@@ -8840,36 +8840,18 @@ function studioScript() {
 
 /** 工作流固定使用的官方分镜技能（后端内置包）。 */
 const STUDIO_STORYBOARD_SKILL_SLUG = 'storyboard-exec'
-/** 每场分镜最多连几张参考图：模型对参考素材数量有上限，整本的场景图会直接超限。 */
-const STUDIO_SCENE_REF_LIMIT = 6
 
 /**
- * 本场该连哪些参考图：场景图 1 张（名字对得上就用它，否则用第一张可用的）
- * + 本场剧本里出现的角色/道具，总数封顶 STUDIO_SCENE_REF_LIMIT。
+ * 分镜只连本场场景图 1 张（名字对得上就用它，否则用第一张可用的）。
+ * 角色/道具图对分镜没有决策作用，角色形象交给后续出片节点保证，也省参考额度与费用。
  */
 function pickSceneRefs(sceneText: string): any[] {
   const scenes = nodes.value.filter(
     (node) => node.data?.studioRole === 'scene' && node.data?.url
   )
-  const cast = nodes.value.filter(
-    (node) => ['char', 'prop'].includes(String(node.data?.studioRole ?? '')) && node.data?.url
-  )
-  const refs: any[] = []
   const matched = scenes.find((node) => sceneText.includes(String(node.data?.title ?? '')))
   const scene = matched ?? scenes[0]
-  if (scene) {
-    refs.push(scene)
-  }
-  for (const node of cast) {
-    if (refs.length >= STUDIO_SCENE_REF_LIMIT) {
-      break
-    }
-    const name = String(node.data?.title ?? '').trim()
-    if (name && sceneText.includes(name)) {
-      refs.push(node)
-    }
-  }
-  return refs
+  return scene ? [scene] : []
 }
 
 
@@ -9006,6 +8988,16 @@ function studioEnsureBoard(
       existed.data.modelKey !== studioStoryboardModel.value.modelKey
     ) {
       existed.data.modelKey = studioStoryboardModel.value.modelKey
+      commit()
+    }
+    // 旧节点可能还连着角色/道具图：重做只保留场景图与技能，别再把人物图发给模型
+    const sceneIds = new Set(pickSceneRefs(part.text).map((item) => item.id))
+    const skillId = nodes.value.find((item) => item.data?.studioRole === 'storyboardSkill')?.id
+    const before = edges.value.length
+    edges.value = edges.value.filter(
+      (edge) => edge.target !== existed.id || sceneIds.has(edge.source) || edge.source === skillId
+    )
+    if (edges.value.length !== before) {
       commit()
     }
     return existed
