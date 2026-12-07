@@ -670,7 +670,7 @@
           rows="6"
           maxlength="200000"
           placeholder="把这一集剧本整段贴进来，不用排版，例如：&#10;第1场 白天 内景 维修间&#10;修表师：……"
-          @keydown.stop
+          @input="autosizeStudioText"
         />
         <label class="studio-field">
           <span>拆场模型</span>
@@ -732,19 +732,19 @@
             <span class="skp-label">{{ kind.label }}</span>
             <textarea
               v-model="studioKindPrompt[kind.role].prefix"
-              class="studio-input sm area"
+              class="studio-area"
               rows="2"
               :placeholder="`${kind.label}前缀`"
-              :title="`${kind.label}图统一加在提示词前的文字`"
-              @keydown.stop
+              :title="`${kind.label}图统一加在提示词前的文字（回车可换行）`"
+              @input="autosizeStudioText"
             />
             <textarea
               v-model="studioKindPrompt[kind.role].suffix"
-              class="studio-input sm area"
+              class="studio-area"
               rows="2"
               :placeholder="`${kind.label}后缀`"
-              :title="`${kind.label}图统一加在提示词后的文字`"
-              @keydown.stop
+              :title="`${kind.label}图统一加在提示词后的文字（回车可换行）`"
+              @input="autosizeStudioText"
             />
           </div>
         </div>
@@ -8302,6 +8302,16 @@ function focusNode(nodeId: string) {
 
 /* ---------- 剧集工作台（/studio/:canvasId）：七步引导，复用画布既有函数 ---------- */
 
+/** 引导卡里的多行输入框跟着内容长高：换来行之后能立刻看到，不用手动拖。 */
+function autosizeStudioText(event: Event) {
+  const el = event.target as HTMLTextAreaElement | null
+  if (!el) {
+    return
+  }
+  el.style.height = 'auto'
+  el.style.height = `${Math.max(el.scrollHeight, 46)}px`
+}
+
 /** 路由决定外壳：/studio 是工作台，/canvas 是纯画布；同一组件、同一份数据，切换不重载。 */
 const studioMode = computed(() => route.name === 'studio')
 const studioDone = computed(() => inferStudioDone(nodes.value))
@@ -10605,12 +10615,24 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   gap: 6px;
 }
 
-/* 前缀/后缀常是一整段描述：用多行文本框，能换行也能拖高 */
-.studio-input.area {
-  height: auto;
-  padding: 5px 7px;
+/* 前缀/后缀常是一整段描述：独立的多行框（不继承单行输入框的固定高度） */
+.studio-area {
+  width: 100%;
+  min-height: 46px;
+  padding: 6px 8px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 8px;
+  background: var(--cv-surface);
+  color: var(--cv-text);
+  font-family: inherit;
+  font-size: 11.5px;
   line-height: 1.55;
   resize: vertical;
+}
+
+.studio-area:focus {
+  border-color: var(--cv-accent-line);
+  outline: none;
 }
 
 .skp-label {
@@ -10622,11 +10644,6 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   font-size: 11.5px;
 }
 
-.studio-input.sm {
-  height: 27px;
-  padding: 0 7px;
-  font-size: 11.5px;
-}
 
 .studio-grid {
   display: grid;
