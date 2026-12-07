@@ -713,13 +713,17 @@
           </div>
         </div>
         <p v-else class="studio-tip">还没有剧本内容：先在第 1 步贴剧本。</p>
-        <p class="studio-tip">
-          点「分镜」或「批量分镜」会先问时长档位（10—15 秒 / 24—30 秒），批量只问一次。
-          一个分镜里还有多个分镜头，档位只管单个分镜的上限。
-        </p>
-        <p class="studio-tip">
-          每一段只提交本场剧本与本场场景图 1 张；角色/道具图不参与分镜。
-        </p>
+        <label class="studio-field">
+          <span>每集参考时长（秒）</span>
+          <input
+            v-model="studioEpisodeSeconds"
+            class="studio-select"
+            inputmode="numeric"
+            placeholder="70"
+            title="提交给模型时只作参考：仍按每场台词与动作倒推，不按整集平均分配，也不为凑时长增删内容"
+            @keydown.stop
+          />
+        </label>
         <label class="studio-field">
           <span>分镜模型</span>
           <select v-model="studioStoryboardModelId" class="studio-select">
@@ -8705,6 +8709,8 @@ const studioMode = computed(() => route.name === 'studio')
  * 工作台不替用户默认：点生成时弹窗问，选了才写进提示词。
  */
 const studioShotBand = ref<'' | '10-15' | '24-30'>('')
+/** 第 4 步：每集参考时长（秒），默认 70；提交时只是参考，不固定死。 */
+const studioEpisodeSeconds = ref('70')
 /** 档位询问弹窗；选择/取消都会 resolve 同一个等待中的生成动作。 */
 const studioBandAskOpen = ref(false)
 let bandAskResolve: ((band: '10-15' | '24-30' | '') => void) | null = null
@@ -8943,12 +8949,22 @@ function studioEnsureStoryboardSkill(): any | null {
 
 /** 选中的档位写进提示词：技能 §10 要求先问，这里替用户问、由用户选，并明确不要反问。 */
 function studioShotBandHint(): string {
-  if (!studioShotBand.value) {
+  const rules: string[] = []
+  if (studioShotBand.value) {
+    const label = studioShotBand.value === '24-30' ? '24—30' : '10—15'
+    const max = studioShotBand.value === '24-30' ? 30 : 15
+    rules.push(`本场按 ${label} 秒档（单个分镜不超过 ${max} 秒）。`)
+  }
+  const episode = studioEpisodeSeconds.value.trim()
+  if (episode) {
+    rules.push(
+      `整集参考时长约 ${episode} 秒；本场只按本场台词与动作倒推镜头数与时长，不按整集平均分配，不为凑总时长增加或删减内容。`
+    )
+  }
+  if (!rules.length) {
     return ''
   }
-  const label = studioShotBand.value === '24-30' ? '24—30' : '10—15'
-  const max = studioShotBand.value === '24-30' ? 30 : 15
-  return `\n本场按 ${label} 秒档（单个分镜不超过 ${max} 秒）。用户已选定档位，不要询问；信息不足时按最合理方案继续，把推断写进 notes；直接按 v2 契约输出一个 JSON 代码块。`
+  return `\n${rules.join('\n')}\n用户已选定档位，不要询问；信息不足时按最合理方案继续，把推断写进 notes；直接按 v2 契约输出一个 JSON 代码块。`
 }
 
 /** 技能 §10 要求生成前问档位：每次点生成都弹窗，上次的选择预选好。批量只在入口弹一次。 */

@@ -1,5 +1,5 @@
 {
-  "version": "2.2.296",
-  "notes": "资产提取：场景一组四视图，场景与道具画面排除人物和手",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.296.zip"
+  "version": "2.2.297",
+  "notes": "第4步删除说明，加每集参考时长（默认70秒，软约束）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.297.zip"
 }
