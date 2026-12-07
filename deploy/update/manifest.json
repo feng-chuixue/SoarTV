@@ -1,5 +1,5 @@
 {
-  "version": "2.2.286",
-  "notes": "紧急修复：进入画布白屏（studioChunks 在初始化前被读取）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.286.zip"
+  "version": "2.2.287",
+  "notes": "第4步分镜结果改用文本节点承载，成功后自动带出导演台",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.287.zip"
 }

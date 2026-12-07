@@ -5509,11 +5509,14 @@ function collectContext(nodeId: string) {
   // 只收「直接连线」的素材：递归上游会把上游节点的自己的参考素材也带进来
   // （例如 32-2 → 32-2-尾帧视频 → 生成节点，32-2 本身没连过来却被算成参考视频）。
   // 分镜脚本节点（SCRIPT）也收：文本任务要把场景图/角色图交给模型「看」，才有看图分镜。
-  if (['IMAGE', 'VIDEO', 'AUDIO'].includes(node.data.type) || node.data.type === 'SCRIPT') {
+  const storyboardText = String(node.data.studioRole ?? '') === 'storyboard'
+  if (['IMAGE', 'VIDEO', 'AUDIO'].includes(node.data.type) || node.data.type === 'SCRIPT' || storyboardText) {
     // 没有地址的媒体节点（产物被清空 / 云端还没同步回来）不算参考素材：跳过，
     // 不从列表里硬塞一条空项，也不因为它挡住整次生成。
     // 文本任务只收图片：视频/音频在对话接口里没有对应结构，后端也会忽略。
-    const wanted = node.data.type === 'SCRIPT' ? ['IMAGE'] : ['IMAGE', 'VIDEO', 'AUDIO']
+    const wanted = node.data.type === 'SCRIPT' || storyboardText
+      ? ['IMAGE']
+      : ['IMAGE', 'VIDEO', 'AUDIO']
     const linked = directUpstreamNodes(nodeId)
       .filter((item) => wanted.includes(item.data.type) && item.data.url)
       .map((item) => ({ url: item.data.url as string, type: item.data.type, name: item.data.title || '' }))
@@ -5803,7 +5806,8 @@ function applyResult(node: any, job: JobView) {
   if (node.data.studioRole === 'assets' && job.resultText) {
     applyStudioAssets(node.id, job.resultText)
   }
-  if (node.data.type === 'SCRIPT' && job.resultText) {
+  // 分镜落在文本节点或分镜脚本节点上都按同一套解析（镜头表 + 摆位 + 白膜脚本）
+  if ((node.data.type === 'SCRIPT' || String(node.data.studioRole ?? '') === 'storyboard') && job.resultText) {
     const parsed = parseStoryboard(job.resultText)
     if (parsed.shots.length) {
       node.data.shots = parsed.shots
@@ -8485,7 +8489,9 @@ function studioNode(role: string) {
 
 /** 第 4 步用的分镜节点（旧实现叫 studioScript，被排版改动误删过一次）。 */
 function studioScript() {
-  return nodes.value.find((node) => node.data?.type === 'SCRIPT') ?? null
+  return nodes.value.find((node) => node.data?.studioRole === 'storyboard')
+    ?? nodes.value.find((node) => node.data?.type === 'SCRIPT')
+    ?? null
 }
 
 /** 工作流固定使用的官方分镜技能（后端内置包）。 */
@@ -8610,15 +8616,16 @@ function studioEnsureBoard(
     return null
   }
   const scriptNode = studioNode('script')
-  const width = 560
-  const height = Math.round((width * 9) / 16)
+  const width = 460
+  const height = 260
   const left = scriptNode ? Math.round(scriptNode.position.x) + 1600 : 1800
   const top = scriptNode ? Math.round(scriptNode.position.y) : 200
   // 按已铺场次数往下排，避免新场次压在旧场次上
   const order = nodes.value.filter((node) => node.data?.studioRole === 'storyboard').length
   const y = top + order * (height + 64)
+  // 分镜结果落在**文本节点**里：不再铺那个带表格的分镜脚本节点
   const nodeId = addNode(
-    'SCRIPT',
+    'TEXT',
     {
       studioRole: 'storyboard',
       boardKey: studioBoardKey(chunkIndex, sceneIndex),
