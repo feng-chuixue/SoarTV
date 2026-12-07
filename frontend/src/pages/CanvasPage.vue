@@ -730,16 +730,18 @@
         <div class="studio-kind-prompts">
           <div v-for="kind in STUDIO_ASSET_KINDS" :key="`p-${kind.role}`" class="studio-kind-prompt">
             <span class="skp-label">{{ kind.label }}</span>
-            <input
+            <textarea
               v-model="studioKindPrompt[kind.role].prefix"
-              class="studio-input sm"
+              class="studio-input sm area"
+              rows="2"
               :placeholder="`${kind.label}前缀`"
               :title="`${kind.label}图统一加在提示词前的文字`"
               @keydown.stop
             />
-            <input
+            <textarea
               v-model="studioKindPrompt[kind.role].suffix"
-              class="studio-input sm"
+              class="studio-input sm area"
+              rows="2"
               :placeholder="`${kind.label}后缀`"
               :title="`${kind.label}图统一加在提示词后的文字`"
               @keydown.stop
@@ -10599,8 +10601,20 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
 .studio-kind-prompt {
   display: grid;
   grid-template-columns: 34px 1fr 1fr;
-  align-items: center;
+  align-items: start;
   gap: 6px;
+}
+
+/* 前缀/后缀常是一整段描述：用多行文本框，能换行也能拖高 */
+.studio-input.area {
+  height: auto;
+  padding: 5px 7px;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.skp-label {
+  padding-top: 5px;
 }
 
 .skp-label {

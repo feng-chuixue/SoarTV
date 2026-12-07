@@ -1,5 +1,5 @@
 {
-  "version": "2.2.275",
-  "notes": "第3步：人物/场景/道具各自独立的前缀与后缀",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.275.zip"
+  "version": "2.2.276",
+  "notes": "第3步前缀/后缀改用多行文本框",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.276.zip"
 }
