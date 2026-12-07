@@ -18,8 +18,8 @@ export const STUDIO_STEPS: StudioStep[] = [
   { id: 'assets', title: '拆场资产', hint: '点一下从剧本里自动提取人物、场景、道具。', primary: '自动拆场', skippable: false },
   { id: 'images', title: '出图', hint: '拆场出的每张资产图都会按提示词生成。', primary: '生成资产图', skippable: false },
   { id: 'storyboard', title: '分镜', hint: '自动挂官方分镜技能，一次产出镜头表与摆位。', primary: '批量分镜', skippable: false },
-  { id: 'stage', title: '摆位', hint: '角色站哪、机位从哪拍，已经按分镜摆好了。', primary: '自动摆位并录白膜', skippable: true },
-  { id: 'whitemodel', title: '录白膜', hint: '录一段灰模动画，让视频模型知道镜头怎么动。', primary: '录制白膜', skippable: true },
+  { id: 'stage', title: '摆位', hint: '导演台已按分镜摆好人物和机位，可在此调整。', primary: '打开导演台调整', skippable: true },
+  { id: 'whitemodel', title: '录白膜', hint: '在导演台录一段灰模动画，让视频模型知道镜头怎么动。', primary: '录制白膜', skippable: true },
   { id: 'finals', title: '出片', hint: '确认后开始生成视频，单条失败不阻塞其他。', primary: '全部生成', skippable: true }
 ]
 

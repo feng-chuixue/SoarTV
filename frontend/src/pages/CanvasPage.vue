@@ -8344,7 +8344,19 @@ function autosizeStudioText(event: Event) {
 
 /** 路由决定外壳：/studio 是工作台，/canvas 是纯画布；同一组件、同一份数据，切换不重载。 */
 const studioMode = computed(() => route.name === 'studio')
-const studioDone = computed(() => inferStudioDone(nodes.value))
+const studioDone = computed(() => {
+  const done = inferStudioDone(nodes.value)
+  // 第 4 步要覆盖剧本里的每一集/每一场：只做完一集不能放行
+  const chunks = studioChunks.value
+  if (chunks.length) {
+    done[3] = chunks.every((chunk, chunkIndex) =>
+      studioChunkScenes(chunk.text).every(
+        (_, sceneIndex) => !!studioBoardOf(chunkIndex, sceneIndex)?.data?.shots?.length
+      )
+    )
+  }
+  return done
+})
 const studioDoneCount = computed(() => studioDone.value.filter(Boolean).length)
 const studioRunning = computed(() => nodes.value.filter((node) => node.data?.status === 'RUNNING').length)
 const studioStep = ref(0)
@@ -8617,6 +8629,32 @@ function studioEnsureBoard(
   }
   commit()
   return findNode(nodeId) ?? null
+}
+
+/** 第 5 步：按分镜把导演台摆好并打开，录制留给第 6 步。 */
+function studioOpenStage(nodeId: string) {
+  const script = findNode(nodeId)
+  if (!script?.data?.shots?.length) {
+    ElMessage.warning('还没有镜头表：先在第 4 步把分镜做完')
+    studioJump(3)
+    return
+  }
+  const stage = script.data.stage3d as Stage3DData | undefined
+  stage3dAutoRecord.value = false
+  stage3dWorkflowScript.value = null
+  if (stage && ((stage.objects?.length ?? 0) > 0 || (stage.shots?.length ?? 0) > 0)) {
+    const stageNode = ensureStage3DNode(nodeId, stage, script.data.sceneName as string | undefined)
+    if (!stageNode) {
+      return
+    }
+    stage3dNodeId.value = stageNode.id
+    stage3dOpen.value = true
+    notify('导演台已按分镜摆好：调整后到第 6 步录白膜', 'success')
+    return
+  }
+  stage3dNodeId.value = nodeId
+  stage3dOpen.value = true
+  notify('这次分镜没带导演台脚本：已打开空白导演台，摆好机位后手动录制', 'info')
 }
 
 /** 逐场提交，并发 2。 */
@@ -9161,7 +9199,13 @@ function studioPrimary() {
     studioJump(3)
     return
   }
-  if (step === 'stage' || step === 'whitemodel') {
+  if (step === 'stage') {
+    // 第 5 步只做导演台：打开按分镜摆好的机位，不录白膜
+    studioOpenStage(script.id)
+    return
+  }
+  if (step === 'whitemodel') {
+    // 第 6 步才录白膜（整场视频 + 每镜首帧）
     runWorkflow(script.id)
     return
   }
