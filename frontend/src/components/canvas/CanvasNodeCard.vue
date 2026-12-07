@@ -362,7 +362,7 @@
         <p v-if="data.studioRole" class="skill-locked" :title="`工作流固定使用官方技能 ${studioSkillName}`">
           <el-icon :size="12"><Lock /></el-icon>
           <span>{{ studioSkillName }}</span>
-          <em>工作流固定</em>
+          <em class="skill-lock-tag">工作流固定</em>
         </p>
         <el-select
           v-else
@@ -389,11 +389,17 @@
         />
         <div class="skill-file nodrag">
           <input ref="skillFileInput" type="file" accept=".md,text/markdown" @change="onSkillFilePicked" />
-          <button type="button" class="skill-upload" :disabled="skillUploading" @click.stop="pickSkillFile">
+          <button
+            v-if="!data.studioRole"
+            type="button"
+            class="skill-upload"
+            :disabled="skillUploading"
+            @click.stop="pickSkillFile"
+          >
             {{ skillUploading ? '上传中…' : '上传 .md 技能' }}
           </button>
           <button type="button" class="skill-upload" @click.stop="actions.importTextFile(id)">
-            {{ data.file ? '换文件' : '导入文件' }}
+            {{ data.file ? '换文件' : (data.studioRole ? '导入剧本' : '导入文件') }}
           </button>
         </div>
         <button
@@ -406,7 +412,13 @@
           <el-icon :size="12"><Document /></el-icon>{{ data.file.name }}
         </button>
         <p class="skill-hint">
-          {{ data.skillId ? '已接入下游生成节点，生成时按技能方法执行' : '未选择技能，可先到技能市场安装' }}
+          {{
+            data.studioRole
+              ? '工作流固定使用官方流程技能，生成时按它拆场'
+              : data.skillId
+                ? '已接入下游生成节点，生成时按技能方法执行'
+                : '未选择技能，可先到技能市场安装'
+          }}
         </p>
       </div>
 
@@ -2436,6 +2448,38 @@ watch(toolsEl, (el) => {
 
 .skill-file input {
   display: none;
+}
+
+/* 工作流锁定的官方技能：只读一行，不给下拉也不给上传 */
+.skill-locked {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 6px;
+  background: var(--cv-surface);
+  color: var(--cv-text);
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.skill-locked span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.skill-lock-tag {
+  flex: none;
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--cv-accent-soft);
+  color: var(--cv-accent);
+  font-size: 10.5px;
+  font-style: normal;
 }
 
 .skill-upload {
