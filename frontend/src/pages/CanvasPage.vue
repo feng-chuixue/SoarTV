@@ -709,6 +709,16 @@
           </div>
         </div>
         <p v-else class="studio-tip">还没有剧本内容：先在第 1 步贴剧本。</p>
+        <label class="studio-field">
+          <span>每段目标时长（秒，留空按技能默认 10—15 秒）</span>
+          <input
+            v-model="studioShotSeconds"
+            class="studio-input"
+            inputmode="numeric"
+            placeholder="例如：60"
+            @keydown.stop
+          />
+        </label>
         <p class="studio-tip">
           每一段只提交自己的剧本与关联场景图，参考图上限 {{ STUDIO_SCENE_REF_LIMIT }} 张。
         </p>
@@ -8360,6 +8370,9 @@ function autosizeStudioText(event: Event) {
 
 /** 路由决定外壳：/studio 是工作台，/canvas 是纯画布；同一组件、同一份数据，切换不重载。 */
 const studioMode = computed(() => route.name === 'studio')
+/** 第 4 步：每段分镜的目标时长（秒）。留空按技能默认档（10—15 秒）。 */
+const studioShotSeconds = ref('')
+
 /** 剧本按「第 N 集 / 第 N 场」切出来的每一段；没有标记就整本当一段。 */
 const studioChunks = computed<ScriptChunk[]>(() => {
   const text = String(studioNode('script')?.data?.text ?? '').trim()
@@ -8635,7 +8648,11 @@ function studioEnsureBoard(
       sceneId: `SC${String(part.no).padStart(3, '0')}`,
       sceneName: part.title || heading,
       title: `分镜 · ${heading}`,
-      prompt: `按下面这一场的剧本拆解分镜；场景与人物以连入的场景图为准。\n\n${part.text}`
+      prompt: `按下面这一场的剧本拆解分镜；场景与人物以连入的场景图为准。${
+        studioShotSeconds.value.trim()
+          ? `\n本段目标时长约 ${studioShotSeconds.value.trim()} 秒，按技能规则从台词与动作倒推，不为凑时长空耗。`
+          : ''
+      }\n\n${part.text}`
     },
     { x: left + width / 2, y: y + height / 2 },
     { width, height }

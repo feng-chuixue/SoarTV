@@ -1,5 +1,5 @@
 {
-  "version": "2.2.287",
-  "notes": "第4步分镜结果改用文本节点承载，成功后自动带出导演台",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.287.zip"
+  "version": "2.2.288",
+  "notes": "第4步加每段目标时长输入，解决分镜只有10-15秒",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.288.zip"
 }
