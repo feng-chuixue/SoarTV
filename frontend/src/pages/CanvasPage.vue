@@ -8598,7 +8598,7 @@ function studioEnsureBoard(
   const scriptNode = studioNode('script')
   const width = 560
   const height = Math.round((width * 9) / 16)
-  const left = scriptNode ? Math.round(scriptNode.position.x) + 1000 : 1200
+  const left = scriptNode ? Math.round(scriptNode.position.x) + 1600 : 1800
   const top = scriptNode ? Math.round(scriptNode.position.y) : 200
   // 按已铺场次数往下排，避免新场次压在旧场次上
   const order = nodes.value.filter((node) => node.data?.studioRole === 'storyboard').length
