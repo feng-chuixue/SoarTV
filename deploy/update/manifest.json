@@ -1,5 +1,5 @@
 {
-  "version": "2.2.244",
-  "notes": "内置「分镜执行」「场景与资产」官方技能；分镜节点支持场景要素文本上游；批量派生/白膜工作流",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.244.zip"
+  "version": "2.2.245",
+  "notes": "技能页标签顺序调整：我的技能在前，技能市场在后",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.245.zip"
 }

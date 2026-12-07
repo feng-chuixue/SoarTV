@@ -29,41 +29,6 @@
     </header>
 
     <el-tabs v-model="tab" class="tabs">
-      <el-tab-pane label="技能市场" name="market">
-        <div v-if="marketLoading" class="grid">
-          <div v-for="i in 4" :key="i" class="skeleton" />
-        </div>
-        <div v-else-if="market.length === 0" class="empty-state surface">
-          <el-icon :size="30"><Collection /></el-icon>
-          <p>没有匹配的技能。换个关键词或类别试试。</p>
-        </div>
-        <div v-else class="grid">
-          <article v-for="skill in market" :key="skill.id" class="skill-card" @click="openDetail(skill)">
-            <div class="card-top">
-              <span class="cat" :class="skill.category.toLowerCase()">{{ categoryLabel(skill.category) }}</span>
-              <span v-if="skill.official" class="official">官方</span>
-              <span v-else class="private">私有</span>
-            </div>
-            <h3>{{ skill.name }}</h3>
-            <p class="summary">{{ skill.summary }}</p>
-            <div class="caps">
-              <span v-for="cap in skill.requiredCapabilities" :key="cap" class="cap-tag">{{ capLabel(cap) }}</span>
-              <span v-if="skill.requiredCapabilities.length === 0" class="cap-tag">无需模型</span>
-            </div>
-            <div class="card-foot">
-              <span class="meta">v{{ skill.latestVersion }} · {{ skill.installCount }} 人安装</span>
-              <button
-                class="btn-ghost sm"
-                :class="{ installed: skill.installed }"
-                @click.stop="toggleInstall(skill)"
-              >
-                {{ skill.installed ? '已安装' : '安装' }}
-              </button>
-            </div>
-          </article>
-        </div>
-      </el-tab-pane>
-
       <el-tab-pane :label="`我的技能 ${mine.length ? '(' + mine.length + ')' : ''}`" name="mine">
         <div v-if="mine.length === 0" class="empty-state surface">
           <el-icon :size="30"><Collection /></el-icon>
@@ -98,6 +63,41 @@
               <button v-if="!skill.official" class="btn-ghost sm" @click="editSkill(skill)">编辑</button>
               <button v-if="!skill.official" class="btn-ghost sm danger" @click="uninstall(skill)">卸载</button>
               <span v-else class="official sm" title="官方技能不可删除、不可改，可停用；要改就复制为我的版本">不可卸载</span>
+            </div>
+          </article>
+        </div>
+      </el-tab-pane>
+
+      <el-tab-pane label="技能市场" name="market">
+        <div v-if="marketLoading" class="grid">
+          <div v-for="i in 4" :key="i" class="skeleton" />
+        </div>
+        <div v-else-if="market.length === 0" class="empty-state surface">
+          <el-icon :size="30"><Collection /></el-icon>
+          <p>没有匹配的技能。换个关键词或类别试试。</p>
+        </div>
+        <div v-else class="grid">
+          <article v-for="skill in market" :key="skill.id" class="skill-card" @click="openDetail(skill)">
+            <div class="card-top">
+              <span class="cat" :class="skill.category.toLowerCase()">{{ categoryLabel(skill.category) }}</span>
+              <span v-if="skill.official" class="official">官方</span>
+              <span v-else class="private">私有</span>
+            </div>
+            <h3>{{ skill.name }}</h3>
+            <p class="summary">{{ skill.summary }}</p>
+            <div class="caps">
+              <span v-for="cap in skill.requiredCapabilities" :key="cap" class="cap-tag">{{ capLabel(cap) }}</span>
+              <span v-if="skill.requiredCapabilities.length === 0" class="cap-tag">无需模型</span>
+            </div>
+            <div class="card-foot">
+              <span class="meta">v{{ skill.latestVersion }} · {{ skill.installCount }} 人安装</span>
+              <button
+                class="btn-ghost sm"
+                :class="{ installed: skill.installed }"
+                @click.stop="toggleInstall(skill)"
+              >
+                {{ skill.installed ? '已安装' : '安装' }}
+              </button>
             </div>
           </article>
         </div>
@@ -206,7 +206,7 @@ import { skillApi } from '@/api'
 import { apiErrorMessage } from '@/api/http'
 import type { MySkillView, SkillDetail, SkillView } from '@/api/types'
 
-const tab = ref<'market' | 'mine'>('market')
+const tab = ref<'market' | 'mine'>('mine')
 const keyword = ref('')
 const category = ref('ALL')
 const market = ref<SkillView[]>([])
