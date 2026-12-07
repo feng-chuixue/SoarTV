@@ -243,7 +243,7 @@ const positionLabel = computed(() => {
 const config = computed(() => {
   const target = props.node!.data
   if (!target.config) {
-    target.config = { size: '1024x1024', duration: '5', negativePrompt: '', suffix: '' }
+    target.config = { size: '1024x1024', negativePrompt: '', suffix: '', prefix: '' }
   }
   return target.config
 })

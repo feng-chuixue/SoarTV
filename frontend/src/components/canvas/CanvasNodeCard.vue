@@ -385,19 +385,6 @@
             <option value="720x1280">9:16 视频 720×1280</option>
           </select>
         </label>
-        <label>
-          <span>时长（视频）</span>
-          <input
-            v-model="config.duration"
-            class="nodrag"
-            type="number"
-            min="1"
-            max="30"
-            step="1"
-            title="1–30 秒，超出按 30 秒提交"
-            @change="normalizeConfigDuration"
-          />
-        </label>
         <label class="col">
           <span>统一前缀</span>
           <textarea v-model="config.prefix" class="nodrag nowheel" rows="2" placeholder="会加到下游每个提示词最前面" @change="actions.commit()" />
@@ -1270,7 +1257,7 @@ const storyboardSummary = computed(() => {
 })
 const config = computed(() => {
   if (!props.data.config) {
-    props.data.config = { size: '1024x1024', duration: '5', negativePrompt: '', suffix: '', prefix: '' }
+    props.data.config = { size: '1024x1024', negativePrompt: '', suffix: '', prefix: '' }
   }
   // 旧数据没有统一前缀：补一个空串，避免 v-model 绑到 undefined
   if (props.data.config.prefix === undefined) {
@@ -1278,13 +1265,6 @@ const config = computed(() => {
   }
   return props.data.config
 })
-
-/** 统一时长夹在 1–30 秒：再长上游视频模型基本接不住，按 30 秒提交。 */
-function normalizeConfigDuration() {
-  const value = Math.round(Number(config.value.duration) || 5)
-  config.value.duration = String(Math.min(30, Math.max(1, value)))
-  actions.commit()
-}
 
 interface NodeTool {
   id: string

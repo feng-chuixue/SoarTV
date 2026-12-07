@@ -2010,7 +2010,7 @@ function defaultData(type: string): CanvasNodeData {
     data.shots = []
   }
   if (type === 'CONFIG') {
-    data.config = { size: '1024x1024', duration: '5', negativePrompt: '', suffix: '', prefix: '' }
+    data.config = { size: '1024x1024', negativePrompt: '', suffix: '', prefix: '' }
   }
   return data
 }
@@ -3810,10 +3810,10 @@ function edgeId() {
  * TEXT / AUDIO 不吃画幅，跳过。
  */
 function applyConfigToNode(sourceId: string, targetId: string) {
-  applyConfigFields(sourceId, targetId, ['size', 'duration', 'negativePrompt'])
+  applyConfigFields(sourceId, targetId, ['size', 'negativePrompt'])
 }
 
-/** 只应用指定的字段：改负面词时不该把用户手调过的时长又盖回去。返回是否真的改过。 */
+/** 只应用指定的字段：改负面词时不该把用户手调过的画幅又盖回去。返回是否真的改过。 */
 function applyConfigFields(sourceId: string, targetId: string, fields: string[]): boolean {
   const source = findNode(sourceId)
   const target = findNode(targetId)
@@ -3821,7 +3821,7 @@ function applyConfigFields(sourceId: string, targetId: string, fields: string[])
     return false
   }
   const config = source.data.config as
-    | { size?: string; duration?: string; negativePrompt?: string }
+    | { size?: string; negativePrompt?: string }
     | undefined
   const type = target.data.type
   if (!config || (type !== 'IMAGE' && type !== 'VIDEO')) {
@@ -3833,13 +3833,6 @@ function applyConfigFields(sourceId: string, targetId: string, fields: string[])
     // 卡片比例跟着画幅走：9:16 的节点不该还是横屏
     syncNodeRatio(targetId, config.size)
     applied = true
-  }
-  if (fields.includes('duration') && type === 'VIDEO' && config.duration) {
-    const duration = String(config.duration)
-    if (target.data.duration !== duration) {
-      target.data.duration = duration
-      applied = true
-    }
   }
   if (fields.includes('negativePrompt') && config.negativePrompt && target.data.negativePrompt !== config.negativePrompt) {
     target.data.negativePrompt = config.negativePrompt
@@ -3857,7 +3850,7 @@ function syncConfigChange(configNodeId: string) {
   if (!config) {
     return
   }
-  const keys = ['size', 'duration', 'negativePrompt']
+  const keys = ['size', 'negativePrompt']
   const signature = keys.map((key) => String(config[key] ?? '')).join('|')
   const prev = configSyncSnapshot.get(configNodeId)
   configSyncSnapshot.set(configNodeId, signature)
@@ -3885,7 +3878,7 @@ watch(
   () =>
     nodes.value
       .filter((node) => node.data?.type === 'CONFIG')
-      .map((node) => `${node.id}|${node.data.config?.size ?? ''}|${node.data.config?.duration ?? ''}|${node.data.config?.negativePrompt ?? ''}`)
+      .map((node) => `${node.id}|${node.data.config?.size ?? ''}|${node.data.config?.negativePrompt ?? ''}`)
       .join('~'),
   () => {
     for (const node of nodes.value) {
@@ -5118,7 +5111,7 @@ function collectContext(nodeId: string) {
   const node = findNode(nodeId)!
   const ups = upstreamNodes(nodeId)
   const config = ups.find((item) => item.data.type === 'CONFIG')?.data.config as
-    | { size?: string; duration?: string; negativePrompt?: string; suffix?: string; prefix?: string }
+    | { size?: string; negativePrompt?: string; suffix?: string; prefix?: string }
     | undefined
   const skillNode = ups.find((item) => item.data.type === 'SKILL')
   // 分镜节点还要带上「场景要素」：上游文本节点给出方位、锚点与坐标，
@@ -5133,9 +5126,6 @@ function collectContext(nodeId: string) {
   const params: Record<string, unknown> = { ...buildParams(node.data) }
   if (config?.size && node.data.type !== 'AUDIO' && node.data.type !== 'TEXT') {
     params.size = config.size
-  }
-  if (config?.duration && node.data.type === 'VIDEO') {
-    params.duration = config.duration
   }
   if (config?.negativePrompt) {
     params.negativePrompt = config.negativePrompt
@@ -5858,7 +5848,7 @@ function spawnBatch(nodeId: string) {
     (item) => item.data?.type === 'IMAGE' && item.data.url
   )
   const config = upstreamNodes(nodeId).find((item) => item.data?.type === 'CONFIG')?.data?.config as
-    | { size?: string; duration?: string; negativePrompt?: string }
+    | { size?: string; negativePrompt?: string }
     | undefined
   const created: string[] = []
   shots.forEach((shot, index) => {
