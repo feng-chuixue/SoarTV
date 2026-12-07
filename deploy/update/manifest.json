@@ -1,5 +1,5 @@
 {
-  "version": "2.2.269",
-  "notes": "拆场资产改为图片节点并连剧本技能；拆场结果节点建完即删；第3步批量出图",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.269.zip"
+  "version": "2.2.270",
+  "notes": "资产图排版：每排4个、间距60、每排一个打组、整体在技能节点下方160px",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.270.zip"
 }

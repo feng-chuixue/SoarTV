@@ -8291,6 +8291,11 @@ function studioNode(role: string) {
   return nodes.value.find((node) => node.data?.studioRole === role) ?? null
 }
 
+/** 第 4 步用的分镜节点（旧实现叫 studioScript，被排版改动误删过一次）。 */
+function studioScript() {
+  return nodes.value.find((node) => node.data?.type === 'SCRIPT') ?? null
+}
+
 /** 第 1 步在引导卡里直接贴剧本、选拆场模型，不用先点开节点。 */
 const studioScriptDraft = ref('')
 /** 选中的模型 id：modelKey 会跨渠道重名，用 id 才选得准 */
@@ -8470,17 +8475,11 @@ function applyStudioAssets(nodeId: string, text: string) {
   }
   studioConflict.value = ''
   studioClarify.value = ''
-  const source = findNode(nodeId)
   const script = studioNode('script')
-  const base = source
-    ? { x: source.position.x + nodeSize(source).width + 56, y: source.position.y }
-    : { x: 160, y: 160 }
   const roleOf = (kind: string) => (kind === 'role' ? 'char' : kind)
   const nameOf = (kind: string) => (kind === 'role' ? '人物' : kind === 'scene' ? '场景' : '道具')
-  // 资产卡就是待生成的图片节点：提示词来自技能的 assets[].prompt，连到剧本技能节点
-  const spec = specOf('IMAGE')
   let created = 0
-  assets.forEach((item, index) => {
+  assets.forEach((item) => {
     const role = roleOf(item.kind)
     const exists = nodes.value.some(
       (node) => node.data?.studioRole === role && String(node.data?.title ?? '').trim() === item.name
@@ -8488,21 +8487,15 @@ function applyStudioAssets(nodeId: string, text: string) {
     if (exists) {
       return
     }
-    const column = index % 4
-    const row = Math.floor(index / 4)
-    const id = addNode(
-      'IMAGE',
-      { studioRole: role, title: item.name, prompt: item.prompt },
-      {
-        x: base.x + column * (spec.size.width + 32) + spec.size.width / 2,
-        y: base.y + row * (spec.size.height + 32) + spec.size.height / 2
-      }
-    )
+    const id = addNode('IMAGE', { studioRole: role, title: item.name, prompt: item.prompt }, { x: 0, y: 0 })
     if (script) {
       connectNodes(script.id, id)
     }
     created += 1
   })
+  if (script) {
+    layoutStudioAssets(script)
+  }
   if (created) {
     notify(`已自动建立 ${created} 张资产图（${assets.map((item) => nameOf(item.kind)).filter((v, i, a) => a.indexOf(v) === i).join(' / ')}），第 3 步可直接出图`, 'success')
   } else {
@@ -8514,8 +8507,70 @@ function applyStudioAssets(nodeId: string, text: string) {
   selectedIds.value = selectedIds.value.filter((id) => id !== nodeId)
 }
 
-function studioScript() {
-  return nodes.value.find((node) => node.data?.type === 'SCRIPT') ?? null
+/** 资产图排版：每排 4 个、间距 60，每排一个打组背板，整块落在剧本技能节点下方 160px。 */
+const STUDIO_ASSET_PER_ROW = 4
+const STUDIO_ASSET_GAP = 60
+const STUDIO_ASSET_PAD = 28
+const STUDIO_ASSET_TITLE = 40
+
+function layoutStudioAssets(script: any) {
+  const members = nodes.value.filter(
+    (node) =>
+      node.data?.type === 'IMAGE'
+      && ['char', 'scene', 'prop'].includes(String(node.data?.studioRole ?? ''))
+  )
+  if (!members.length) {
+    return
+  }
+  // 重排前先清掉上一轮工作流建的背板，避免新旧组套娃
+  const stale = new Set(
+    nodes.value.filter((node) => node.type === 'FRAME' && node.data?.studioRole === 'assetGroup').map((node) => node.id)
+  )
+  if (stale.size) {
+    nodes.value = nodes.value.filter((node) => !stale.has(node.id))
+    edges.value = edges.value.filter((edge) => !stale.has(edge.source) && !stale.has(edge.target))
+    members.forEach((node) => {
+      if (stale.has(String(node.data?.parentNode ?? ''))) {
+        delete node.data.parentNode
+      }
+    })
+  }
+  const label = { char: '人物', scene: '场景', prop: '道具' } as Record<string, string>
+  const originX = Math.round(script.position.x)
+  let cursorY = Math.round(script.position.y + nodeSize(script).height + 160)
+  const rows = Math.ceil(members.length / STUDIO_ASSET_PER_ROW)
+  for (let row = 0; row < rows; row += 1) {
+    const slice = members.slice(row * STUDIO_ASSET_PER_ROW, (row + 1) * STUDIO_ASSET_PER_ROW)
+    // 按节点自己的实际尺寸排：画幅继承会让竖屏卡片比横屏窄，写死宽度会叠在一起
+    const sizes = slice.map((node) => nodeSize(node))
+    const width = sizes.reduce((sum, size) => sum + size.width, 0)
+      + (slice.length - 1) * STUDIO_ASSET_GAP + STUDIO_ASSET_PAD * 2
+    const height = Math.max(...sizes.map((size) => size.height)) + STUDIO_ASSET_TITLE + STUDIO_ASSET_PAD * 2
+    const kinds = new Set(slice.map((node) => String(node.data?.studioRole ?? '')))
+    const head = kinds.size === 1 ? label[[...kinds][0]] ?? '资产' : '资产'
+    const from = row * STUDIO_ASSET_PER_ROW + 1
+    const frameId = `frame-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`
+    nodes.value.push({
+      id: frameId,
+      type: 'FRAME',
+      position: { x: originX, y: cursorY },
+      style: { width: `${width}px`, height: `${height}px` },
+      data: {
+        ...defaultData('FRAME'),
+        title: `${head} ${from}-${from + slice.length - 1}`,
+        studioRole: 'assetGroup'
+      }
+    })
+    let cursorX = STUDIO_ASSET_PAD
+    slice.forEach((node, index) => {
+      node.data.parentNode = frameId
+      node.position.x = cursorX
+      node.position.y = STUDIO_ASSET_TITLE + STUDIO_ASSET_PAD
+      cursorX += sizes[index].width + STUDIO_ASSET_GAP
+    })
+    cursorY += height + STUDIO_ASSET_GAP
+  }
+  commit()
 }
 
 /** 第 3 步：拆场出来的资产图（人物/场景/道具）逐张提交，并发 2。 */
