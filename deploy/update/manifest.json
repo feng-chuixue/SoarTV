@@ -1,5 +1,5 @@
 {
-  "version": "2.2.285",
-  "notes": "分镜技能节点改为可删除（删除时提示后果）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.285.zip"
+  "version": "2.2.286",
+  "notes": "紧急修复：进入画布白屏（studioChunks 在初始化前被读取）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.286.zip"
 }

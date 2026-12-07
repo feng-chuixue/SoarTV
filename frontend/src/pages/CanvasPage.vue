@@ -8356,6 +8356,17 @@ function autosizeStudioText(event: Event) {
 
 /** 路由决定外壳：/studio 是工作台，/canvas 是纯画布；同一组件、同一份数据，切换不重载。 */
 const studioMode = computed(() => route.name === 'studio')
+/** 剧本按「第 N 集 / 第 N 场」切出来的每一段；没有标记就整本当一段。 */
+const studioChunks = computed<ScriptChunk[]>(() => {
+  const text = String(studioNode('script')?.data?.text ?? '').trim()
+  if (!text) {
+    return []
+  }
+  const cuts = splitScriptChunks(text)
+  return cuts.length ? cuts : [{ no: 1, title: '整本', text, kind: 'scene' as const }]
+})
+
+
 const studioDone = computed(() => {
   const done = inferStudioDone(nodes.value)
   // 第 4 步要覆盖剧本里的每一集/每一场：只做完一集不能放行
@@ -8511,15 +8522,6 @@ function pickSceneRefs(sceneText: string): any[] {
   return refs
 }
 
-/** 剧本按「第 N 集 / 第 N 场」切出来的每一段；没有标记就整本当一段。 */
-const studioChunks = computed<ScriptChunk[]>(() => {
-  const text = String(studioNode('script')?.data?.text ?? '').trim()
-  if (!text) {
-    return []
-  }
-  const cuts = splitScriptChunks(text)
-  return cuts.length ? cuts : [{ no: 1, title: '整本', text, kind: 'scene' as const }]
-})
 
 /** 一段（一集/一场）再拆成场：有场次标记按场，没有就整段当一场。 */
 function studioChunkScenes(text: string): Array<{ no: number; title: string; text: string }> {
