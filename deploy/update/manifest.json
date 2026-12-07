@@ -1,5 +1,5 @@
 {
-  "version": "2.2.246",
-  "notes": "内置官方技能自动安装：我的技能里默认已有分镜执行与场景与资产",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.246.zip"
+  "version": "2.2.247",
+  "notes": "生成配置节点：时长支持 1–30 秒，新增统一前缀",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.247.zip"
 }

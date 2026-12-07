@@ -2010,7 +2010,7 @@ function defaultData(type: string): CanvasNodeData {
     data.shots = []
   }
   if (type === 'CONFIG') {
-    data.config = { size: '1024x1024', duration: '5', negativePrompt: '', suffix: '' }
+    data.config = { size: '1024x1024', duration: '5', negativePrompt: '', suffix: '', prefix: '' }
   }
   return data
 }
@@ -5023,12 +5023,14 @@ function collectContext(nodeId: string) {
   const node = findNode(nodeId)!
   const ups = upstreamNodes(nodeId)
   const config = ups.find((item) => item.data.type === 'CONFIG')?.data.config as
-    | { size?: string; duration?: string; negativePrompt?: string; suffix?: string }
+    | { size?: string; duration?: string; negativePrompt?: string; suffix?: string; prefix?: string }
     | undefined
   const skillNode = ups.find((item) => item.data.type === 'SKILL')
   // 分镜节点还要带上「场景要素」：上游文本节点给出方位、锚点与坐标，
   // 和场景图（视觉依据）一起给模型，才算拿到同一套空间，摆位与分镜才不各说各话。
+  // 生成配置的「统一前缀」排在最前，「统一后缀」接在最后：一段素材、一层要求、一段任务。
   const promptParts = [
+    config?.prefix?.trim(),
     ...sceneDocBlocks(nodeId, node.data.type),
     node.data.prompt?.trim(),
     config?.suffix?.trim()
