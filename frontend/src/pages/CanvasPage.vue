@@ -3802,6 +3802,100 @@ function edgeId() {
   return `e-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 }
 
+/**
+ * 生成配置连到媒体节点时，把画幅/时长/负面词直接写进节点。
+ *
+ * <p>以前这些只在真正生成时由 collectContext 覆盖，节点卡片上还显示默认值，
+ * 看起来像「连了配置却没继承」。现在连线当场落到节点数据上，显示与生成参数一致。
+ * TEXT / AUDIO 不吃画幅，跳过。
+ */
+function applyConfigToNode(sourceId: string, targetId: string) {
+  applyConfigFields(sourceId, targetId, ['size', 'duration', 'negativePrompt'])
+}
+
+/** 只应用指定的字段：改负面词时不该把用户手调过的时长又盖回去。返回是否真的改过。 */
+function applyConfigFields(sourceId: string, targetId: string, fields: string[]): boolean {
+  const source = findNode(sourceId)
+  const target = findNode(targetId)
+  if (!source || source.data.type !== 'CONFIG' || !target) {
+    return false
+  }
+  const config = source.data.config as
+    | { size?: string; duration?: string; negativePrompt?: string }
+    | undefined
+  const type = target.data.type
+  if (!config || (type !== 'IMAGE' && type !== 'VIDEO')) {
+    return false
+  }
+  let applied = false
+  if (fields.includes('size') && config.size && target.data.size !== config.size) {
+    target.data.size = config.size
+    // 卡片比例跟着画幅走：9:16 的节点不该还是横屏
+    syncNodeRatio(targetId, config.size)
+    applied = true
+  }
+  if (fields.includes('duration') && type === 'VIDEO' && config.duration) {
+    const duration = String(config.duration)
+    if (target.data.duration !== duration) {
+      target.data.duration = duration
+      applied = true
+    }
+  }
+  if (fields.includes('negativePrompt') && config.negativePrompt && target.data.negativePrompt !== config.negativePrompt) {
+    target.data.negativePrompt = config.negativePrompt
+    applied = true
+  }
+  return applied
+}
+
+/** 上一次同步出去的生成配置：改配置时只推变化的字段，不覆盖手工调整。 */
+const configSyncSnapshot = new Map<string, string>()
+
+/** 生成配置改了值：把变化的字段推给已连着的下游媒体节点，节点显示与生成参数保持一致。 */
+function syncConfigChange(configNodeId: string) {
+  const config = findNode(configNodeId)?.data?.config as Record<string, string> | undefined
+  if (!config) {
+    return
+  }
+  const keys = ['size', 'duration', 'negativePrompt']
+  const signature = keys.map((key) => String(config[key] ?? '')).join('|')
+  const prev = configSyncSnapshot.get(configNodeId)
+  configSyncSnapshot.set(configNodeId, signature)
+  if (prev === signature) {
+    return
+  }
+  const previous = (prev ?? '').split('|')
+  const changed = keys.filter((key, index) => String(config[key] ?? '') !== (previous[index] ?? ''))
+  if (!changed.length) {
+    return
+  }
+  let applied = false
+  for (const edge of edges.value.filter((item) => item.source === configNodeId)) {
+    if (applyConfigFields(configNodeId, edge.target, changed)) {
+      applied = true
+    }
+  }
+  if (applied) {
+    commit()
+  }
+}
+
+// 配置节点改一个字段，就推给下游；打开旧画布时也会跑一次，把「连了却没继承」的节点补正。
+watch(
+  () =>
+    nodes.value
+      .filter((node) => node.data?.type === 'CONFIG')
+      .map((node) => `${node.id}|${node.data.config?.size ?? ''}|${node.data.config?.duration ?? ''}|${node.data.config?.negativePrompt ?? ''}`)
+      .join('~'),
+  () => {
+    for (const node of nodes.value) {
+      if (node.data?.type === 'CONFIG') {
+        syncConfigChange(node.id)
+      }
+    }
+  }
+)
+
 function connectNodes(source: string | null | undefined, target: string | null | undefined, sourceHandle?: string | null, targetHandle?: string | null) {
   if (!source || !target || source === target) {
     return false
@@ -3817,6 +3911,7 @@ function connectNodes(source: string | null | undefined, target: string | null |
     targetHandle: targetHandle ?? undefined,
     ...EDGE_STYLE
   })
+  applyConfigToNode(source, target)
   commit()
   return true
 }

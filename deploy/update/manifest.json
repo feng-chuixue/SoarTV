@@ -1,5 +1,5 @@
 {
-  "version": "2.2.247",
-  "notes": "生成配置节点：时长支持 1–30 秒，新增统一前缀",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.247.zip"
+  "version": "2.2.248",
+  "notes": "生成配置：连线即继承画幅/时长/负面词，改配置同步下游节点",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.248.zip"
 }
