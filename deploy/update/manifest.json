@@ -1,5 +1,5 @@
 {
-  "version": "2.2.245",
-  "notes": "技能页标签顺序调整：我的技能在前，技能市场在后",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.245.zip"
+  "version": "2.2.246",
+  "notes": "内置官方技能自动安装：我的技能里默认已有分镜执行与场景与资产",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.246.zip"
 }

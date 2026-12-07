@@ -74,7 +74,11 @@ public class SkillService {
         return new SkillDtos.SkillDetail(toView(skill, mine), content, versionViews);
     }
 
+    @Transactional
     public List<SkillDtos.MySkillView> mine(Long userId) {
+        // 内置官方技能随应用发布即视为已安装：用户第一次打开技能页/画布就自动出现在「我的技能」。
+        // 已经装过（含用户手动停用）的不动，不会把停用状态又改回启用。
+        ensureBuiltinInstalled(userId);
         List<UserSkill> rows = userSkillMapper.selectList(new LambdaQueryWrapper<UserSkill>()
                 .eq(UserSkill::getUserId, userId)
                 .orderByDesc(UserSkill::getUpdatedAt));
@@ -382,6 +386,21 @@ public class SkillService {
             throw new BizException(ErrorCode.BAD_REQUEST, "技能内容为空");
         }
         return content;
+    }
+
+    /** 内置官方技能自动安装：只补缺，已有记录一律不动（用户停用的保持停用）。 */
+    private void ensureBuiltinInstalled(Long userId) {
+        for (String slug : SkillPackageBootstrap.BUILTIN_SLUGS) {
+            Skill skill = skillMapper.selectOne(new LambdaQueryWrapper<Skill>().eq(Skill::getSlug, slug));
+            if (skill == null || skill.getEnabled() == null || skill.getEnabled() != 1) {
+                continue;
+            }
+            if (findInstalled(userId, skill.getId()) != null) {
+                continue;
+            }
+            // 复用 install：自动用最新版本、置启用、写 sourceSkillId 并累加安装数
+            install(userId, skill.getId(), null);
+        }
     }
 
     private Map<Long, UserSkill> installedMap(Long userId) {

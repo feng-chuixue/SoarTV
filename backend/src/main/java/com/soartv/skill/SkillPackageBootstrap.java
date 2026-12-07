@@ -54,6 +54,10 @@ public class SkillPackageBootstrap {
                     "ASSET", "skills/scene-extraction-exec.md")
     );
 
+    /** 内置技能的 slug：SkillService 据此给用户自动安装（补缺、不覆盖已停用状态）。 */
+    public static final List<String> BUILTIN_SLUGS =
+            PACKAGES.stream().map(Package::slug).toList();
+
     @Bean
     public ApplicationRunner seedSkillPackages(SkillMapper skillMapper, SkillVersionMapper versionMapper) {
         return args -> {
