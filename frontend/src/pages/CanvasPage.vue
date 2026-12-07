@@ -778,28 +778,30 @@
           </label>
         </div>
         <div class="studio-kind-prompts">
-          <div v-for="kind in STUDIO_ASSET_KINDS" :key="`p-${kind.role}`" class="studio-kind-prompt">
-            <span class="skp-label">{{ kind.label }}</span>
-            <textarea
-              v-model="studioKindPrompt[kind.role].prefix"
-              class="studio-area"
-              rows="2"
-              :placeholder="`${kind.label}前缀`"
-              :title="`${kind.label}图统一加在提示词前的文字（回车可换行）`"
-              @input="autosizeStudioText"
-            />
-            <textarea
-              v-model="studioKindPrompt[kind.role].suffix"
-              class="studio-area"
-              rows="2"
-              :placeholder="`${kind.label}后缀`"
-              :title="`${kind.label}图统一加在提示词后的文字（回车可换行）`"
-              @input="autosizeStudioText"
-            />
-          </div>
+          <template v-for="kind in STUDIO_ASSET_KINDS" :key="`p-${kind.role}`">
+            <div v-if="studioKinds[kind.role] !== false" class="studio-kind-prompt">
+              <span class="skp-label">{{ kind.label }}</span>
+              <textarea
+                v-model="studioKindPrompt[kind.role].prefix"
+                class="studio-area"
+                rows="2"
+                :placeholder="`${kind.label}前缀`"
+                :title="`${kind.label}图统一加在提示词前的文字（回车可换行）`"
+                @input="autosizeStudioText"
+              />
+              <textarea
+                v-model="studioKindPrompt[kind.role].suffix"
+                class="studio-area"
+                rows="2"
+                :placeholder="`${kind.label}后缀`"
+                :title="`${kind.label}图统一加在提示词后的文字（回车可换行）`"
+                @input="autosizeStudioText"
+              />
+            </div>
+          </template>
         </div>
         <p class="studio-tip">
-          未勾选的类型本次不生成，也不会挡住第 3 步完成。
+          未勾选的类型本次不生成，也不会挡住第 3 步完成；它的前后缀不显示，但文字会保留。
         </p>
       </template>
     </StudioGuide>
