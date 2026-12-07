@@ -1,5 +1,5 @@
 {
-  "version": "2.2.260",
-  "notes": "后端补齐文档导入接口（txt/md/Word/PDF），修复「导入剧本文件」报接口不存在",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.260.zip"
+  "version": "2.2.261",
+  "notes": "第2步改为自动拆场：执行场景与资产技能并自动摆资产卡",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.261.zip"
 }

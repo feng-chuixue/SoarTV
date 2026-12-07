@@ -15,7 +15,7 @@ export interface StudioStep {
 
 export const STUDIO_STEPS: StudioStep[] = [
   { id: 'script', title: '贴剧本', hint: '把这一集剧本整段贴进来，不用排版。', primary: '打开剧本节点', skippable: false },
-  { id: 'assets', title: '拆场资产', hint: '先确认有哪些人、哪些场景，后面都以这里为准。', primary: '添加场次卡', skippable: false },
+  { id: 'assets', title: '拆场资产', hint: '点一下从剧本里自动提取人物、场景、道具。', primary: '自动拆场', skippable: false },
   { id: 'images', title: '出图', hint: '场景图定空间和机位，人物图保证长相一致。', primary: '生成场景图', skippable: false },
   { id: 'storyboard', title: '分镜', hint: '按场景图摆人物和机位，可以进导演台微调。', primary: '打开分镜节点', skippable: false },
   { id: 'stage', title: '摆位', hint: '角色站哪、机位从哪拍，已经按分镜摆好了。', primary: '自动摆位并录白膜', skippable: true },
@@ -42,8 +42,11 @@ export function inferStudioDone(nodes: NodeLike[]): boolean[] {
   const text = (d: Record<string, unknown>) => String(d.text ?? '').trim()
   const url = (d: Record<string, unknown>) => String(d.url ?? '').trim()
   return [
-    // 工作流的剧本节点是绑定了官方技能的 SKILL；手写 TEXT 也认，别逼用户重开
-    rows.some((d) => (d.type === 'TEXT' || role(d) === 'script') && text(d) !== ''),
+    // 工作流的剧本节点是绑定了官方技能的 SKILL；手写 TEXT 也认，别逼用户重开。
+    // 拆场结果节点（studioRole=assets）虽然也是 TEXT，但它装的是产物，不算剧本。
+    rows.some(
+      (d) => (role(d) === 'script' || (d.type === 'TEXT' && !role(d))) && text(d) !== ''
+    ),
     rows.some((d) => ['scene', 'char', 'prop'].includes(role(d))),
     rows.some((d) => d.type === 'IMAGE' && role(d) === 'image' && url(d) !== ''),
     rows.some((d) => d.type === 'SCRIPT' && Array.isArray(d.shots) && d.shots.length > 0),
@@ -58,4 +61,31 @@ export function inferStudioDone(nodes: NodeLike[]): boolean[] {
 export function currentStudioStep(done: boolean[]): number {
   const at = done.findIndex((item) => !item)
   return at < 0 ? Math.max(0, done.length - 1) : at
+}
+
+/** 技能输出契约是「一个 JSON 代码块」，assets[] 里 kind 只用 role/scene/prop。 */
+export function parseStudioAssets(text: string): Array<{ kind: string; name: string; prompt: string }> {
+  const fenced = /```(?:json|jsonc)?\s*([\s\S]*?)```/i.exec(text)
+  const raw = (fenced ? fenced[1] : text).replace(/^\s*\/\/.*$/gm, '').trim()
+  const start = raw.indexOf('{')
+  const end = raw.lastIndexOf('}')
+  if (start < 0 || end <= start) {
+    return []
+  }
+  try {
+    const data = JSON.parse(raw.slice(start, end + 1)) as { assets?: unknown }
+    const rows = Array.isArray(data.assets) ? data.assets : []
+    return rows
+      .map((item) => {
+        const row = item as { kind?: string; name?: string; prompt?: string }
+        return {
+          kind: String(row.kind ?? ''),
+          name: String(row.name ?? '').trim(),
+          prompt: String(row.prompt ?? '').trim()
+        }
+      })
+      .filter((item) => ['role', 'scene', 'prop'].includes(item.kind) && item.name && item.prompt)
+  } catch {
+    return []
+  }
 }

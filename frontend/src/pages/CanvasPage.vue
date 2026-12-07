@@ -1028,7 +1028,7 @@ import CanvasTaskCapsule from '@/components/canvas/CanvasTaskCapsule.vue'
 import CanvasPresence from '@/components/canvas/CanvasPresence.vue'
 import StudioStepBar from '@/components/studio/StudioStepBar.vue'
 import StudioGuide from '@/components/studio/StudioGuide.vue'
-import { currentStudioStep, firstUnfinishedRequired, inferStudioDone, STUDIO_STEPS } from '@/components/studio/steps'
+import { currentStudioStep, firstUnfinishedRequired, inferStudioDone, parseStudioAssets, STUDIO_STEPS } from '@/components/studio/steps'
 import { ACTION_LABEL, type AgentAction } from '@/components/canvas/agent'
 import type { ContextItem } from '@/components/canvas/contextMenu'
 import {
@@ -5551,6 +5551,10 @@ function applyResult(node: any, job: JobView) {
     recordVersion(node.data, job.resultAssetUrl, job.resultAssetId ?? node.data.assetId ?? null)
     fitNodeToMedia(node.id)
   }
+  // 拆场结果节点：模型回的是资产清单 JSON，按 assets[] 自动摆一批资产卡
+  if (node.data.studioRole === 'assets' && job.resultText) {
+    applyStudioAssets(node.id, job.resultText)
+  }
   if (node.data.type === 'SCRIPT' && job.resultText) {
     const parsed = parseStoryboard(job.resultText)
     if (parsed.shots.length) {
@@ -8145,6 +8149,64 @@ function studioSkill() {
   return skills.value.find((item) => item.slug === STUDIO_SKILL_SLUG) ?? null
 }
 
+/** 拆场结果节点：剧本 SKILL 的下游 TEXT，技能经连线注入，产物是资产清单 JSON。 */
+function studioAssetsNode() {
+  return nodes.value.find((node) => node.data?.studioRole === 'assets') ?? null
+}
+
+/** 没有就补一个并连到剧本：第①步建好剧本时已经建过，这里兜的是老画布。 */
+function studioEnsureAssetsNode() {
+  const existed = studioAssetsNode()
+  if (existed) {
+    return existed
+  }
+  const script = studioNode('script')
+  const id = addNode('TEXT', { studioRole: 'assets', title: '拆场结果' })
+  if (script) {
+    connectNodes(script.id, id)
+  }
+  return findNode(id)
+}
+
+/** 拆场成功：按 assets[] 在工作流里自动摆一批资产卡（同名同类的已有卡片不重复建）。 */
+function applyStudioAssets(nodeId: string, text: string) {
+  const assets = parseStudioAssets(text)
+  if (!assets.length) {
+    notify('拆场结果里没解析到资产清单：打开「拆场结果」节点可看模型全文', 'info')
+    return
+  }
+  const source = findNode(nodeId)
+  const base = source
+    ? { x: source.position.x + nodeSize(source).width + 56, y: source.position.y }
+    : { x: 160, y: 160 }
+  const roleOf = (kind: string) => (kind === 'role' ? 'char' : kind)
+  const nameOf = (kind: string) => (kind === 'role' ? '人物' : kind === 'scene' ? '场景' : '道具')
+  let created = 0
+  assets.forEach((item, index) => {
+    const role = roleOf(item.kind)
+    const exists = nodes.value.some(
+      (node) => node.data?.studioRole === role && String(node.data?.title ?? '').trim() === item.name
+    )
+    if (exists) {
+      return
+    }
+    const column = index % 3
+    const row = Math.floor(index / 3)
+    const spec = specOf('TEXT')
+    addNode(
+      'TEXT',
+      { studioRole: role, title: item.name, text: item.prompt },
+      { x: base.x + column * (spec.size.width + 32), y: base.y + row * (spec.size.height + 32) }
+    )
+    created += 1
+  })
+  if (created) {
+    notify(`已自动建立 ${created} 张资产卡（${assets.map((item) => nameOf(item.kind)).filter((v, i, a) => a.indexOf(v) === i).join(' / ')}）`, 'success')
+  } else {
+    notify('资产卡已经都在画布上了，这次没有新增', 'info')
+  }
+}
+
 function studioScript() {
   return nodes.value.find((node) => node.data?.type === 'SCRIPT') ?? null
 }
@@ -8174,19 +8236,28 @@ function studioPrimary() {
       skillId: skill.skillId,
       title: '本集剧本 · 场景与资产'
     })
+    // 技能节点本身不生成：下游挂一个 TEXT 当执行体，技能与剧本经文脉注入
+    const assetsId = addNode('TEXT', { studioRole: 'assets', title: '拆场结果' })
+    connectNodes(id, assetsId)
     focusNode(id)
-    notify('剧本节点已建好：整段贴进去，生成时按「场景与资产」拆场', 'success')
+    notify('剧本节点已建好：整段贴进去，点第 2 步自动拆场', 'success')
     return
   }
   if (step === 'assets') {
-    const node = studioNode('scene')
-    if (node) {
-      focusNode(node.id)
+    // 资产是从剧本里跑出来的，不是手填：点一下就等于「执行场景与资产技能」
+    const script = studioNode('script')
+      ?? nodes.value.find((item) => item.data?.type === 'TEXT' && !item.data?.studioRole
+        && String(item.data?.text ?? '').trim()) ?? null
+    if (!script || !String(script.data?.text ?? '').trim()) {
+      ElMessage.warning('先在第 1 步把剧本贴进节点，再来拆场')
+      studioJump(0)
       return
     }
-    const id = addNode('TEXT', { studioRole: 'scene', title: '场次卡' })
-    focusNode(id)
-    notify('用「第1场 白天 内景」开头写场次，人物和场景从剧本里带出', 'info')
+    const assetsNode = studioEnsureAssetsNode()
+    if (!assetsNode) {
+      return
+    }
+    void generate(assetsNode.id)
     return
   }
   if (step === 'images') {
