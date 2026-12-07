@@ -1,5 +1,5 @@
 {
-  "version": "2.2.253",
-  "notes": "工作台右栏下移到顶栏下方，右上角胶囊恢复原位",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.253.zip"
+  "version": "2.2.254",
+  "notes": "工作台：纯画布改为「工作流模式/画布模式」切换；步骤条与右栏背景和画布明确区分",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.254.zip"
 }

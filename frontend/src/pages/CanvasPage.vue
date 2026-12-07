@@ -355,10 +355,11 @@
         :hint="STUDIO_STEPS[studioStep].hint"
         :primary="STUDIO_STEPS[studioStep].primary"
         :done="studioDone[studioStep]"
+        mode="studio"
         @primary="studioPrimary"
         @prev="studioJump(studioStep - 1)"
         @skip="studioJump(studioStep + 1)"
-        @canvas="toggleStudioMode"
+        @mode="setStudioMode"
       />
       <div v-if="studioMode" class="studio-status">
         <span>已完成 {{ studioDoneCount }}/{{ STUDIO_STEPS.length }} 步</span>
@@ -8108,6 +8109,13 @@ watch(studioMode, (on) => {
 
 function toggleStudioMode() {
   router.replace(studioMode.value ? `/canvas/${canvasId.value}` : `/studio/${canvasId.value}`)
+}
+
+/** 引导卡里的「工作流模式 / 画布模式」切换：同一份画布数据，只换外壳。 */
+function setStudioMode(mode: 'studio' | 'canvas') {
+  if (mode !== (studioMode.value ? 'studio' : 'canvas')) {
+    toggleStudioMode()
+  }
 }
 
 function studioJump(index: number) {

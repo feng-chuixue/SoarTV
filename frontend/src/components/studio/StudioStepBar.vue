@@ -41,15 +41,15 @@ defineEmits<{ (e: 'jump', index: number): void }>()
   z-index: 18;
   display: flex;
   gap: 4px;
-  width: fit-content;
-  max-width: calc(100% - 344px);
+  width: auto;
+  max-width: none;
   padding: 4px;
   overflow-x: auto;
-  border: 1px solid var(--cv-node-border);
+  /* 必须和画布拉开：实色底 + 亮一档边框，不能靠半透明浮在画布上 */
+  border: 1px solid var(--cv-node-border-hover);
   border-radius: 12px;
-  background: var(--cv-dock);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
-  backdrop-filter: blur(18px);
+  background: var(--cv-popover-solid);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
 }
 
 .ss-item {
@@ -72,7 +72,8 @@ defineEmits<{ (e: 'jump', index: number): void }>()
 }
 
 .ss-item.current {
-  background: var(--cv-accent-soft);
+  background: var(--cv-surface-3);
+  box-shadow: inset 0 0 0 1px var(--cv-accent-line);
   color: var(--cv-text);
 }
 
@@ -100,7 +101,6 @@ defineEmits<{ (e: 'jump', index: number): void }>()
 @media (max-width: 1180px) {
   .studio-steps {
     right: 272px;
-    max-width: calc(100% - 284px);
   }
 }
 </style>

@@ -2,7 +2,10 @@
   <aside class="studio-guide">
     <header class="sg-head">
       <span class="sg-step">第 {{ index + 1 }} / {{ total }} 步</span>
-      <button type="button" class="sg-link" title="切到纯画布（数据不变）" @click="$emit('canvas')">纯画布</button>
+      <div class="sg-modes" role="tablist" aria-label="模式">
+        <button type="button" class="sg-mode" :class="{ on: mode === 'studio' }" @click="$emit('mode', 'studio')">工作流模式</button>
+        <button type="button" class="sg-mode" :class="{ on: mode === 'canvas' }" @click="$emit('mode', 'canvas')">画布模式</button>
+      </div>
     </header>
 
     <h3 class="sg-title">{{ title }}</h3>
@@ -30,13 +33,14 @@ defineProps<{
   hint: string
   primary: string
   done: boolean
+  mode: 'studio' | 'canvas'
 }>()
 
 defineEmits<{
   (e: 'primary'): void
   (e: 'prev'): void
   (e: 'skip'): void
-  (e: 'canvas'): void
+  (e: 'mode', mode: 'studio' | 'canvas'): void
 }>()
 </script>
 
@@ -53,8 +57,9 @@ defineEmits<{
   gap: 10px;
   width: 320px;
   padding: 14px;
-  border-left: 1px solid var(--cv-node-border);
-  background: var(--cv-canvas-deep);
+  /* 右栏和画布必须一眼分开：亮一档的实色底 + 更亮的左边线 */
+  border-left: 1px solid var(--cv-node-border-hover);
+  background: var(--cv-popover-solid);
   overflow-y: auto;
 }
 
@@ -69,16 +74,34 @@ defineEmits<{
   font-size: 11.5px;
 }
 
-.sg-link {
+.sg-modes {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 8px;
+  background: var(--cv-surface);
+}
+
+.sg-mode {
+  padding: 3px 8px;
   border: 0;
+  border-radius: 6px;
   background: transparent;
   color: var(--cv-muted);
-  font-size: 11.5px;
+  font-size: 11px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.sg-link:hover {
+.sg-mode:hover {
   color: var(--cv-text);
+}
+
+.sg-mode.on {
+  background: var(--cv-surface-3);
+  color: var(--cv-text);
+  box-shadow: inset 0 0 0 1px var(--cv-node-border-hover);
 }
 
 .sg-title {
