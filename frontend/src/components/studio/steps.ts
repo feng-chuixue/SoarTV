@@ -63,6 +63,28 @@ export function currentStudioStep(done: boolean[]): number {
   return at < 0 ? Math.max(0, done.length - 1) : at
 }
 
+export interface ScriptVersion {
+  text: string
+  at: string
+}
+
+/**
+ * 剧本改版：把被替换掉的旧稿留在版本记录里（最多 20 版）。
+ * 原剧本永不删除——改稿产生的是「最新版」，旧版随时可查、可载回。
+ */
+export function nextScriptHistory(
+  history: ScriptVersion[],
+  prev: string,
+  next: string,
+  at: string
+): ScriptVersion[] {
+  const before = prev.trim()
+  if (!before || before === next.trim()) {
+    return history
+  }
+  return [...history, { text: before, at }].slice(-20)
+}
+
 /** 从模型输出里取出那段 JSON 对象（技能契约要求「一个代码块」，但裸 JSON 也收）。 */
 function readStudioJson(text: string): Record<string, unknown> | null {
   const fenced = /```(?:json|jsonc)?\s*([\s\S]*?)```/i.exec(text)

@@ -1,5 +1,5 @@
 {
-  "version": "2.2.263",
-  "notes": "拆场遇到硬冲突时不再卡住：引导卡显示冲突并可按你的决定重拆",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.263.zip"
+  "version": "2.2.264",
+  "notes": "剧本冲突改为提示改剧本：保留原稿版本历史，第1步显示最新版并可回看旧版",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.264.zip"
 }

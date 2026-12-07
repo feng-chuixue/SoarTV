@@ -633,6 +633,21 @@
       @mode="setStudioMode"
     >
       <template v-if="studioStep === 0">
+        <div class="studio-script-meta">
+          <span>最新剧本 · 第 {{ studioScriptVersion }} 版</span>
+          <button
+            v-if="studioScriptHistory.length"
+            type="button"
+            class="studio-link"
+            @click="studioHistoryOpen = true"
+          >
+            查看旧版本（{{ studioScriptHistory.length }}）
+          </button>
+        </div>
+        <div v-if="studioConflict" class="studio-conflict">
+          <p class="studio-conflict-title">上一版剧本有冲突，已保留在旧版本里</p>
+          <p class="studio-conflict-text">{{ studioConflict }}</p>
+        </div>
         <textarea
           v-model="studioScriptDraft"
           class="studio-script-input"
@@ -655,16 +670,30 @@
       </template>
       <template v-else-if="studioStep === 1 && studioConflict">
         <div class="studio-conflict">
-          <p class="studio-conflict-title">模型在等你定夺</p>
+          <p class="studio-conflict-title">剧本里发现冲突，先改剧本</p>
           <p class="studio-conflict-text">{{ studioConflict }}</p>
+          <p class="studio-conflict-hint">
+            主按钮会回到第 1 步并带着这段提示；原剧本不会丢——改完的新文本是最新版，旧版留在
+            「查看旧版本」里。
+          </p>
         </div>
-        <textarea
-          v-model="studioClarify"
-          class="studio-script-input"
-          rows="3"
-          placeholder="写下你的决定，例如：统一用黑色镖箱 / 朱红是同一个箱子的第二版状态"
-          @keydown.stop
-        />
+        <button
+          type="button"
+          class="studio-link"
+          @click="studioClarifyOpen = !studioClarifyOpen"
+        >
+          {{ studioClarifyOpen ? '收起' : '或者：不改剧本，直接按我的说明重拆' }}
+        </button>
+        <template v-if="studioClarifyOpen">
+          <textarea
+            v-model="studioClarify"
+            class="studio-script-input"
+            rows="3"
+            placeholder="写下你的决定，例如：统一用黑色镖箱 / 朱红是同一个箱子的第二版状态"
+            @keydown.stop
+          />
+          <button type="button" class="studio-secondary" @click="studioClarifyRerun">按说明重拆</button>
+        </template>
       </template>
     </StudioGuide>
     <div v-if="studioMode" class="studio-status">
@@ -673,6 +702,19 @@
       <span v-if="studioRunning">· 任务进行中 {{ studioRunning }}</span>
       <span class="ss-mode">改动画布会自动更新步骤</span>
     </div>
+
+    <el-dialog v-model="studioHistoryOpen" title="剧本旧版本" width="min(92vw, 640px)" append-to-body>
+      <div class="studio-history">
+        <div v-for="(row, index) in studioScriptHistory" :key="index" class="studio-history-row">
+          <div class="studio-history-head">
+            <span>第 {{ index + 1 }} 版 · {{ row.at }}</span>
+            <button type="button" class="studio-link" @click="studioUseHistory(index)">载回编辑框</button>
+          </div>
+          <pre class="studio-history-text">{{ row.text }}</pre>
+        </div>
+        <p v-if="studioScriptHistory.length === 0" class="studio-tip">还没有旧版本：改过剧本之后这里会留下原稿。</p>
+      </div>
+    </el-dialog>
 
     <el-drawer v-model="assetsVisible" title="素材" size="560px" class="assets-drawer">
       <div class="drawer-bar">
@@ -1067,6 +1109,7 @@ import {
   currentStudioStep,
   firstUnfinishedRequired,
   inferStudioDone,
+  nextScriptHistory,
   parseStudioAssets,
   parseStudioNotes,
   STUDIO_STEPS
@@ -8166,9 +8209,12 @@ function setStudioMode(mode: 'studio' | 'canvas') {
 }
 
 /** 有冲突待确认时，主按钮改成「按我的选择重拆」，否则用步骤自己的文案。 */
-const studioPrimaryLabel = computed(() =>
-  studioStep.value === 1 && studioConflict.value ? '按我的选择重拆' : STUDIO_STEPS[studioStep.value].primary
-)
+const studioPrimaryLabel = computed(() => {
+  if (studioStep.value === 1 && studioConflict.value) {
+    return '回第 1 步改剧本'
+  }
+  return STUDIO_STEPS[studioStep.value].primary
+})
 
 function studioJump(index: number) {
   const target = Math.min(Math.max(index, 0), STUDIO_STEPS.length - 1)
@@ -8194,8 +8240,61 @@ const studioScriptDraft = ref('')
 const studioModelKey = ref('')
 /** 模型按技能规则停下问话时的说明（如「同一镖箱黑色/朱红冲突」），空 = 没有待确认项。 */
 const studioConflict = ref('')
-/** 人对冲突的回答，会作为补充要求写进执行节点再重拆。 */
+/** 人对冲突的回答（次要路径：不改剧本，直接按说明重拆）。 */
 const studioClarify = ref('')
+const studioClarifyOpen = ref(false)
+/** 剧本版本记录弹窗 */
+const studioHistoryOpen = ref(false)
+
+/**
+ * 剧本改版：旧稿进 scriptHistory（最多留 20 版）。
+ * 原剧本不删除——检测出冲突后用户改的是「最新版」，旧版随时能查、能载回。
+ */
+function studioCommitScript(node: any, text: string) {
+  const history = Array.isArray(node.data?.scriptHistory)
+    ? (node.data.scriptHistory as Array<{ text: string; at: string }>)
+    : []
+  node.data.scriptHistory = nextScriptHistory(history, String(node.data?.text ?? ''), text, new Date().toLocaleString('zh-CN'))
+  node.data.text = text.trim()
+}
+
+const studioScriptHistory = computed<Array<{ text: string; at: string }>>(() => {
+  const rows = studioNode('script')?.data?.scriptHistory
+  return Array.isArray(rows) ? (rows as Array<{ text: string; at: string }>) : []
+})
+const studioScriptVersion = computed(() => studioScriptHistory.value.length + 1)
+
+/** 把某个旧版本载回输入框（只回填，不覆盖节点历史）。 */
+function studioUseHistory(index: number) {
+  const row = studioScriptHistory.value[index]
+  if (!row) {
+    return
+  }
+  studioScriptDraft.value = row.text
+  studioHistoryOpen.value = false
+}
+
+/** 次要路径：不改剧本，把一句决定写进执行节点再重拆。 */
+function studioClarifyRerun() {
+  const clarify = studioClarify.value.trim()
+  if (!clarify) {
+    ElMessage.warning('先写下你的决定，例如「统一用黑色镖箱」')
+    return
+  }
+  if (!ensureEditable()) {
+    return
+  }
+  const assetsNode = studioEnsureAssetsNode()
+  if (!assetsNode) {
+    return
+  }
+  assetsNode.data.prompt = `剧本里存在硬冲突，用户的决定：${clarify}。按这个决定重新输出完整资产清单。`
+  studioConflict.value = ''
+  studioClarify.value = ''
+  studioClarifyOpen.value = false
+  commit()
+  void generate(assetsNode.id)
+}
 const studioTextModels = computed(() => modelsFor('TEXT'))
 
 // 进入第 1 步时把已有剧本带进输入框；用户正在编辑时不覆盖。
@@ -8281,7 +8380,7 @@ function applyStudioAssets(nodeId: string, text: string) {
     const notes = parseStudioNotes(text)
     if (notes) {
       studioConflict.value = notes
-      notify('模型在等你确认冲突：右侧写下你的决定后重拆', 'info')
+      notify('剧本里有冲突：回第 1 步改剧本，原剧本会保留', 'info')
     } else {
       notify('拆场结果里没解析到资产清单：打开「拆场结果」节点可看模型全文', 'info')
     }
@@ -8348,7 +8447,7 @@ function studioPrimary() {
         return
       }
     }
-    node.data.text = text
+    studioCommitScript(node, text)
     const assetsNode = studioEnsureAssetsNode()
     if (!assetsNode) {
       return
@@ -8376,17 +8475,11 @@ function studioPrimary() {
     if (!assetsNode) {
       return
     }
+    // 有冲突时主按钮是「回第 1 步改剧本」：先让人改剧本，而不是在右侧补一句
     if (studioConflict.value) {
-      const clarify = studioClarify.value.trim()
-      if (!clarify) {
-        ElMessage.warning('先写下你的决定，例如「统一用黑色镖箱」')
-        return
-      }
-      // 决定写进执行节点的 prompt：collectContext 会把它排在技能指令之前一起提交
-      assetsNode.data.prompt = `剧本里存在硬冲突，用户的决定：${clarify}。按这个决定重新输出完整资产清单。`
-      studioConflict.value = ''
-      studioClarify.value = ''
-      commit()
+      studioJump(0)
+      ElMessage.info('按提示把剧本里的冲突改掉，原剧本会保留在版本记录里')
+      return
     }
     void generate(assetsNode.id)
     return
@@ -10139,6 +10232,88 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   border: 1px solid rgba(230, 162, 60, 0.45);
   border-radius: 8px;
   background: rgba(230, 162, 60, 0.1);
+}
+
+.studio-script-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--cv-faint);
+  font-size: 11.5px;
+}
+
+.studio-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--cv-accent);
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.studio-link:hover {
+  text-decoration: underline;
+}
+
+.studio-secondary {
+  width: 100%;
+  padding: 7px 8px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 8px;
+  background: var(--cv-surface-2);
+  color: var(--cv-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.studio-secondary:hover {
+  border-color: var(--cv-node-border-hover);
+  background: var(--cv-surface-3);
+}
+
+.studio-conflict-hint {
+  margin: 0;
+  color: var(--cv-muted);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.studio-history {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.studio-history-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.studio-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--cv-muted);
+  font-size: 12px;
+}
+
+.studio-history-text {
+  margin: 0;
+  max-height: 180px;
+  padding: 8px 10px;
+  overflow-y: auto;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 8px;
+  background: var(--cv-surface);
+  color: var(--cv-text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.65;
+  white-space: pre-wrap;
 }
 
 .studio-conflict-title {
