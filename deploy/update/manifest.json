@@ -1,5 +1,5 @@
 {
-  "version": "2.2.241",
-  "notes": "导出包文件名改为画布（节点）名，去掉日期后缀",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.241.zip"
+  "version": "2.2.242",
+  "notes": "下载图片/视频/音频的文件名改为节点名",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.242.zip"
 }

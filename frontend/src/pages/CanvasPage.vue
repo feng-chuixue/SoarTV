@@ -5647,7 +5647,8 @@ async function downloadNode(nodeId: string) {
     return
   }
   const url = node.data.url as string
-  const baseName = `${node.data.title || node.data.type.toLowerCase()}-${dayjs().format('YYYYMMDDHHmmss')}`
+  // 文件名就用节点名，不再拼时间戳：用户按名字找文件，时间戳只会让名字变长
+  const baseName = node.data.title || node.data.type.toLowerCase()
   const name = `${baseName}.${downloadExt(url)}`
   // 协同项目里节点地址是云端，但本地素材目录可能已经有副本：
   // 先问后端要本地地址，有就下载本地的（快、离线可用），没有才回云端取。
