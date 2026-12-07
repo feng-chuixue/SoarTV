@@ -1,5 +1,5 @@
 {
-  "version": "2.2.297",
-  "notes": "第4步删除说明，加每集参考时长（默认70秒，软约束）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.297.zip"
+  "version": "2.2.298",
+  "notes": "第3步出图参数按画布保存，返回后模型/画幅/清晰度/勾选/前后缀都还在",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.298.zip"
 }

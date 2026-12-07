@@ -9338,6 +9338,86 @@ const studioKindPrompt = reactive<Record<string, { prefix: string; suffix: strin
 })
 const studioKinds = reactive<Record<string, boolean>>({ char: true, scene: true, prop: true })
 
+/** 第 3 步出图参数按画布记住：换步骤、刷新、重新进入都恢复上次的模型/画幅/清晰度/勾选/前后缀。 */
+type StudioImageSettings = {
+  modelId: number | null
+  size: string
+  quality: string
+  kinds: Record<string, boolean>
+  prompts: Record<string, { prefix: string; suffix: string }>
+}
+const studioImageSettingsKey = () => `soartv.studio.image.${canvasId.value || 'global'}`
+
+function loadStudioImageSettings() {
+  try {
+    const raw = localStorage.getItem(studioImageSettingsKey())
+    if (!raw) {
+      return
+    }
+    const data = JSON.parse(raw) as Partial<StudioImageSettings>
+    if (data.size) {
+      studioImageSize.value = data.size
+    }
+    if (data.quality) {
+      studioImageQuality.value = data.quality
+    }
+    if (data.kinds) {
+      for (const kind of STUDIO_ASSET_KINDS) {
+        if (typeof data.kinds[kind.role] === 'boolean') {
+          studioKinds[kind.role] = data.kinds[kind.role]
+        }
+      }
+    }
+    if (data.prompts) {
+      for (const kind of STUDIO_ASSET_KINDS) {
+        const saved = data.prompts[kind.role]
+        if (saved) {
+          studioKindPrompt[kind.role].prefix = String(saved.prefix ?? '')
+          studioKindPrompt[kind.role].suffix = String(saved.suffix ?? '')
+        }
+      }
+    }
+    if (typeof data.modelId === 'number' && data.modelId > 0) {
+      studioImageModelId.value = data.modelId
+    }
+    // 保存的模型可能已经删了：列表已加载就用默认，没加载就等模型 watch 校正
+    if (
+      studioImageModels.value.length &&
+      !studioImageModels.value.some((item) => item.id === studioImageModelId.value)
+    ) {
+      studioImageModelId.value = studioImageModels.value.find((item) => item.isDefault)?.id ?? null
+    }
+  } catch {
+    // 读不出来就用默认
+  }
+}
+
+function saveStudioImageSettings() {
+  try {
+    const data: StudioImageSettings = {
+      modelId: studioImageModelId.value,
+      size: studioImageSize.value,
+      quality: studioImageQuality.value,
+      kinds: { ...studioKinds },
+      prompts: {
+        char: { ...studioKindPrompt.char },
+        scene: { ...studioKindPrompt.scene },
+        prop: { ...studioKindPrompt.prop }
+      }
+    }
+    localStorage.setItem(studioImageSettingsKey(), JSON.stringify(data))
+  } catch {
+    // 隐私模式写不进去就算了
+  }
+}
+
+watch(
+  [studioImageModelId, studioImageSize, studioImageQuality, studioKinds, studioKindPrompt],
+  saveStudioImageSettings,
+  { deep: true }
+)
+watch(canvasId, loadStudioImageSettings, { immediate: true })
+
 const studioKindRows = computed(() =>
   STUDIO_ASSET_KINDS.map((kind) => ({
     ...kind,
