@@ -474,16 +474,21 @@ const linked = computed(() => props.linkedAssets ?? [])
 /** 弹窗里字大一点更好读，跟浮条字号联动但放大 3px。 */
 const editorFontSize = computed(() => Math.min(24, fontSize.value + 3))
 /**
- * 弹窗编辑的字段随节点类型走：TEXT 节点编辑正文（data.text），
- * 其余节点编辑提示词（data.prompt）。两者共用同一个弹窗。
+ * 弹窗编辑的字段随节点类型走：分镜结果编辑分镜提示词（data.prompt），
+ * 普通 TEXT 节点编辑正文（data.text），其余节点编辑提示词（data.prompt）。
  */
+const storyboardNode = computed(() => String(props.data.studioRole ?? '') === 'storyboard')
 const editorText = computed({
   get: () =>
-    props.data.type === 'TEXT'
-      ? props.data.text ?? ''
-      : props.data.prompt ?? '',
+    storyboardNode.value
+      ? props.data.prompt ?? ''
+      : props.data.type === 'TEXT'
+        ? props.data.text ?? ''
+        : props.data.prompt ?? '',
   set: (value: string) => {
-    if (props.data.type === 'TEXT') {
+    if (storyboardNode.value) {
+      props.data.prompt = value
+    } else if (props.data.type === 'TEXT') {
       props.data.text = value
     } else {
       props.data.prompt = value

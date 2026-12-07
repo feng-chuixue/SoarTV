@@ -1,5 +1,5 @@
 {
-  "version": "2.2.294",
-  "notes": "文本任务本地图片被上游拒绝时自动转云存储重试",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.294.zip"
+  "version": "2.2.295",
+  "notes": "分镜提示词显示在底部提示词框",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.295.zip"
 }
