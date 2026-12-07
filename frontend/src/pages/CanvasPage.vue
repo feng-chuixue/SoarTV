@@ -727,14 +727,25 @@
             </select>
           </label>
         </div>
-        <label class="studio-field">
-          <span>统一前缀（可选）</span>
-          <input v-model="studioPromptPrefix" class="studio-input" placeholder="例如：电影感布光，" @keydown.stop />
-        </label>
-        <label class="studio-field">
-          <span>统一后缀（可选）</span>
-          <input v-model="studioPromptSuffix" class="studio-input" placeholder="例如：，中性浅灰背景" @keydown.stop />
-        </label>
+        <div class="studio-kind-prompts">
+          <div v-for="kind in STUDIO_ASSET_KINDS" :key="`p-${kind.role}`" class="studio-kind-prompt">
+            <span class="skp-label">{{ kind.label }}</span>
+            <input
+              v-model="studioKindPrompt[kind.role].prefix"
+              class="studio-input sm"
+              :placeholder="`${kind.label}前缀`"
+              :title="`${kind.label}图统一加在提示词前的文字`"
+              @keydown.stop
+            />
+            <input
+              v-model="studioKindPrompt[kind.role].suffix"
+              class="studio-input sm"
+              :placeholder="`${kind.label}后缀`"
+              :title="`${kind.label}图统一加在提示词后的文字`"
+              @keydown.stop
+            />
+          </div>
+        </div>
         <p class="studio-tip">
           未勾选的类型本次不生成，也不会挡住第 3 步完成。
         </p>
@@ -8522,8 +8533,12 @@ const studioImageModels = computed(() => modelsFor('IMAGE'))
 const studioImageModelId = ref<number | null>(null)
 const studioImageSize = ref('1792x1024')
 const studioImageQuality = ref('2K')
-const studioPromptPrefix = ref('')
-const studioPromptSuffix = ref('')
+/** 人物 / 场景 / 道具各自的前后缀：一次出图里三类写法不同，不能共用一套 */
+const studioKindPrompt = reactive<Record<string, { prefix: string; suffix: string }>>({
+  char: { prefix: '', suffix: '' },
+  scene: { prefix: '', suffix: '' },
+  prop: { prefix: '', suffix: '' }
+})
 const studioKinds = reactive<Record<string, boolean>>({ char: true, scene: true, prop: true })
 
 const studioKindRows = computed(() =>
@@ -8744,15 +8759,17 @@ async function studioGenerateAssets() {
     const on = studioKinds[String(node.data?.studioRole ?? '')] !== false
     node.data.studioSkipped = on ? false : true
   })
-  const prefix = studioPromptPrefix.value.trim()
-  const suffix = studioPromptSuffix.value.trim()
   const model = studioImageSelectedModel.value
   picked.forEach((node) => {
+    const role = String(node.data?.studioRole ?? '')
+    const extra = studioKindPrompt[role] ?? { prefix: '', suffix: '' }
     // 原始提示词只存一次：之后改前缀/后缀都从它重拼，不会越拼越长
     if (!node.data.studioBasePrompt) {
       node.data.studioBasePrompt = String(node.data.prompt ?? '')
     }
-    node.data.prompt = [prefix, String(node.data.studioBasePrompt ?? ''), suffix].filter(Boolean).join('\n')
+    node.data.prompt = [extra.prefix.trim(), String(node.data.studioBasePrompt ?? ''), extra.suffix.trim()]
+      .filter(Boolean)
+      .join('\n')
     if (model) {
       node.data.modelKey = model.modelKey
     }
@@ -10570,6 +10587,31 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
 .studio-input:focus {
   border-color: var(--cv-accent-line);
   outline: none;
+}
+
+/* 三类资产各自的前后缀：一行一类，两个输入并排 */
+.studio-kind-prompts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.studio-kind-prompt {
+  display: grid;
+  grid-template-columns: 34px 1fr 1fr;
+  align-items: center;
+  gap: 6px;
+}
+
+.skp-label {
+  color: var(--cv-muted);
+  font-size: 11.5px;
+}
+
+.studio-input.sm {
+  height: 27px;
+  padding: 0 7px;
+  font-size: 11.5px;
 }
 
 .studio-grid {

@@ -1,5 +1,5 @@
 {
-  "version": "2.2.274",
-  "notes": "第3步出图参数：分类勾选、图片模型、画幅、清晰度、统一前后缀",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.274.zip"
+  "version": "2.2.275",
+  "notes": "第3步：人物/场景/道具各自独立的前缀与后缀",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.275.zip"
 }
