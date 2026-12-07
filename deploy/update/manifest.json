@@ -1,5 +1,5 @@
 {
-  "version": "2.2.271",
-  "notes": "修复资产打组不生效：改用 Vue Flow 顶层 parentNode，卡片落进各自排的组里",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.271.zip"
+  "version": "2.2.272",
+  "notes": "修复打组后提示词条/截取条/聚焦等定位偏移：统一按绝对坐标计算",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.272.zip"
 }

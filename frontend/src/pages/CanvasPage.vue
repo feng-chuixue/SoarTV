@@ -1857,8 +1857,10 @@ function promptBarLayout(node: Node) {
     ? Math.round(Math.min(560, Math.max(420, width * scale * 1.2), available))
     : Math.round(Math.min(960, Math.max(820, width * scale * 1.5), available))
   const barHeight = 340
-  const nodeBottom = view.y + (node.position.y + height) * scale
-  return { view, scale, width, height, viewportWidth, viewportHeight, barWidth, barHeight, nodeBottom }
+  // 挂进打组的节点 position 是相对背板的，屏幕定位一律用绝对坐标
+  const pos = absPos(node)
+  const nodeBottom = view.y + (pos.y + height) * scale
+  return { view, scale, width, height, viewportWidth, viewportHeight, barWidth, barHeight, nodeBottom, nodeX: pos.x }
 }
 
 const promptBarBox = computed(() => {
@@ -1866,9 +1868,9 @@ const promptBarBox = computed(() => {
   if (!node) {
     return null
   }
-  const { view, scale, width, viewportWidth, barWidth, nodeBottom } = promptBarLayout(node)
+  const { view, scale, width, viewportWidth, barWidth, nodeBottom, nodeX } = promptBarLayout(node)
 
-  let left = view.x + (node.position.x + width / 2) * scale - barWidth / 2
+  let left = view.x + (nodeX + width / 2) * scale - barWidth / 2
   left = Math.min(Math.max(12, left), Math.max(12, viewportWidth - barWidth - 12))
 
   // 始终贴在节点下方，不再翻到节点上方；空间不够时由 ensurePromptBarBelow 平移画布。
@@ -2694,7 +2696,8 @@ const nodeBoxes = computed(() => {
   const boxes: Record<string, { x: number; y: number; width: number; height: number }> = {}
   for (const node of nodes.value) {
     const size = nodeSize(node)
-    boxes[node.id] = { x: node.position.x, y: node.position.y, width: size.width, height: size.height }
+    const pos = absPos(node)
+    boxes[node.id] = { x: pos.x, y: pos.y, width: size.width, height: size.height }
   }
   return boxes
 })
@@ -6265,9 +6268,10 @@ function spawnFromShot(nodeId: string, shotIndex: number, kind: 'IMAGE' | 'VIDEO
     return
   }
   const prompt = kind === 'IMAGE' ? shot.imagePrompt || shot.description : shot.videoPrompt || shot.description
+  const scriptPos = absPos(script)
   const position = {
-    x: script.position.x + nodeSize(script).width + 48,
-    y: script.position.y + shotIndex * 220
+    x: scriptPos.x + nodeSize(script).width + 48,
+    y: scriptPos.y + shotIndex * 220
   }
   const id = addNode(
     kind,
@@ -6980,7 +6984,7 @@ function createUpscaleNode(videoId: string) {
     title: `${(source.data.title as string) || '视频'} · 超分`,
     quality: '1080P',
     status: 'IDLE'
-  }, { x: source.position.x + size.width + 48, y: source.position.y }, size)
+  }, { x: absPos(source).x + size.width + 48, y: absPos(source).y }, size)
   connectNodes(videoId, id)
   selectedIds.value = [id]
   notify('已创建超分节点：选分辨率后点「开始超分」', 'success')
@@ -7139,8 +7143,9 @@ const trimBarBox = computed(() => {
   const scale = vp.value.zoom || 1
   const viewportWidth = window.innerWidth
   const viewportHeight = window.innerHeight
-  const nodeBottom = vp.value.y + (node.position.y + height) * scale
-  let left = vp.value.x + (node.position.x + width / 2) * scale - TRIM_BAR_WIDTH / 2
+  const trimPos = absPos(node)
+  const nodeBottom = vp.value.y + (trimPos.y + height) * scale
+  let left = vp.value.x + (trimPos.x + width / 2) * scale - TRIM_BAR_WIDTH / 2
   left = Math.min(Math.max(12, left), Math.max(12, viewportWidth - TRIM_BAR_WIDTH - 12))
   const top = Math.min(Math.max(12, nodeBottom + 12), Math.max(12, viewportHeight - 64))
   return { left: Math.round(left), top: Math.round(top), width: TRIM_BAR_WIDTH }
@@ -7642,8 +7647,9 @@ async function runAssetMenu(command: string) {
       const box = source as unknown as { style?: Record<string, unknown> } | undefined
       const width = Number(String(box?.style?.width ?? '').replace('px', '')) || spec.size.width
       const height = Number(String(box?.style?.height ?? '').replace('px', '')) || spec.size.height
-      const center = source
-        ? { x: source.position.x + width + 64 + spec.size.width / 2, y: source.position.y + height / 2 }
+      const sourcePos = source ? absPos(source as unknown as Node) : null
+      const center = sourcePos
+        ? { x: sourcePos.x + width + 64 + spec.size.width / 2, y: sourcePos.y + height / 2 }
         : undefined
       // 副本继承源节点的来源标记：上传素材的副本仍不出提示词条，生成节点副本照常
       const srcUploaded = Boolean((source?.data as CanvasNodeData | undefined)?.uploaded)
@@ -8219,7 +8225,8 @@ function focusNode(nodeId: string) {
     return
   }
   const size = nodeSize(node)
-  setCenter(node.position.x + size.width / 2, node.position.y + size.height / 2, { zoom: 1, duration: 400 })
+  const pos = absPos(node)
+  setCenter(pos.x + size.width / 2, pos.y + size.height / 2, { zoom: 1, duration: 400 })
   selectedIds.value = [nodeId]
   searchOpen.value = false
   searchQuery.value = ''
