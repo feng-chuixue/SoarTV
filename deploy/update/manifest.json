@@ -1,5 +1,5 @@
 {
-  "version": "2.2.306",
-  "notes": "分镜 v3：整场导演台与白膜计划提到分镜组同级；导演台按站位自动出图并连到视频卡；白膜按需只录复杂动作/运镜",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.306.zip"
+  "version": "2.2.307",
+  "notes": "分镜 v3 修正：总分镜只做总汇，分镜组改视频卡，白膜文本（空计划不建）；导演台自动补人物、机位只留入/出点；站位图自动连视频卡",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.307.zip"
 }

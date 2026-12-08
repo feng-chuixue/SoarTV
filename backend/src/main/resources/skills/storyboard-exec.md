@@ -352,15 +352,19 @@ AI 短剧一集约 60—120 秒；按 10—15 秒一个分镜，一集约 4—10
 字段规则：
 
 - `stage3d` 是**整场唯一**的导演台：`objects` 是整场基准摆位（场景体块、道具、人物初始状态），`states[]` 是走位状态池，`shots[]` 是机位库。
+  - `objects` **必须包含每个出场角色**：`kind:"person"` + `name` + `position`/`rotation`/`pose`。只给墙体与桌椅、把人物藏在 `states` 里，导演台就是空场——不允许。
 - `stage3d.states[]`：`id` 用 `S1`、`S2`… 按事件顺序编号，**不可跳号**；每条只登记本状态有变化的人与物，未变化的沿用上一条或 `objects` 基准。
-  - `people[]` 每人写 `position`、`rotation`（弧度）、`pose`，并写 `gaze`（看向谁/哪里）、`hands`（手在哪、做什么）、`contact`（接触什么：桌沿、门把、对方手腕）。姿态看不出手部接触时，以 `hands`/`contact` 为准。
+  - `people[]` 每人**必须写 `position`（米）与 `rotation`（弧度）**，再写 `pose`、`gaze`（看向谁/哪里）、`hands`（手在哪、做什么）、`contact`（接触什么：桌沿、门把、对方手腕）。姿态看不出手部接触时，以 `hands`/`contact` 为准。
+  - 这里**不接受** `place` 语义方位（`place` 只用于 `layout.people`）；写不出坐标的人不要登记。
   - `props[]` 只登记关键道具：谁持有、与谁接触、在哪个状态变化。简单背景道具不登记。
 - `stage3d.shots[]`：`id` 用 `C1`、`C2`… 不跳号；`position`/`target`/`fov` 按景别换算（见下）。机位可反复用于多个状态。
+  - **只登记每组入点/出点用到的机位**（通常 2—4 台），不要按镜头给每镜一台——机位库会被塞成 20 多台，导演台无法用。镜头内的运镜变化写 `render.shots[].from/to`，不新增机位。
 - `storyboards[]` 是**分镜组**列表：每组 10—15 秒或 24—30 秒，`duration` 是该组总秒数。
+  - **`no` 必填**（组号，从 1 连续），白膜首帧靠它分回各组。
   - **`from` 与 `to` 必填**：`{ "stateId": "S1", "cameraId": "C1" }`，分别表示本组第一镜的站位/机位与最后一镜结束时的站位/机位。`stateId` 必须在 `stage3d.states[]` 中存在，`cameraId` 必须在 `stage3d.shots[]` 中存在。
   - 连续剪辑（A 出点接 B 入点）时，两组的 `stateId` **必须相同**；只换机位时 `stateId` 保持，`cameraId` 改。
 - 每组 `shots[]` 是**分镜头**列表，按顺序排列；组内 `no` 从 1 连续，不跨组延续。
-  - `stateId`/`cameraId` 可选：镜内站位或机位切换时逐镜标注；不写就沿用本组 `from`（或上一镜）。
+  - `stateId`/`cameraId` 可选：**只在镜内真的换站位或换机位时**标注，且 `cameraId` 必须是机位库里已有的 id；不写就沿用本组 `from`（或上一镜）。
   - `videoPrompt` **必填**：最终视频提示词，**必须写展开后的站位描述**，不写 `S1`/`C1` 这类编号。组内第一镜按 §4.1 写"从哪里来、经过哪里、最后停在哪"，跨组接续时写"开场时已经在哪、面向谁、手接触什么"。
 - 每组 `shots[]` 与 `render.shots[]` **一一对应，`no` 相同**，`holdMs = duration × 1000`。
 - `whiteModels[]` 只列**需要预演**的复杂动作或运镜段：`{ "storyboard": 组号, "shots": [镜号…], "purpose": "预演什么" }`。简单对白不登记；整场不录时输出 `[]`。`storyboard` 与 `shots` 必须命中已存在的组与镜号。

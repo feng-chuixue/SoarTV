@@ -54,8 +54,10 @@ export function inferStudioDone(nodes: NodeLike[]): boolean[] {
       return shots.length > 0 && shots.every((d) => url(d) !== '' || d.studioSkipped === true)
     })(),
     (() => {
-      // 工作流按场铺分镜：每一场都有镜头表才算这一步完成
-      const boards = rows.filter((d) => role(d) === 'storyboard')
+      // 工作流按场铺分镜：每一场都有镜头表才算这一步完成（总分镜节点只做总汇，不算组）
+      const boards = rows.filter(
+        (d) => role(d) === 'storyboard' && d.storyboardContainer !== true
+      )
       if (boards.length) {
         return boards.every((d) => Array.isArray(d.shots) && d.shots.length > 0)
       }
@@ -64,13 +66,27 @@ export function inferStudioDone(nodes: NodeLike[]): boolean[] {
     rows.some((d) => d.type === 'STAGE3D' && Array.isArray((d.stage3d as { objects?: unknown[] } | undefined)?.objects)
       && ((d.stage3d as { objects: unknown[] }).objects.length > 0)),
     (() => {
-      // v3：整场一个白膜计划节点，录完或明确跳过都算完成；旧结构（每组一条白膜）同样按「全部有地址」判定
-      const plans = rows.filter((d) => d.type === 'VIDEO' && role(d) === 'whitemodel')
+      // v3：总分镜节点用 whiteModels 记录要不要录；空数组 = 本场不录，直接算完成
       const boards = rows.filter(
         (d) => role(d) === 'storyboard' && Array.isArray(d.shots) && d.shots.length > 0
       )
-      if (!boards.length || !plans.length) {
+      if (!boards.length) {
         return false
+      }
+      const rootBoard = rows.find(
+        (d) => role(d) === 'storyboard' && Array.isArray(d.whiteModels)
+      )
+      if (rootBoard) {
+        if (!(rootBoard.whiteModels as unknown[]).length) {
+          return true
+        }
+        const recorded = rootBoard.whiteModel as { videoUrl?: string } | undefined
+        return !!recorded?.videoUrl
+      }
+      // 旧结构：每组一条白膜，全部有地址才算完成
+      const plans = rows.filter((d) => role(d) === 'whitemodel')
+      if (!plans.length) {
+        return true
       }
       return plans.every((d) => url(d) !== '' || d.skip === true)
     })(),

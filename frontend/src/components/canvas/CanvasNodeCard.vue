@@ -140,9 +140,14 @@
     </header>
 
     <div v-if="type !== 'FRAME'" class="node-body" :class="{ 'no-pad': type === 'SCRIPT' || type === 'IMAGE' }">
-      <!-- 文本 -->
+      <!-- 文本：白膜计划卡显示预演清单 -->
       <div v-if="type === 'TEXT'" class="text-icon">
-        <el-icon :size="42"><Document /></el-icon>
+        <div v-if="data.studioRole === 'whitemodel'" class="white-plan">
+          <el-icon :size="26"><Document /></el-icon>
+          <p class="wm-title">{{ data.title || '白膜计划' }}</p>
+          <p class="wm-text">{{ whiteModelSummary }}</p>
+        </div>
+        <el-icon v-else :size="42"><Document /></el-icon>
       </div>
 
       <!-- 图片：素材本体就是卡片，空态按 libTV 给「尝试」入口 -->
@@ -2700,15 +2705,27 @@ watch(toolsEl, (el) => {
 
 /* 端口中心必须正好落在节点边框上：Vue Flow 用它算连线端点，
    偏出去 12px 就会在线和卡片之间留下一条肉眼可见的缝。
-   末尾再乘 --cv-inv-zoom（1/画布缩放），端口在屏幕上始终是 24px，和 libTV 一致。 */
+   注意它取的是 Left/Right 端口的**盒边缘**而不是中心：盒若用 translate(-50%) 居中在边框上，
+   连线就停在卡片外半个图标的位置。所以盒留在边框内侧，图标再用 translate 回到边框中心。
+   末尾乘 --cv-inv-zoom（1/画布缩放），图标在屏幕上始终是 24px，和 libTV 一致。 */
 :deep(.cv-port.left) {
   left: 0;
-  transform: translate(-50%, -50%) scale(var(--cv-inv-zoom, 1));
+  transform: translate(0, -50%);
 }
 
 :deep(.cv-port.right) {
   right: 0;
-  transform: translate(50%, -50%) scale(var(--cv-inv-zoom, 1));
+  transform: translate(0, -50%);
+}
+
+:deep(.cv-port.left svg) {
+  display: block;
+  transform: translate(-50%, 0) scale(var(--cv-inv-zoom, 1));
+}
+
+:deep(.cv-port.right svg) {
+  display: block;
+  transform: translate(50%, 0) scale(var(--cv-inv-zoom, 1));
 }
 
 :deep(.cv-port.on),

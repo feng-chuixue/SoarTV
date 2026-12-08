@@ -209,11 +209,12 @@
 
 | 模型字段 | 画布节点 / 数据 | 说明 |
 |---|---|---|
-| 顶层 `stage3d` | 总分镜节点下游一个 STAGE3D | `data.stage3d` 带 `states`，整场共用 |
-| `whiteModels[]` | 总分镜节点下游一个「白膜计划」VIDEO 节点 | 未录显示清单；空计划标 `skip` |
-| `storyboards[]` | 各组分镜节点（TEXT，`studioRole: storyboard`） | 带 `shots`/`render`/`from`/`to` |
+| 顶层 `stage3d` | 总分镜节点下游一个 STAGE3D | `data.stage3d` 带 `states`，整场共用；objects 必须含人物 |
+| `whiteModels[]` | 总分镜节点下游一个「白膜计划」TEXT 节点 | 未录显示预演清单；**空数组不建节点**（已有则删） |
+| `storyboards[]` | 各组分镜视频卡（VIDEO，`studioRole: storyboard`） | 带 `shots`/`render`/`from`/`to`，生成整组视频 |
+| 总分镜节点 | 一场一个 TEXT（`storyboardContainer`） | 只做总汇，不承载某一组镜头 |
 | `stateId + cameraId` | 导演台自动出站位图（IMAGE，连导演台） | 登记在总分镜 `data.stageShots` |
-| 站位图 | 派生视频节点的首帧参考 + 画布连线 | 按本组入点/出点（镜级点名优先） |
+| 站位图 | 分镜视频卡的参考 + 画布连线 | 按本组入点/出点（镜级点名优先） |
 
 ### 5.2 空间骨架（场景资产）
 
