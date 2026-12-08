@@ -2944,6 +2944,10 @@ async function restoreStage(data: Stage3DData) {
     if (!object) {
       continue
     }
+    // 导演台只显示角色站位：场景体块恢复时默认隐藏，数据保留，列表点「显」可恢复
+    if (item.kind !== 'person') {
+      object.visible = false
+    }
     objects.push(object)
     scene.add(object)
   }
