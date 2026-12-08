@@ -236,7 +236,14 @@
             />
           </el-select>
           <p class="wm-label">发给模型的提示词</p>
-          <textarea v-model="whiteModelPromptDraft" class="wm-textarea" rows="12" />
+          <textarea v-model="whiteModelPromptDraft" class="wm-textarea" rows="10" />
+          <p class="wm-label">轨迹 tracks（可直接改，改完点「保存轨迹」）</p>
+          <textarea
+            v-model="whiteModelTracksDraft"
+            class="wm-textarea"
+            rows="10"
+            placeholder='{"tracks":[{"no":9,"holdMs":2000,"from":{...},"to":{...},"people":[...]}]}'
+          />
           <template v-if="whiteModelResult">
             <p class="wm-label">模型返回</p>
             <pre class="wm-result">{{ whiteModelResult }}</pre>
@@ -246,6 +253,9 @@
         </div>
         <template #footer>
           <el-button size="small" @click="whiteModelDialogOpen = false">取消</el-button>
+          <el-button size="small" :disabled="whiteModelRegenerating" @click="saveWhiteModelTracks">
+            保存轨迹
+          </el-button>
           <el-button size="small" type="primary" :loading="whiteModelRegenerating" @click="runWhiteModelGeneration">
             生成
           </el-button>
@@ -6053,6 +6063,7 @@ function ensureWhiteModelPlanNode(root: any, plans: WhiteModelPlan[], groups: St
 const whiteModelRegenerating = ref(false)
 const whiteModelDialogOpen = ref(false)
 const whiteModelPromptDraft = ref('')
+const whiteModelTracksDraft = ref('')
 const whiteModelResult = ref('')
 const whiteModelError = ref('')
 const whiteModelModelKey = ref('')
@@ -6116,6 +6127,12 @@ function openWhiteModelDialog() {
   whiteModelPromptDraft.value = built.message
   whiteModelResult.value = ''
   whiteModelError.value = ''
+  const root = findNode(built.rootId)
+  const plans = (root?.data?.whiteModels as WhiteModelPlan[] | undefined) ?? []
+  const plan = plans.find((item) => item.storyboard === built.groupNo)
+  whiteModelTracksDraft.value = plan?.tracks?.length
+    ? JSON.stringify({ tracks: plan.tracks }, null, 2)
+    : ''
   whiteModelDialogOpen.value = true
 }
 
@@ -6145,6 +6162,7 @@ async function runWhiteModelGeneration() {
     if (!tracks?.length) {
       throw new Error('tracks 为空或格式不对')
     }
+    whiteModelTracksDraft.value = JSON.stringify({ tracks }, null, 2)
     const root = findNode(target.rootId)
     if (!root) {
       throw new Error('分镜节点已不存在')
@@ -6159,6 +6177,39 @@ async function runWhiteModelGeneration() {
     whiteModelError.value = apiErrorMessage(e) || (e as Error)?.message || '生成失败'
   } finally {
     whiteModelRegenerating.value = false
+  }
+}
+
+/** 手改 tracks 后直接保存写回，不调用模型。 */
+function saveWhiteModelTracks() {
+  const target = whiteModelTarget.value
+  if (!target) {
+    return
+  }
+  try {
+    const text = whiteModelTracksDraft.value.trim()
+    const start = text.indexOf('{')
+    const end = text.lastIndexOf('}')
+    const parsed = JSON.parse(start >= 0 && end > start ? text.slice(start, end + 1) : text) as {
+      tracks?: unknown
+    }
+    const tracks = toWhiteModelTracks(parsed.tracks ?? parsed)
+    if (!tracks?.length) {
+      throw new Error('tracks 为空或格式不对')
+    }
+    const root = findNode(target.rootId)
+    if (!root) {
+      throw new Error('分镜节点已不存在')
+    }
+    const plans = (root.data?.whiteModels as WhiteModelPlan[] | undefined) ?? []
+    root.data.whiteModels = plans.some((item) => item.storyboard === target.groupNo)
+      ? plans.map((item) => (item.storyboard === target.groupNo ? { ...item, tracks } : item))
+      : [...plans, { storyboard: target.groupNo, shots: tracks.map((item) => item.no), tracks }]
+    commit()
+    whiteModelError.value = ''
+    ElMessage.success(`轨迹已保存：${tracks.length} 镜`)
+  } catch (e) {
+    whiteModelError.value = (e as Error)?.message || '轨迹格式不对'
   }
 }
 

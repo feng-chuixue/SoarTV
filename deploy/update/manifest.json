@@ -1,5 +1,5 @@
 {
-  "version": "2.2.344",
-  "notes": "白膜轨迹必须有位移：toPosition 必须不同于 fromPosition（站定角色除外）；skill 与重生成提示词都加硬要求",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.344.zip"
+  "version": "2.2.345",
+  "notes": "白膜脚本弹窗支持直接编辑 tracks 并保存写回，不必调模型",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.345.zip"
 }
