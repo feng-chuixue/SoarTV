@@ -6099,6 +6099,95 @@ function layoutStoryboardBoards() {
   }
 }
 
+/**
+ * 站位参考图：每个走位状态建一个 IMAGE 节点（prompt 用模型给的 imagePrompt），
+ * 连场景图当参考、连到引用该状态的分镜组；导演台只负责摆位。
+ */
+function ensureStateImageNodes(
+  root: any,
+  stages: Array<{ id: string; name?: string; data: Stage3DData }>,
+  groups: StoryboardGroup[]
+) {
+  const scene = directUpstreamNodes(root.id).find(
+    (item) => item.data?.type === 'IMAGE' && item.data?.url
+  )
+  const boardKey = String(root.data?.boardKey ?? '')
+  const groupNodes = nodes.value.filter(
+    (item) => item.data?.studioRole === 'storyboard' && String(item.data?.boardKey ?? '') === boardKey
+  )
+  const stageNodes = nodes.value.filter(
+    (item) => item.data?.type === 'STAGE3D' && item.data?.scriptNodeId === root.id
+  )
+  const refs: Array<{ stageId: string; stateId: string; nodeId: string }> = []
+  let seq = 0
+  for (const stage of stages) {
+    const stageNode = stageNodes.find((item) => String(item.data?.stageId ?? '') === stage.id)
+    for (const state of stage.data.states ?? []) {
+      if (!state.imagePrompt) {
+        continue
+      }
+      const key = `${stage.id}:${state.id}`
+      let imageNode: any = nodes.value.find((item) => item.data?.stateRefKey === key)
+      if (!imageNode) {
+        const anchor = stageNode ?? root
+        const origin = absPos(anchor)
+        const size = nodeSize(anchor)
+        const img = specOf('IMAGE').size
+        const id = addNode(
+          'IMAGE',
+          {
+            title: `站位 ${state.id}`,
+            prompt: state.imagePrompt,
+            promptOpen: false,
+            studioRole: 'stageref',
+            stateId: state.id,
+            stageId: stage.id,
+            stateRefKey: key
+          },
+          {
+            x: origin.x + size.width + 120 + img.width / 2,
+            y: origin.y + seq * (img.height + 48) + img.height / 2
+          }
+        )
+        imageNode = findNode(id)
+        if (imageNode && stageNode) {
+          edges.value.push({ id: edgeId(), source: stageNode.id, target: imageNode.id, ...EDGE_STYLE })
+        }
+        if (imageNode && scene) {
+          edges.value.push({ id: edgeId(), source: scene.id, target: imageNode.id, ...EDGE_STYLE })
+        }
+      }
+      seq += 1
+      if (imageNode) {
+        refs.push({ stageId: stage.id, stateId: state.id, nodeId: imageNode.id })
+        for (const group of groups) {
+          if (String(group.stageId ?? '') !== stage.id) {
+            continue
+          }
+          const used = [
+            group.from?.stateId,
+            group.to?.stateId,
+            ...(group.shots ?? []).map((shot) => shot.stateId)
+          ].includes(state.id)
+          if (!used) {
+            continue
+          }
+          const groupNode = groupNodes.find(
+            (item) => Number(item.data?.storyboardNo ?? item.data?.shotGroup ?? 0) === group.no
+          )
+          if (
+            groupNode &&
+            !edges.value.some((edge) => edge.source === imageNode.id && edge.target === groupNode.id)
+          ) {
+            edges.value.push({ id: edgeId(), source: imageNode.id, target: groupNode.id, ...EDGE_STYLE })
+          }
+        }
+      }
+    }
+  }
+  root.data.stateRefs = refs
+}
+
 /** 清掉旧契约给单个分镜组自动建的导演台/白膜（升级到整场一个后，组下游不该再挂这些）。 */
 function dropLegacyGroupNodes(board: any) {
   const drop = new Set<string>()
@@ -6267,6 +6356,7 @@ function applyStoryboardGroups(node: any, parsed: StoryboardOutput) {
   for (const stage of stages) {
     ensureStage3DNode(node.id, stage.data, sceneName, stage.id, stage.name)
   }
+  ensureStateImageNodes(node, stages, groups)
   node.data.stage3d = stages[0]?.data ?? null
   node.data.stage3ds = stages.map((stage) => ({ id: stage.id, name: stage.name }))
   ensureWhiteModelPlanNode(node, parsed.whiteModels, groups)
@@ -6774,6 +6864,7 @@ function toStage3DStates(value: unknown, anchors: StageAnchor[]): Stage3DState[]
     const state: Stage3DState = { id: String(raw.id ?? `S${states.length + 1}`), people }
     if (raw.name != null) state.name = String(raw.name)
     if (raw.cameraId != null) state.cameraId = String(raw.cameraId)
+    if (raw.imagePrompt != null) state.imagePrompt = String(raw.imagePrompt)
     if (props.length) state.props = props
     states.push(state)
   }
@@ -7251,7 +7342,8 @@ function runWorkflow(nodeId: string) {
   stageRecordStills.clear()
   stage3dNodeId.value = stageNode.id
   // 先出站位图（每组入点/出点的机位图），再按白膜计划录需要的段
-  stage3dAutoStates.value = true
+  // 站位图改为图片节点生成，不再自动截导演台
+  stage3dAutoStates.value = false
   stage3dAutoRecord.value = Boolean(stage3dRender.value?.shots?.length)
   stage3dOpen.value = true
   ElMessage.success(

@@ -1,5 +1,5 @@
 {
-  "version": "2.2.319",
-  "notes": "分镜编译补回各档镜头数：10—15 秒档 2—4 个、24—30 档 4—8 个、40—45 档按内容",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.319.zip"
+  "version": "2.2.320",
+  "notes": "站位参考图改为 IMAGE 节点生成：skill 输出 states[].imagePrompt，前端按站位建图并连场景图与分镜组；导演台不再自动截图",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.320.zip"
 }

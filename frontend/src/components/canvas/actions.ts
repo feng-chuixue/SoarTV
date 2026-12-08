@@ -56,8 +56,10 @@ export interface Stage3DStatePerson {
 export interface Stage3DState {
   id: string
   name?: string
-  /** 该站位用哪台站位机位（全景/中景）展示：导演台按站位出图 */
+  /** 该站位用哪台站位机位（全景/中景）展示 */
   cameraId?: string
+  /** 站位参考图提示词（模型输出，前端直接建成 IMAGE 节点去生成） */
+  imagePrompt?: string
   people: Stage3DStatePerson[]
   props?: Array<{ name: string; holder?: string; contact?: string }>
 }
