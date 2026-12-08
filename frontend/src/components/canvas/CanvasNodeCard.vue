@@ -1418,13 +1418,16 @@ function onMenuCommand(kind: MenuKind, command: string | number | object) {
 const whiteModelSummary = computed(() => {
   const plans =
     (props.data.whiteModelPlans as
-      | Array<{ storyboard?: number; shots?: number[]; purpose?: string }>
+      | Array<{ storyboard?: number; shots?: number[]; purpose?: string; prompt?: string }>
       | undefined) ?? []
   if (!plans.length) {
     return '本场不录：全部镜头用导演台站位图'
   }
   return plans
-    .map((plan) => `${plan.storyboard}-${(plan.shots ?? []).join('/')}${plan.purpose ? ` ${plan.purpose}` : ''}`)
+    .map((plan) => {
+      const body = String(plan.prompt ?? '').trim() || plan.purpose || ''
+      return `${plan.storyboard}-${(plan.shots ?? []).join('/')}${body ? ` ${body}` : ''}`
+    })
     .join('；')
 })
 

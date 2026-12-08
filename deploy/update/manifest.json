@@ -1,5 +1,5 @@
 {
-  "version": "2.2.315",
-  "notes": "白膜提示词运镜必须与视频提示词一致（同机位/同运镜/同起止/同时长）；白膜条目输出预演提示词；视频提示词整段由模型输出；机位只用分镜里能体现站位的镜头",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.315.zip"
+  "version": "2.2.316",
+  "notes": "分镜：视频提示词镜头行必须含台词与音效；白膜只登记复杂动作/复杂运镜/长镜头；白膜提示词写入文本节点并显示",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.316.zip"
 }

@@ -6023,6 +6023,8 @@ function ensureWhiteModelPlanNode(root: any, plans: WhiteModelPlan[], groups: St
   ].join('\n')
   if (linked) {
     linked.data.title = '白膜计划'
+    // TEXT 节点的提示词框读 data.text：两边都写，卡片与提示词条才都能看到
+    linked.data.text = text
     linked.data.prompt = text
     linked.data.whiteModelPlans = plans
     linked.data.skip = false
@@ -6036,6 +6038,7 @@ function ensureWhiteModelPlanNode(root: any, plans: WhiteModelPlan[], groups: St
     {
       studioRole: 'whitemodel',
       title: '白膜计划',
+      text,
       prompt: text,
       whiteModelPlans: plans,
       skip: false,
