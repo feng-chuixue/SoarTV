@@ -1,5 +1,5 @@
 {
-  "version": "2.2.335",
-  "notes": "撤回白膜视频节点方案：白膜恢复为文本执行单 + 导演台按 tracks 录灰模视频",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.335.zip"
+  "version": "2.2.336",
+  "notes": "白膜节点取消：白膜提示词移到导演台内展示，录白膜前核对；录制仍按 tracks 插值",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.336.zip"
 }

@@ -215,6 +215,7 @@
         :auto-record="stage3dAutoRecord"
         :auto-states="stage3dAutoStates"
         :state-shots="stage3dStateShots"
+        :white-model-prompt="stageWhiteModelPrompt"
         @close="closeStage3D"
         @save="saveStage3D"
         @capture="insertStageCapture"
@@ -6007,60 +6008,40 @@ function applyResult(node: any, job: JobView) {
 }
 
 function ensureWhiteModelPlanNode(root: any, plans: WhiteModelPlan[], groups: StoryboardGroup[]) {
-  const linked = edges.value
+  // 白膜改在导演台里做：不再建白膜节点，旧的清掉
+  const existing = edges.value
     .filter((edge) => edge.source === root.id)
     .map((edge) => findNode(edge.target))
-    .find((item) => item?.data?.studioRole === 'whitemodel')
-  // 白膜按需：整场不录（whiteModels 为空）时不建节点，已有的也删掉
-  if (!plans.length) {
-    if (linked) {
-      dropNodes(new Set([linked.id]))
-    }
-    return null
+    .filter((item) => item?.data?.studioRole === 'whitemodel')
+  if (existing.length) {
+    dropNodes(new Set(existing.map((item) => item!.id)))
   }
-  // 正文直接用模型给的白膜提示词；没有再退回 purpose，不由前端编内容
-  const lines = plans.map((plan) => {
-    const group = groups.find((item) => item.no === plan.storyboard)
-    const name = group?.name ? `分镜 ${group.no}（${group.name}）` : `分镜 ${plan.storyboard}`
-    const body = String(plan.prompt ?? '').trim() || plan.purpose || ''
-    return `· ${name} 镜头 ${plan.shots.join('、')}${body ? `：${body}` : ''}`
-  })
-  const text = [
-    `白膜计划 · ${plans.length} 段（只录复杂动作或长镜头）`,
-    ...lines,
-    '',
-    '（白膜不是用提示词生成：打开对应导演台 → 录白膜；没登记的镜头用站位图）'
-  ].join('\n')
-  if (linked) {
-    linked.data.title = '白膜计划'
-    // TEXT 节点的提示词框读 data.text：两边都写，卡片与提示词条才都能看到
-    linked.data.text = text
-    linked.data.prompt = text
-    linked.data.whiteModelPlans = plans
-    linked.data.skip = false
-    return linked
-  }
-  const size = specOf('IMAGE').size
-  const origin = absPos(root)
-  const id = addNode(
-    // 白膜是文本计划（画布图上就是一张文本卡），录好的整场视频只存进总分镜节点的 whiteModel
-    'TEXT',
-    {
-      studioRole: 'whitemodel',
-      title: '白膜计划',
-      text,
-      prompt: text,
-      whiteModelPlans: plans,
-      skip: false,
-      status: 'IDLE'
-    },
-    { x: origin.x + size.width + 120 + size.width / 2, y: origin.y + size.height / 2 },
-    { width: size.width, height: size.height }
-  )
-  edges.value.push({ id: edgeId(), source: root.id, target: id, ...EDGE_STYLE })
-  return findNode(id)
+  root.data.whiteModels = plans
 }
 
+/** 当前导演台对应分镜组的白膜提示词（执行单），给导演台内展示。 */
+const stageWhiteModelPrompt = computed(() => {
+  const node = stage3dNodeId.value ? findNode(stage3dNodeId.value) : null
+  const scriptId = (node?.data?.scriptNodeId as string | undefined) ?? null
+  const root = scriptId ? findNode(scriptId) : null
+  if (!root) {
+    return ''
+  }
+  const stageId = String(node?.data?.stageId ?? '')
+  const boardKey = String(root.data?.boardKey ?? '')
+  const groups = nodes.value.filter(
+    (item) =>
+      item.data?.studioRole === 'storyboard' &&
+      String(item.data?.boardKey ?? '') === boardKey &&
+      (!stageId || String(item.data?.stageId ?? '') === stageId)
+  )
+  const plans = (root.data?.whiteModels as WhiteModelPlan[] | undefined) ?? []
+  return plans
+    .filter((plan) => !stageId || groups.some((group) => Number(group.data?.storyboardNo) === plan.storyboard))
+    .map((plan) => String(plan.prompt ?? '').trim())
+    .filter(Boolean)
+    .join('\n\n')
+})
 /**
  * 分镜板布局按画布图排：总分镜节点在左，白膜计划、各分镜组、导演台在右列自上而下展开，
  * 站位图与派生视频继续放在更右（各自的排版逻辑负责）。

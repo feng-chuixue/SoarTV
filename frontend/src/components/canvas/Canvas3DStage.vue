@@ -29,6 +29,10 @@
         <template v-if="activeTab === 'scene'">
           <h4>场景</h4>
           <input v-model="sceneSearch" class="d3-search" placeholder="请输入搜索内容" />
+          <template v-if="whiteModelPrompt">
+            <p class="d3-label">白膜提示词</p>
+            <textarea class="d3-wm-prompt" :value="whiteModelPrompt" readonly />
+          </template>
           <p class="d3-label">机位</p>
           <ul class="d3-list">
             <li v-for="(shot, index) in filteredShots" :key="shot.id">
@@ -368,6 +372,8 @@ const props = defineProps<{
   autoStates?: boolean
   /** 需要出站位图的组合：stateId + cameraId（不传则按全部状态 × 全部机位） */
   stateShots?: Array<{ stateId: string; cameraId: string }> | null
+  /** 白膜执行单（分镜模型给的 prompt），录白膜前在这里核对 */
+  whiteModelPrompt?: string | null
   /** 上传 3D 模型时挂到哪个项目下 */
   projectId?: number
 }>()
@@ -4171,6 +4177,21 @@ function setUniformScale(event: Event) {
   margin: 2px 0 6px;
   font-size: 13px;
   font-weight: 600;
+}
+
+.d3-wm-prompt {
+  width: 100%;
+  min-height: 90px;
+  max-height: 160px;
+  margin: 0 0 10px;
+  padding: 8px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 7px;
+  background: var(--cv-surface-2);
+  color: var(--cv-text);
+  font-size: 11px;
+  line-height: 1.5;
+  resize: vertical;
 }
 
 .d3-search {
