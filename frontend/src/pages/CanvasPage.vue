@@ -6850,7 +6850,10 @@ function toWhiteModelTracks(value: unknown): WhiteModelPlan['tracks'] {
   for (const raw of value as Array<Record<string, unknown>>) {
     const from = toRenderCamera(raw.from)
     const to = toRenderCamera(raw.to)
-    const no = Number(raw.no)
+    // 模型常把镜号写成 "1-9"：取后段作为镜号
+    const noText = String(raw.no ?? '').trim()
+    const pair = /^(\d+)-(\d+)$/.exec(noText)
+    const no = pair ? Number(pair[2]) : Number(noText)
     if (!from || !to || !Number.isFinite(no) || no <= 0) {
       continue
     }

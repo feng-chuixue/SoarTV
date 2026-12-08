@@ -1,5 +1,5 @@
 {
-  "version": "2.2.341",
-  "notes": "白膜脚本弹窗（可选模型/看改提示词/看返回与错误）；后端 /agent/complete 支持指定模型；无轨迹录制前警告",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.341.zip"
+  "version": "2.2.342",
+  "notes": "白膜 tracks 解析支持「1-9」这种镜号写法",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.342.zip"
 }
