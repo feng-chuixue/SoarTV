@@ -1,5 +1,5 @@
 {
-  "version": "2.2.302",
-  "notes": "BeefTV 视频时长档位读模型目录，happywan 2-45s 不再夹成 15s",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.302.zip"
+  "version": "2.2.303",
+  "notes": "分镜提示词改编译格式，文本节点改图片尺寸与图标",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.303.zip"
 }

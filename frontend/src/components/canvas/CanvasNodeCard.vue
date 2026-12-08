@@ -141,13 +141,9 @@
 
     <div v-if="type !== 'FRAME'" class="node-body" :class="{ 'no-pad': type === 'SCRIPT' || type === 'IMAGE' }">
       <!-- 文本 -->
-      <textarea
-        v-if="type === 'TEXT' && !isStoryboard"
-        v-model="data.text"
-        class="text-area nodrag nowheel"
-        :placeholder="spec.placeholder"
-        @change="actions.commit()"
-      />
+      <div v-if="type === 'TEXT'" class="text-icon">
+        <el-icon :size="42"><Document /></el-icon>
+      </div>
 
       <!-- 图片：素材本体就是卡片，空态按 libTV 给「尝试」入口 -->
       <div v-else-if="type === 'IMAGE'" class="media">
@@ -688,8 +684,6 @@ const statusKey = computed(() => (props.data.status || 'IDLE').toLowerCase())
 const running = computed(() => props.data.status === 'RUNNING')
 /** 图片/视频/音频节点才盖生成遮罩；文本与脚本节点没有产物进度可看。 */
 const isMediaType = computed(() => ['IMAGE', 'VIDEO', 'AUDIO'].includes(String(props.data.type)))
-/** 分镜结果节点不在卡片上铺正文：分镜提示词看底部提示词框 */
-const isStoryboard = computed(() => String(props.data.studioRole ?? '') === 'storyboard')
 /** 环形进度的周长（r=18）。 */
 const RUN_RING = 2 * Math.PI * 18
 const runPercent = computed(() => Math.min(100, Math.max(3, Math.round(Number(props.data.progress) || 8))))
@@ -1752,6 +1746,15 @@ watch(toolsEl, (el) => {
   font-size: 12.5px;
   line-height: 1.7;
   outline: none;
+}
+
+/* 文本节点卡片只显示图标，正文在底部提示词条 / 检查器里编辑 */
+.text-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: var(--cv-faint);
 }
 
 .text-area::placeholder {

@@ -5932,31 +5932,61 @@ function groupStoryboardShots(shots: ShotRow[]): ShotRow[][] {
   return groups
 }
 
-/** 分镜结果的可读提示词：每镜一段，显示在底部提示词框。 */
-function storyboardShotsText(shots: ShotRow[]): string {
-  return shots
-    .map((shot) => {
-      const lines = [
-        `镜头 ${shot.label ?? shot.no} · ${shot.duration} 秒 · ${shot.shotSize || '镜头'}`
-      ]
-      if (shot.description) {
-        lines.push(`画面：${shot.description}`)
-      }
-      if (shot.action) {
-        lines.push(`动作：${shot.action}`)
-      }
-      if (shot.dialogue) {
-        lines.push(`台词：${shot.dialogue}`)
-      }
-      if (shot.cameraMove || shot.camera) {
-        lines.push(`运镜：${shot.cameraMove || shot.camera}`)
-      }
-      if (shot.sound) {
-        lines.push(`声音：${shot.sound}`)
-      }
-      return lines.join('\n')
-    })
-    .join('\n\n')
+/**
+ * 分镜提示词按 §18 编译：一行一个镜头（起–止秒），不出现九项字段名；
+ * 段末带【保持一致】与【禁止项】，显示在底部提示词框。
+ */
+function storyboardShotsText(
+  shots: ShotRow[],
+  context: { notes?: string; aspect?: string } = {}
+): string {
+  let cursor = 0
+  const lines = shots.map((shot, index) => {
+    const duration = Math.max(1, Math.round(Number(shot.duration) || 5))
+    const start = cursor
+    const end = cursor + duration
+    cursor = end
+    const camera = [shot.shotSize, shot.cameraMove || shot.camera].filter(Boolean).join('，')
+    const parts: string[] = []
+    if (camera) {
+      parts.push(`${camera}。`)
+    }
+    if (shot.description) {
+      parts.push(shot.description)
+    }
+    if (shot.action && shot.action !== shot.description) {
+      parts.push(shot.action)
+    }
+    if (shot.dialogue) {
+      parts.push(`“${shot.dialogue}”`)
+    }
+    if (shot.sound) {
+      parts.push(`〈${shot.sound}〉`)
+    }
+    const body = parts.join('，').replace(/。，/g, '。')
+    return `镜头 ${index + 1}（${start}–${end}s）：${body}`
+  })
+  const params = [`本段共 ${cursor} 秒`]
+  if (context.aspect) {
+    params.unshift(`画幅 ${context.aspect}`)
+  }
+  const consistency = [
+    '人物身份、服装、关键道具与场景图一致；空间方位沿用本场锚点，同场人物站位与朝向不漂移；上一镜结束状态延续到下一镜。'
+  ]
+  if (context.notes) {
+    consistency.push(`本场约束：${context.notes}`)
+  }
+  return [
+    `参数提示：${params.join('；')}。`,
+    '',
+    ...lines,
+    '',
+    '【保持一致】',
+    consistency.join('\n'),
+    '',
+    '【禁止项】',
+    '不新增人物和剧情，不改台词，不瞬移，不让道具无原因换手；不添加字幕、标题、水印或背景配乐。'
+  ].join('\n')
 }
 
 /** 每个分镜文本节点下游的白膜占位：录完回填 url，第 6 步据此判断完成。 */
@@ -6000,6 +6030,8 @@ function layoutStoryboardBoards() {
     )
   const script = studioNode('script')
   const baseX = script ? Math.round(script.position.x) + 1600 : 1800
+  const boardSize = specOf('IMAGE').size
+  const stageWidth = specOf('STAGE3D').size.width
   let y = script ? Math.round(script.position.y) : 200
   for (const board of boards) {
     board.position = { x: baseX, y }
@@ -6009,12 +6041,12 @@ function layoutStoryboardBoards() {
         continue
       }
       if (target.data?.type === 'STAGE3D') {
-        target.position = { x: baseX + 556, y }
+        target.position = { x: baseX + boardSize.width + 96, y }
       } else if (target.data?.studioRole === 'whitemodel') {
-        target.position = { x: baseX + 1164, y }
+        target.position = { x: baseX + boardSize.width + 96 + stageWidth + 48, y }
       }
     }
-    y += 324
+    y += boardSize.height + 64
   }
 }
 
@@ -6057,8 +6089,8 @@ function applyStoryboardGroups(node: any, parsed: StoryboardOutput) {
     .sort((a, b) => Number(a.data?.shotGroup ?? 0) - Number(b.data?.shotGroup ?? 0))
   const targets = [node, ...siblings]
   const sceneName = parsed.sceneName || String(node.data.sceneName ?? '')
-  const width = 460
-  const height = 260
+  const width = specOf('IMAGE').size.width
+  const height = specOf('IMAGE').size.height
   groups.forEach((group, index) => {
     const shots = group.shots
     const baseTitle = String(node.data.title ?? '分镜').replace(/^分镜( \d+)? · /, '')
@@ -6100,7 +6132,10 @@ function applyStoryboardGroups(node: any, parsed: StoryboardOutput) {
     target.data.storyboardDuration = group.duration
     target.data.shots = shots
     target.data.title = title
-    target.data.prompt = storyboardShotsText(shots)
+    target.data.prompt = storyboardShotsText(shots, {
+      notes: parsed.notes,
+      aspect: group.render?.aspect || parsed.render?.aspect
+    })
     target.data.text = ''
     target.data.sceneName = sceneName
     if (group.stage3d) {
@@ -9040,8 +9075,8 @@ function studioEnsureBoard(
     return null
   }
   const scriptNode = studioNode('script')
-  const width = 460
-  const height = 260
+  const width = specOf('IMAGE').size.width
+  const height = specOf('IMAGE').size.height
   const left = scriptNode ? Math.round(scriptNode.position.x) + 1600 : 1800
   const top = scriptNode ? Math.round(scriptNode.position.y) : 200
   // 按已铺场次数往下排，避免新场次压在旧场次上
