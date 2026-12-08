@@ -6156,6 +6156,29 @@ function ensureStateImageNodes(
         if (imageNode && scene) {
           edges.value.push({ id: edgeId(), source: scene.id, target: imageNode.id, ...EDGE_STYLE })
         }
+        // 站位图必须带上本状态出场角色的参考图（形象只认角色图）
+        if (imageNode) {
+          for (const person of state.people) {
+            const charNode = nodes.value.find(
+              (item) =>
+                item.data?.type === 'IMAGE' &&
+                item.data?.url &&
+                String(item.data?.studioRole ?? '') === 'char' &&
+                String(item.data?.title ?? '').includes(person.name)
+            )
+            if (
+              charNode &&
+              !edges.value.some((edge) => edge.source === charNode.id && edge.target === imageNode.id)
+            ) {
+              edges.value.push({
+                id: edgeId(),
+                source: charNode.id,
+                target: imageNode.id,
+                ...EDGE_STYLE
+              })
+            }
+          }
+        }
       }
       seq += 1
       if (imageNode) {

@@ -1,5 +1,5 @@
 {
-  "version": "2.2.323",
-  "notes": "导演台人物按角色名分配颜色并加同色自发光，暗场也能区分；不再采用模型给的灰色",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.323.zip"
+  "version": "2.2.324",
+  "notes": "站位参考图引入角色图与场景图：按状态出场角色连角色参考图，imagePrompt 带参考说明（空间以场景图为准、形象以角色图为准）",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.324.zip"
 }
