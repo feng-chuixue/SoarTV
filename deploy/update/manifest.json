@@ -1,5 +1,5 @@
 {
-  "version": "2.2.316",
-  "notes": "分镜：视频提示词镜头行必须含台词与音效；白膜只登记复杂动作/复杂运镜/长镜头；白膜提示词写入文本节点并显示",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.316.zip"
+  "version": "2.2.317",
+  "notes": "分镜：补回原版镜头行编译格式（景别/机位、人物、动作、台词原文、音效），台词为每镜必填项",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.317.zip"
 }
