@@ -1,5 +1,5 @@
 {
-  "version": "2.2.348",
-  "notes": "站位图直接取视频提示词里的全景/远景镜头（每组最多两张），不再要求另写 imagePrompt",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.348.zip"
+  "version": "2.2.349",
+  "notes": "跨组承接必须与上一组结束状态逐项一致（位置/朝向/手接触/道具/动作阶段），不改写不提前",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.349.zip"
 }
