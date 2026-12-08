@@ -99,6 +99,13 @@ export interface RenderShot {
   holdMs: number
   from: RenderCamera
   to: RenderCamera
+  /** 白膜轨迹：本镜人物的起止位置，录制时插值移动 */
+  people?: Array<{
+    name: string
+    fromPosition: [number, number, number]
+    toPosition: [number, number, number]
+    pose?: string
+  }>
 }
 
 export interface ShotRow {

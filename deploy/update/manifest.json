@@ -1,5 +1,5 @@
 {
-  "version": "2.2.332",
-  "notes": "导演台默认只显示角色站位，场景体块隐藏（列表可显）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.332.zip"
+  "version": "2.2.333",
+  "notes": "白膜结构化轨迹：按模型给的 tracks 逐镜插值人物位置与机位，录出动作轨迹",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.333.zip"
 }

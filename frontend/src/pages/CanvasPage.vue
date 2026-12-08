@@ -6450,6 +6450,19 @@ interface WhiteModelPlan {
   purpose?: string
   /** 白膜预演提示词（模型输出，前端原样展示/使用） */
   prompt?: string
+  /** 结构化录制轨迹：人物起止位置 + 机位，录制时插值 */
+  tracks?: Array<{
+    no: number
+    holdMs: number
+    from: { position: [number, number, number]; target: [number, number, number]; fov: number }
+    to: { position: [number, number, number]; target: [number, number, number]; fov: number }
+    people?: Array<{
+      name: string
+      fromPosition: [number, number, number]
+      toPosition: [number, number, number]
+      pose?: string
+    }>
+  }>
 }
 
 interface StoryboardOutput {
@@ -6705,6 +6718,40 @@ function mergeGroupStages(groups: StoryboardGroup[]): Stage3DData | null {
   }
 }
 
+/** 白膜结构化轨迹：机位与人物的起止位置，缺一个就丢这条。 */
+function toWhiteModelTracks(value: unknown): WhiteModelPlan['tracks'] {
+  if (!Array.isArray(value)) {
+    return undefined
+  }
+  const out: NonNullable<WhiteModelPlan['tracks']> = []
+  for (const raw of value as Array<Record<string, unknown>>) {
+    const from = toRenderCamera(raw.from)
+    const to = toRenderCamera(raw.to)
+    const no = Number(raw.no)
+    if (!from || !to || !Number.isFinite(no) || no <= 0) {
+      continue
+    }
+    const people = (Array.isArray(raw.people) ? raw.people : [])
+      .map((item) => {
+        const row = item as Record<string, unknown>
+        const fromPosition = toVec3(row.fromPosition)
+        const toPosition = toVec3(row.toPosition)
+        if (!fromPosition || !toPosition || row.name == null) {
+          return null
+        }
+        return {
+          name: String(row.name),
+          fromPosition,
+          toPosition,
+          pose: row.pose == null ? undefined : String(row.pose)
+        }
+      })
+      .filter((item): item is NonNullable<typeof item> => !!item)
+    out.push({ no, holdMs: Number(raw.holdMs) || 1600, from, to, people })
+  }
+  return out.length ? out : undefined
+}
+
 /** v3 白膜计划：组号 + 镜号都必须是数字，缺一个就丢弃（宁可不录，不错录）。 */
 function toWhiteModels(value: unknown): WhiteModelPlan[] {
   if (!Array.isArray(value)) {
@@ -6724,7 +6771,8 @@ function toWhiteModels(value: unknown): WhiteModelPlan[] {
         })
         .filter((item) => Number.isFinite(item) && item > 0),
       purpose: row.purpose == null ? undefined : String(row.purpose),
-      prompt: row.prompt == null ? undefined : String(row.prompt)
+      prompt: row.prompt == null ? undefined : String(row.prompt),
+      tracks: toWhiteModelTracks(row.tracks)
     }))
     .filter((item) => item.storyboard > 0 && item.shots.length > 0)
 }
@@ -7601,6 +7649,23 @@ const stage3dRender = computed<RenderScript | null>(() => {
   const plans = (root.data?.whiteModels as WhiteModelPlan[] | undefined) ?? []
   if (hasPlan && !plans.length) {
     return null
+  }
+  // 白膜给了结构化轨迹就直接用：带人物起止位置，录出来才有动作轨迹
+  const trackShots: RenderShot[] = []
+  for (const plan of plans) {
+    for (const track of plan.tracks ?? []) {
+      trackShots.push({
+        no: trackShots.length + 1,
+        label: `${plan.storyboard}-${track.no}`,
+        holdMs: track.holdMs,
+        from: track.from,
+        to: track.to,
+        people: track.people
+      })
+    }
+  }
+  if (trackShots.length) {
+    return { fps: 30, width: 1280, height: 720, showGround: true, showBones: false, shots: trackShots }
   }
   const wanted = new Set(plans.flatMap((plan) => plan.shots.map((no) => `${plan.storyboard}-${no}`)))
   const shots: RenderShot[] = []

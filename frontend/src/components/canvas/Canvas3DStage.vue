@@ -3325,6 +3325,16 @@ async function recordScript(script = props.script) {
     // 1. 每镜首帧：先按该镜的走位状态摆人、摆机位，再截图（画面里不带手柄与辅助线）
     for (const item of list) {
       applyShotState(item.stateId)
+      for (const person of item.people ?? []) {
+        const object = objects.find(
+          (target) =>
+            target.userData.stage3d?.kind === 'person' &&
+            String(target.userData.stage3d?.name ?? '') === person.name
+        )
+        if (object) {
+          object.position.set(...person.fromPosition)
+        }
+      }
       placeCamera(item.from)
       const blob = renderShotBlob(`镜头${String(item.no).padStart(2, '0')}`, currentRatio())
       if (blob) {
@@ -3366,6 +3376,20 @@ async function recordScript(script = props.script) {
           applyShotState(stateId)
         }
         const t = easeInOut(Math.min(1, Math.max(0, local)))
+        // 白膜轨迹：本镜人物从 fromPosition 走到 toPosition
+        for (const person of list[index].people ?? []) {
+          const object = objects.find(
+            (item) =>
+              item.userData.stage3d?.kind === 'person' &&
+              String(item.userData.stage3d?.name ?? '') === person.name
+          )
+          if (!object) {
+            continue
+          }
+          const a = person.fromPosition
+          const b = person.toPosition
+          object.position.set(lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t))
+        }
         const from = list[index].from
         const to = list[index].to
         cameraRig.position.set(
