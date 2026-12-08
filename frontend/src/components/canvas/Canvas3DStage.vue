@@ -32,6 +32,9 @@
           <template v-if="whiteModelPrompt">
             <p class="d3-label">白膜提示词</p>
             <textarea class="d3-wm-prompt" :value="whiteModelPrompt" readonly />
+            <button type="button" class="d3-btn" @click="emit('regenerate-white-model')">
+              重新生成白膜脚本
+            </button>
           </template>
           <p class="d3-label">机位</p>
           <ul class="d3-list">
@@ -395,6 +398,7 @@ const emit = defineEmits<{
   }): void
   (event: 'capture-video', payload: { blob: Blob; name: string; purpose?: 'white-model' }): void
   (event: 'save', payload: Stage3DData): void
+  (event: 'regenerate-white-model'): void
 }>()
 
 const host = ref<HTMLDivElement | null>(null)

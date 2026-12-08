@@ -216,6 +216,7 @@
         :auto-states="stage3dAutoStates"
         :state-shots="stage3dStateShots"
         :white-model-prompt="stageWhiteModelPrompt"
+        @regenerate-white-model="regenerateWhiteModelScript"
         @close="closeStage3D"
         @save="saveStage3D"
         @capture="insertStageCapture"
@@ -1260,7 +1261,7 @@ import {
   WarningFilled
 } from '@element-plus/icons-vue'
 import dayjs from 'dayjs'
-import { assetApi, canvasApi, desktopApi, fileApi, jobApi, modelApi, projectApi, skillApi } from '@/api'
+import { agentApi, assetApi, canvasApi, desktopApi, fileApi, jobApi, modelApi, projectApi, skillApi } from '@/api'
 import { apiErrorStatus } from '@/api/http'
 import { apiErrorMessage } from '@/api/http'
 import { notifyError } from '@/utils/notify'
@@ -6017,6 +6018,72 @@ function ensureWhiteModelPlanNode(root: any, plans: WhiteModelPlan[], groups: St
     dropNodes(new Set(existing.map((item) => item!.id)))
   }
   root.data.whiteModels = plans
+}
+
+/** 重生成白膜脚本：把当前组的镜头与执行单发给文本模型，重出 tracks 并写回分镜节点。 */
+async function regenerateWhiteModelScript() {
+  const stageNode = stage3dNodeId.value ? findNode(stage3dNodeId.value) : null
+  const scriptId = (stageNode?.data?.scriptNodeId as string | undefined) ?? null
+  const root = scriptId ? findNode(scriptId) : null
+  if (!root) {
+    notify('找不到分镜节点', 'error')
+    return
+  }
+  const stageId = String(stageNode?.data?.stageId ?? '')
+  const boardKey = String(root.data?.boardKey ?? '')
+  const groups = nodes.value.filter(
+    (item) =>
+      item.data?.studioRole === 'storyboard' &&
+      String(item.data?.boardKey ?? '') === boardKey &&
+      item.data?.shots?.length &&
+      (!stageId || String(item.data?.stageId ?? '') === stageId)
+  )
+  if (!groups.length) {
+    notify('当前导演台没有对应分镜组', 'info')
+    return
+  }
+  const plans = (root.data?.whiteModels as WhiteModelPlan[] | undefined) ?? []
+  const groupNo = Number(groups[0].data?.storyboardNo ?? 1)
+  const plan = plans.find((item) => item.storyboard === groupNo)
+  const group = groups[0]
+  const message = [
+    `按下面的分镜组重新生成白膜录制轨迹，只输出 JSON，不要解释。`,
+    `输出格式：{"tracks":[{"no":镜号,"holdMs":毫秒,"from":{"position":[x,y,z],"target":[x,y,z],"fov":角度},"to":{"position":[x,y,z],"target":[x,y,z],"fov":角度},"people":[{"name":"角色名","fromPosition":[x,y,z],"toPosition":[x,y,z],"pose":"stand"}]}]}`,
+    `要求：只给需要预演的镜号；机位与分镜一致；人物从起始位置到结束位置的真实位移；坐标单位米，人物原点在脚底。`,
+    `分镜组：${String(group.data?.title ?? '')}`,
+    ...(plan?.prompt ? [`原白膜执行单：${plan.prompt}`] : []),
+    `镜头表：`,
+    ...((group.data?.shots ?? []) as ShotRow[]).map(
+      (shot) =>
+        `${shot.label ?? shot.no} | ${shot.duration}s | ${shot.shotSize} | ${shot.videoPrompt || shot.description || ''}`
+    )
+  ].join('\n')
+  try {
+    const res = await agentApi.complete({
+      system: '你是分镜白膜轨迹生成器，只输出合法 JSON：{"tracks":[...]}，不要 markdown、不要解释。',
+      message
+    })
+    const text = String(res.reply ?? '')
+    const start = text.indexOf('{')
+    const end = text.lastIndexOf('}')
+    if (start < 0 || end <= start) {
+      notify('模型没返回可解析的白膜脚本', 'error')
+      return
+    }
+    const parsed = JSON.parse(text.slice(start, end + 1)) as { tracks?: unknown }
+    const tracks = toWhiteModelTracks(parsed.tracks)
+    if (!tracks?.length) {
+      notify('白膜脚本解析为空', 'error')
+      return
+    }
+    root.data.whiteModels = plans.some((item) => item.storyboard === groupNo)
+      ? plans.map((item) => (item.storyboard === groupNo ? { ...item, tracks } : item))
+      : [...plans, { storyboard: groupNo, shots: tracks.map((item) => item.no), tracks }]
+    commit()
+    ElMessage.success(`白膜脚本已更新：${tracks.length} 镜，可直接录白膜`)
+  } catch (e) {
+    notifyError(apiErrorMessage(e))
+  }
 }
 
 /** 当前导演台对应分镜组的白膜提示词（执行单），给导演台内展示。 */
