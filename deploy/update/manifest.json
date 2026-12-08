@@ -1,5 +1,5 @@
 {
-  "version": "2.2.303",
-  "notes": "分镜提示词改编译格式，文本节点改图片尺寸与图标",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.303.zip"
+  "version": "2.2.304",
+  "notes": "每集参考时长改成总长与分镜数目标，70秒约2-3个分镜",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.304.zip"
 }

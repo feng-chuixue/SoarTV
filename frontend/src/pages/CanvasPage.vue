@@ -8994,8 +8994,13 @@ function studioShotBandHint(): string {
   }
   const episode = studioEpisodeSeconds.value.trim()
   if (episode) {
+    const seconds = Number(episode)
+    const bandMax = studioShotBand.value === '24-30' ? 30 : 15
+    const bandMin = studioShotBand.value === '24-30' ? 24 : 10
+    const low = Number.isFinite(seconds) && seconds > 0 ? Math.max(1, Math.floor(seconds / bandMax)) : 1
+    const high = Number.isFinite(seconds) && seconds > 0 ? Math.max(low + 1, Math.ceil(seconds / bandMin)) : 1
     rules.push(
-      `整集参考时长约 ${episode} 秒；本场只按本场台词与动作倒推镜头数与时长，不按整集平均分配，不为凑总时长增加或删减内容。`
+      `整集参考时长约 ${episode} 秒，按当前档位约 ${low}—${high} 个分镜；各分镜时长相加尽量接近 ${episode} 秒；内容不足以撑满时如实缩短，不硬加空镜或重复动作。`
     )
   }
   if (!rules.length) {
