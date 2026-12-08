@@ -1,5 +1,5 @@
 {
-  "version": "2.2.309",
-  "notes": "分镜新增 40—45 秒档；去掉「参数提示」行，总分镜节点填入整集提示词；档位按钮 hover 配色",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.309.zip"
+  "version": "2.2.311",
+  "notes": "分镜：一场可多个导演台（换空间/站位断点分台）；按「场1」拆板；每个站位登记全景/中景机位；去掉 notes/角色图/场景要素；导演台机位视角与选中对象修复",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.311.zip"
 }

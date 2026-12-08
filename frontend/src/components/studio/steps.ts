@@ -280,12 +280,12 @@ export function splitScriptScenes(text: string): ScriptScene[] {
   const out: ScriptScene[] = []
   let current: ScriptScene | null = null
   for (const line of text.split('\n')) {
-    const hit = /^\s*第\s*(\d+)\s*场\s*(.*)$/.exec(line)
-    if (hit) {
+    const heading = unitHeading(line, '场')
+    if (heading) {
       if (current) {
         out.push(current)
       }
-      current = { no: Number(hit[1]), title: hit[2].trim(), text: `${line.trim()}\n` }
+      current = { no: heading.no, title: heading.title, text: `${line.trim()}\n` }
       continue
     }
     if (current) {
@@ -296,6 +296,17 @@ export function splitScriptScenes(text: string): ScriptScene[] {
     out.push(current)
   }
   return out
+}
+
+/** 场次/集标题：「第1场」「第 1 场」「场1」「场 1：夜京雨巷」都认。 */
+function unitHeading(line: string, unit: string): { no: number; title: string } | null {
+  const re = new RegExp(`^\\s*(?:第\\s*(\\d+)\\s*${unit}|${unit}\\s*(\\d+))\\s*[：:、.．\\-—]?\\s*(.*)$`)
+  const hit = re.exec(line)
+  if (!hit) {
+    return null
+  }
+  const no = Number(hit[1] ?? hit[2])
+  return Number.isFinite(no) ? { no, title: (hit[3] ?? '').trim() } : null
 }
 
 export interface ScriptChunk {
@@ -317,16 +328,15 @@ export function splitScriptChunks(text: string): ScriptChunk[] {
 }
 
 function splitByUnit(text: string, unit: '集' | '场'): Array<{ no: number; title: string; text: string }> {
-  const re = new RegExp(`^\\s*第\\s*(\\d+)\\s*${unit}\\s*(.*)$`)
   const out: Array<{ no: number; title: string; text: string }> = []
   let current: { no: number; title: string; text: string } | null = null
   for (const line of text.split('\n')) {
-    const hit = re.exec(line)
-    if (hit) {
+    const heading = unitHeading(line, unit)
+    if (heading) {
       if (current) {
         out.push(current)
       }
-      current = { no: Number(hit[1]), title: hit[2].trim(), text: `${line.trim()}\n` }
+      current = { no: heading.no, title: heading.title, text: `${line.trim()}\n` }
       continue
     }
     if (current) {

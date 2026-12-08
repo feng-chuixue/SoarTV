@@ -747,11 +747,25 @@ let shotDistance = 5
 function selectShot(shot: ShotDef) {
   select(null)
   selectedShot.value = shot
-  // 选中机位回到导演视角，方便拖坐标轴
-  viewMode.value = 'director'
   setTransformMode('translate')
-  if (orbit) {
+  // 机位视角下点机位就是切视角；导演视角下只选中机位（不把俯视相机搬到机位里）
+  if (viewMode.value === 'camera') {
+    cameraRig.position.set(...shot.position)
+    cameraRig.target.set(...shot.target)
+    cameraFov.value = shot.fov
+    applyCameraRig()
+    if (orbitCamera && orbit) {
+      orbitCamera.position.set(...shot.position)
+      orbit.target.set(...shot.target)
+      orbitCamera.fov = shot.fov
+      orbitCamera.updateProjectionMatrix()
+      orbit.enabled = false
+      orbit.enableZoom = false
+      orbit.update()
+    }
+  } else if (orbit) {
     orbit.enabled = true
+    orbit.enableZoom = true
   }
   if (transform) {
     ;(transform as unknown as { visible: boolean }).visible = true
@@ -762,8 +776,6 @@ function selectShot(shot: ShotDef) {
     ;(selectionRing.material as THREE.MeshBasicMaterial).color.setHex(0xffb020)
     selectionRing.position.set(shot.position[0], 0.02, shot.position[2])
   }
-  // 注意：这里【不】同步 cameraRig。原来一选中就把导演相机搬到机位位置，
-  // 视角立刻钻进机位里，看不到场景也没法拖——这是「机位选中一直不对」的主因。
   const dir = new THREE.Vector3(...shot.target).sub(new THREE.Vector3(...shot.position))
   shotDistance = Math.max(0.5, dir.length())
   if (scene && transform) {
@@ -3524,6 +3536,10 @@ function placePerson(object: THREE.Object3D, item: Stage3DStatePerson) {
     objects.push(replacement)
   }
   scene?.add(replacement)
+  // 选中的正是这个人物：把选中与手柄一起换到新对象，别让旧引用悬空
+  if (selected.value === object) {
+    select(replacement)
+  }
 }
 
 /**

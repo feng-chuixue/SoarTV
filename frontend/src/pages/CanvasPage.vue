@@ -5600,6 +5600,8 @@ function collectContext(nodeId: string) {
       : ['IMAGE', 'VIDEO', 'AUDIO']
     const linked = directUpstreamNodes(nodeId)
       .filter((item) => wanted.includes(item.data.type) && item.data.url)
+      // 分镜只要场景图：角色三视图不提交（人物形象交给后续出片参考图）
+      .filter((item) => !storyboardText || String(item.data.studioRole ?? '') !== 'char')
       .map((item) => ({ url: item.data.url as string, type: item.data.type, name: item.data.title || '' }))
     if (linked.length) {
       const merged = new Map<string, { url: string; type?: string; name?: string }>()
@@ -5965,12 +5967,10 @@ function storyboardShotsText(
     const body = parts.join('，').replace(/。，/g, '。')
     return `镜头 ${index + 1}（${start}–${end}s）：${body}`
   })
+  // notes 是模型自述的推断说明，只留在节点数据里可查，不进最终视频提示词
   const consistency = [
     '人物身份、服装、关键道具与场景图一致；空间方位沿用本场锚点，同场人物站位与朝向不漂移；上一镜结束状态延续到下一镜。'
   ]
-  if (context.notes) {
-    consistency.push(`本场约束：${context.notes}`)
-  }
   return [
     ...lines,
     '',
@@ -6071,8 +6071,7 @@ function layoutStoryboardBoards() {
       group.position = { x: colX, y: childY }
       childY += boardH + 64
     }
-    const stage = children.find((item) => item.data?.type === 'STAGE3D')
-    if (stage) {
+    for (const stage of children.filter((item) => item.data?.type === 'STAGE3D')) {
       stage.position = { x: colX, y: childY }
       childY += Math.max(stageH, boardH) + 48
     }
@@ -6202,6 +6201,7 @@ function applyStoryboardGroups(node: any, parsed: StoryboardOutput) {
     target.data.storyboardDuration = group.duration
     target.data.storyboardFrom = group.from
     target.data.storyboardTo = group.to
+    target.data.stageId = group.stageId ?? stages[0]?.id ?? ''
     target.data.shots = shots
     target.data.title = title
     target.data.prompt = storyboardShotsText(shots, {
@@ -6239,11 +6239,17 @@ function applyStoryboardGroups(node: any, parsed: StoryboardOutput) {
       }
     }
   })
-  // 整场导演台：只挂在总分镜节点上，所有分镜组共用一套走位与机位
-  if (parsed.stage3d) {
-    node.data.stage3d = parsed.stage3d
-    ensureStage3DNode(node.id, parsed.stage3d, sceneName)
+  // 导演台：一场可以多台（换空间/站位断点），都挂在总分镜节点上
+  const stages = parsed.stage3ds.length
+    ? parsed.stage3ds
+    : parsed.stage3d
+      ? [{ id: '', data: parsed.stage3d }]
+      : []
+  for (const stage of stages) {
+    ensureStage3DNode(node.id, stage.data, sceneName, stage.id, stage.name)
   }
+  node.data.stage3d = stages[0]?.data ?? null
+  node.data.stage3ds = stages.map((stage) => ({ id: stage.id, name: stage.name }))
   ensureWhiteModelPlanNode(node, parsed.whiteModels, groups)
   // 重做后组数变少：多出来的旧分镜连它的下游一起删掉
   targets.slice(groups.length).forEach((old) => {
@@ -6268,6 +6274,8 @@ interface StoryboardAnchorRef {
 interface StoryboardGroup {
   no: number
   name?: string
+  /** 本组用哪个导演台（stage3ds[].id） */
+  stageId?: string
   duration: number
   shots: ShotRow[]
   /** v3：本组入点 / 出点（stateId + cameraId），连续剪辑时 A.to 与 B.from 同 stateId */
@@ -6287,8 +6295,10 @@ interface WhiteModelPlan {
 interface StoryboardOutput {
   groups: StoryboardGroup[]
   shots: ShotRow[]
-  /** 整场导演台（v3 顶层；v2 合并各组的机位） */
+  /** 整场导演台（兼容旧字段：取 stage3ds[0]） */
   stage3d: Stage3DData | null
+  /** 本场导演台列表：一场可以多个，按空间与站位断点分台 */
+  stage3ds: Array<{ id: string; name?: string; data: Stage3DData }>
   render: RenderScript | null
   whiteModels: WhiteModelPlan[]
   layout: Record<string, unknown> | null
@@ -6307,7 +6317,7 @@ interface StoryboardOutput {
  * 分组入出点与白膜计划，前端据此自动建导演台、出站位图、录白膜、批量派生视频节点。
  */
 function parseStoryboard(text: string): StoryboardOutput {
-  const empty: StoryboardOutput = { groups: [], shots: [], stage3d: null, render: null, whiteModels: [], layout: null, notes: '', contract: 'v2' }
+  const empty: StoryboardOutput = { groups: [], shots: [], stage3d: null, stage3ds: [], render: null, whiteModels: [], layout: null, notes: '', contract: 'v2' }
   // 优先只解析 ```json 代码块里的内容：模型偶尔在 JSON 前后夹说明，直接把整段当 JSON 会解析失败
   const fenced = /```[a-zA-Z]*\s*([\s\S]*?)```/.exec(text)
   const body = fenced?.[1]?.trim() || text
@@ -6406,8 +6416,12 @@ function storyboardFromV2(root: Record<string, unknown>): StoryboardOutput {
     sceneId: scene.id == null ? '' : String(scene.id),
     sceneName: scene.name == null ? '' : String(scene.name)
   }
-  // v3：整场导演台与白膜计划都在顶层，与分镜组同级
-  const topStage = toStage3D(root.stage3d, buildAnchors(layout))
+  // v3：导演台列表与白膜计划都在顶层，与分镜组同级
+  const rawStages = Array.isArray(root.stage3ds)
+    ? (root.stage3ds as unknown[])
+    : root.stage3d
+      ? [root.stage3d]
+      : []
   const whiteModels = toWhiteModels(root.whiteModels)
   // storyboards[] 每个分镜一组：v3 组里只有 from/to + shots + render，导演台不再重复
   if (Array.isArray(root.storyboards)) {
@@ -6425,21 +6439,55 @@ function storyboardFromV2(root: Record<string, unknown>): StoryboardOutput {
         return {
           no: groupNo,
           name: row.name == null ? undefined : String(row.name),
+          stageId: row.stageId == null ? undefined : String(row.stageId),
           duration: Number(row.duration ?? shots.reduce((sum, shot) => sum + shot.duration, 0)),
           shots,
           from: toAnchorRef(row.from),
           to: toAnchorRef(row.to),
-          stage3d: groupStage ?? (topStage ? null : layout ? layoutToStage3D(layout, shots) : null),
+          stage3d:
+            groupStage ??
+            (rawStages.length ? null : layout ? layoutToStage3D(layout, shots) : null),
           render: toRenderScript(row.render, shots)
         }
       })
       .filter((group) => group.shots.length > 0)
-    const isV3 = Boolean(topStage) || groups.some((group) => group.from || group.to)
+    const stage3ds: StoryboardOutput['stage3ds'] = []
+    rawStages.forEach((item, index) => {
+      const stage = toStage3D(item, buildAnchors(layout))
+      if (!stage) {
+        return
+      }
+      const row = item as Record<string, unknown>
+      const id = String(row.id ?? (rawStages.length > 1 ? `ST${index + 1}` : ''))
+      const name = row.name == null ? undefined : String(row.name)
+      stage3ds.push({ id, name, data: stage })
+    })
+    if (!stage3ds.length) {
+      const merged = mergeGroupStages(groups)
+      if (merged) {
+        stage3ds.push({ id: '', data: merged })
+      }
+    }
+    // 没有 stageId 的组归第一台（旧输出兼容）
+    for (const group of groups) {
+      if (!group.stageId && stage3ds.length) {
+        group.stageId = stage3ds[0].id
+      }
+    }
+    for (const stage of stage3ds) {
+      augmentStage(
+        stage.data,
+        layout,
+        groups.filter((group) => group.stageId === stage.id)
+      )
+    }
+    const isV3 = stage3ds.length > 0 || groups.some((group) => group.from || group.to)
     return {
       ...base,
       groups,
       shots: groups.flatMap((group) => group.shots),
-      stage3d: augmentStage(topStage ?? mergeGroupStages(groups), layout, groups),
+      stage3d: stage3ds[0]?.data ?? null,
+      stage3ds,
       render: groups[0]?.render ?? null,
       whiteModels,
       contract: isV3 ? 'v3' : 'v2'
@@ -6454,13 +6502,15 @@ function storyboardFromV2(root: Record<string, unknown>): StoryboardOutput {
     groups: [],
     shots,
     stage3d: augmentStage(
-      topStage ?? (layout ? layoutToStage3D(layout, shots) : null),
+      (rawStages[0] ? toStage3D(rawStages[0], buildAnchors(layout)) : null) ??
+        (layout ? layoutToStage3D(layout, shots) : null),
       layout,
       []
     ),
+    stage3ds: [],
     render: toRenderScript(root.render, shots),
     whiteModels,
-    contract: topStage ? 'v3' : 'v2'
+    contract: rawStages.length ? 'v3' : 'v2'
   }
 }
 
@@ -6628,6 +6678,12 @@ function augmentStage(
   }
   // 机位只留每组入点/出点用到的：逐镜一机位会把导演台塞满 20 多台
   const used = new Set<string>()
+  // 每个走位状态自己要用的站位机位也要留下，不然一场多站位时只剩组入/出点两台
+  for (const state of stage.states ?? []) {
+    if (state.cameraId) {
+      used.add(state.cameraId)
+    }
+  }
   for (const group of groups) {
     if (group.from?.cameraId) {
       used.add(group.from.cameraId)
@@ -6689,6 +6745,7 @@ function toStage3DStates(value: unknown, anchors: StageAnchor[]): Stage3DState[]
     }
     const state: Stage3DState = { id: String(raw.id ?? `S${states.length + 1}`), people }
     if (raw.name != null) state.name = String(raw.name)
+    if (raw.cameraId != null) state.cameraId = String(raw.cameraId)
     if (props.length) state.props = props
     states.push(state)
   }
@@ -6879,10 +6936,13 @@ function cancelRun(nodeId: string) {
 /* ---------- 分镜派生 ---------- */
 
 /** 分镜节点对应的导演台节点：一个分镜只建一个，重新生成分镜时覆盖脚本（不重复建）。 */
-function stageNodeFor(scriptId: string): Node | null {
+function stageNodeFor(scriptId: string, stageId = ''): Node | null {
   return (
     nodes.value.find(
-      (item) => item.data?.type === 'STAGE3D' && item.data?.scriptNodeId === scriptId
+      (item) =>
+        item.data?.type === 'STAGE3D' &&
+        item.data?.scriptNodeId === scriptId &&
+        String(item.data?.stageId ?? '') === stageId
     ) ?? null
   )
 }
@@ -6891,12 +6951,18 @@ function stageNodeFor(scriptId: string): Node | null {
  * 把分镜产出的导演台脚本落到一个 STAGE3D 节点上。
  * 已有就覆盖场景（重新跑分镜要跟着更新），没有就新建并连线。
  */
-function ensureStage3DNode(scriptId: string, stage3d: Stage3DData, sceneName?: string): Node | null {
+function ensureStage3DNode(
+  scriptId: string,
+  stage3d: Stage3DData,
+  sceneName?: string,
+  stageId = '',
+  stageName = ''
+): Node | null {
   const script = findNode(scriptId)
   if (!script) {
     return null
   }
-  const existing = stageNodeFor(scriptId)
+  const existing = stageNodeFor(scriptId, stageId)
   if (existing) {
     existing.data.stage3d = { ...stage3d }
     return existing
@@ -6906,9 +6972,10 @@ function ensureStage3DNode(scriptId: string, stage3d: Stage3DData, sceneName?: s
   const id = addNode(
     'STAGE3D',
     {
-      title: `导演台 · ${sceneName || '本场'}`,
+      title: `导演台 · ${stageName || sceneName || '本场'}`,
       stage3d: { ...stage3d },
-      scriptNodeId: scriptId
+      scriptNodeId: scriptId,
+      stageId
     },
     { x: origin.x + size.width + 96, y: origin.y }
   )
@@ -7124,7 +7191,16 @@ function runWorkflow(nodeId: string) {
           item.data?.studioRole === 'storyboard' && String(item.data?.boardKey ?? '') === boardKey
       )
       .sort((a, b) => Number(a.data?.shotGroup ?? 0) - Number(b.data?.shotGroup ?? 0))[0] ?? script
-  const stage = boardRoot.data.stage3d as Stage3DData | undefined
+  const stageId = String(script.data?.stageId ?? '')
+  const existingStageNode = nodes.value.find(
+    (item) =>
+      item.data?.type === 'STAGE3D' &&
+      item.data?.scriptNodeId === boardRoot.id &&
+      String(item.data?.stageId ?? '') === stageId
+  )
+  const stage =
+    (existingStageNode?.data?.stage3d as Stage3DData | undefined) ??
+    (boardRoot.data.stage3d as Stage3DData | undefined)
   if (!stage || (!stage.objects?.length && !stage.shots?.length)) {
     notify('这次分镜没带导演台脚本：已打开空白导演台，摆好机位后可手动录制', 'info')
     stage3dNodeId.value = boardRoot.id
@@ -7133,7 +7209,12 @@ function runWorkflow(nodeId: string) {
     stage3dOpen.value = true
     return
   }
-  const stageNode = ensureStage3DNode(boardRoot.id, stage, boardRoot.data.sceneName as string | undefined)
+  const stageNode = ensureStage3DNode(
+    boardRoot.id,
+    stage,
+    boardRoot.data.sceneName as string | undefined,
+    stageId
+  )
   if (!stageNode) {
     return
   }
@@ -7286,9 +7367,12 @@ const stage3dStateShots = computed<Array<{ stateId: string; cameraId: string }>>
     return []
   }
   const boardKey = String(root.data?.boardKey ?? '')
+  const stageId = String(node?.data?.stageId ?? '')
   const groups = nodes.value.filter(
     (item) =>
-      item.data?.studioRole === 'storyboard' && String(item.data?.boardKey ?? '') === boardKey
+      item.data?.studioRole === 'storyboard' &&
+      String(item.data?.boardKey ?? '') === boardKey &&
+      (!stageId || String(item.data?.stageId ?? '') === stageId)
   )
   const seen = new Set<string>()
   const out: Array<{ stateId: string; cameraId: string }> = []
@@ -7301,6 +7385,13 @@ const stage3dStateShots = computed<Array<{ stateId: string; cameraId: string }>>
     }
     seen.add(key)
     out.push({ stateId: sid, cameraId: cid })
+  }
+  // 一场多个站位：每个站位直接用它登记的站位机位（全景/中景）
+  const stage = node?.data?.stage3d as Stage3DData | undefined
+  for (const state of stage?.states ?? []) {
+    if (state.cameraId) {
+      push(state.id, state.cameraId)
+    }
   }
   for (const group of groups) {
     push(group.data?.storyboardFrom?.stateId, group.data?.storyboardFrom?.cameraId)
@@ -7328,10 +7419,13 @@ const stage3dRender = computed<RenderScript | null>(() => {
     return (root.data?.render as RenderScript | undefined) ?? null
   }
   const boardKey = String(root.data?.boardKey ?? '')
+  const stageId = String(node?.data?.stageId ?? '')
   const groups = nodes.value
     .filter(
       (item) =>
-        item.data?.studioRole === 'storyboard' && String(item.data?.boardKey ?? '') === boardKey
+        item.data?.studioRole === 'storyboard' &&
+        String(item.data?.boardKey ?? '') === boardKey &&
+        (!stageId || String(item.data?.stageId ?? '') === stageId)
     )
     .sort((a, b) => Number(a.data?.shotGroup ?? 0) - Number(b.data?.shotGroup ?? 0))
   if (!groups.length) {
@@ -7514,7 +7608,14 @@ async function insertStageStateShot(payload: StageCapturePayload) {
     if (root) {
       root.data.stageShots = [
         ...latest().filter((item) => !same(item)),
-        { stateId: payload.stateId, cameraId: payload.cameraId, nodeId: id, url: asset.url, assetId: asset.id }
+        {
+          stateId: payload.stateId,
+          cameraId: payload.cameraId,
+          stageId: String(stageNode?.data?.stageId ?? ''),
+          nodeId: id,
+          url: asset.url,
+          assetId: asset.id
+        }
       ]
       // 站位图按用途连到对应的分镜视频卡（不依赖这一场是否录白膜）
       const boardKey = String(root.data?.boardKey ?? '')
@@ -7657,8 +7758,12 @@ function finishWhiteModel(videoAsset: { id: number; url: string }) {
       for (const combo of [group.data?.storyboardFrom, group.data?.storyboardTo]) {
         const stateId = String((combo as { stateId?: string } | undefined)?.stateId ?? '')
         const cameraId = String((combo as { cameraId?: string } | undefined)?.cameraId ?? '')
+        const groupStageId = String(group.data?.stageId ?? '')
         const shot = stageShots.find(
-          (item) => String(item.stateId ?? '') === stateId && String(item.cameraId ?? '') === cameraId
+          (item) =>
+            String(item.stateId ?? '') === stateId &&
+            String(item.cameraId ?? '') === cameraId &&
+            (!groupStageId || !item.stageId || String(item.stageId ?? '') === groupStageId)
         )
         const nodeId = String(shot?.nodeId ?? '')
         if (!nodeId || !findNode(nodeId)) {
