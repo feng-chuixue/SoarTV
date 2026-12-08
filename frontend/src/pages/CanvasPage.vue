@@ -5770,10 +5770,8 @@ function collectContext(nodeId: string) {
     prompt = compiled.legend && !hasLegend
       ? `${compiled.legend}\n\n${compiled.prompt}`
       : compiled.prompt
-    // 参考素材对照写回节点供核对，但正文保持作者写的 @名字，不能写回编译后的 @图片N
-    if (compiled.legend && !hasLegend && node.data.type !== 'TEXT' && originalPrompt) {
-      node.data.prompt = `${compiled.legend}\n\n${originalPrompt}`
-    }
+    // 不再把【参考素材对照】写回节点提示词：生成一次就污染作者原文；核对请看参考图列表或任务详情
+    void originalPrompt
   }
   // 资产图自己就带着技能拆出来的提示词，不再把「场景与资产」方法套到单张图上
   // 自身显式选的技能保留；从上游继承只允许分镜板
