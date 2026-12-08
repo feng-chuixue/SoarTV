@@ -216,6 +216,7 @@
         :auto-states="stage3dAutoStates"
         :state-shots="stage3dStateShots"
         :white-model-prompt="stageWhiteModelPrompt"
+        :regenerating="whiteModelRegenerating"
         @regenerate-white-model="regenerateWhiteModelScript"
         @close="closeStage3D"
         @save="saveStage3D"
@@ -6021,7 +6022,13 @@ function ensureWhiteModelPlanNode(root: any, plans: WhiteModelPlan[], groups: St
 }
 
 /** 重生成白膜脚本：把当前组的镜头与执行单发给文本模型，重出 tracks 并写回分镜节点。 */
+const whiteModelRegenerating = ref(false)
+
 async function regenerateWhiteModelScript() {
+  if (whiteModelRegenerating.value) {
+    return
+  }
+  whiteModelRegenerating.value = true
   const stageNode = stage3dNodeId.value ? findNode(stage3dNodeId.value) : null
   const scriptId = (stageNode?.data?.scriptNodeId as string | undefined) ?? null
   const root = scriptId ? findNode(scriptId) : null
@@ -6090,6 +6097,8 @@ async function regenerateWhiteModelScript() {
     ElMessage.success(`白膜脚本已更新：${tracks.length} 镜，可直接录白膜`)
   } catch (e) {
     notifyError(apiErrorMessage(e))
+  } finally {
+    whiteModelRegenerating.value = false
   }
 }
 

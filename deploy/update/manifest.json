@@ -1,5 +1,5 @@
 {
-  "version": "2.2.338",
-  "notes": "重生成白膜脚本时把每镜实际机位 from/to 一起发给模型，要求照抄机位只补人物轨迹",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.338.zip"
+  "version": "2.2.339",
+  "notes": "白膜脚本重生成加生成中状态；人物配色换成更鲜明六色，去掉灰调",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.339.zip"
 }

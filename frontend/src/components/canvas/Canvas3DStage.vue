@@ -32,8 +32,13 @@
           <template v-if="whiteModelPrompt">
             <p class="d3-label">白膜提示词</p>
             <textarea class="d3-wm-prompt" :value="whiteModelPrompt" readonly />
-            <button type="button" class="d3-btn" @click="emit('regenerate-white-model')">
-              重新生成白膜脚本
+            <button
+              type="button"
+              class="d3-btn"
+              :disabled="regenerating"
+              @click="emit('regenerate-white-model')"
+            >
+              {{ regenerating ? '生成中…' : '重新生成白膜脚本' }}
             </button>
           </template>
           <p class="d3-label">机位</p>
@@ -377,6 +382,8 @@ const props = defineProps<{
   stateShots?: Array<{ stateId: string; cameraId: string }> | null
   /** 白膜执行单（分镜模型给的 prompt），录白膜前在这里核对 */
   whiteModelPrompt?: string | null
+  /** 白膜脚本重生成中 */
+  regenerating?: boolean
   /** 上传 3D 模型时挂到哪个项目下 */
   projectId?: number
 }>()
@@ -2876,7 +2883,7 @@ function serializeStage(): Stage3DData {
 /** 从节点保存的场景恢复：人物/几何形体/场景体块/上传模型、机位库、当前机位。 */
 /** 按保存数据建对象（不含 model，model 走异步加载）。 */
 /** 人物默认色：模型常写 #6a7080 这种灰，和场景底色糊在一起；按名字分一组可区分色。 */
-const PERSON_PALETTE = ['#8f7bd8', '#5f9ee0', '#5fbf8f', '#c98b5f', '#b06fa8', '#7a8fa8']
+const PERSON_PALETTE = ['#a78bfa', '#60a5fa', '#34d399', '#fbbf24', '#f472b6', '#22d3ee']
 
 function personColor(name = ''): string {
   let hash = 0
