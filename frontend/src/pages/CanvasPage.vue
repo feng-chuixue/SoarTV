@@ -6321,7 +6321,8 @@ function ensureStateImageNodes(
       .filter((shot) => /全景|远景/.test(String(shot.shotSize ?? '')))
       .slice(0, 2)
     for (const shot of panShots) {
-      const key = `ref:${group.stageId ?? ''}:${group.no}:${shot.no}`
+      // 两块分镜板的 stageId/组号可能相同，必须带上分镜板 id，否则站位图会串场
+      const key = `ref:${root.id}:${group.stageId ?? ''}:${group.no}:${shot.no}`
       const prompt = String(shot.videoPrompt || shot.description || '').trim()
       if (!prompt) {
         continue

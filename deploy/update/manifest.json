@@ -1,5 +1,5 @@
 {
-  "version": "2.2.349",
-  "notes": "跨组承接必须与上一组结束状态逐项一致（位置/朝向/手接触/道具/动作阶段），不改写不提前",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.349.zip"
+  "version": "2.2.350",
+  "notes": "站位图 key 加分镜板 id：两块分镜板 stageId/组号相同时不再串场",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.350.zip"
 }
