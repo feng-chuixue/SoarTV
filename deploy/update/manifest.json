@@ -1,5 +1,5 @@
 {
-  "version": "2.2.334",
-  "notes": "白膜改为 VIDEO 节点由模型生成：按 whiteModels[].prompt 建白膜视频卡，带站位图参考；导演台录制降为可选",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.334.zip"
+  "version": "2.2.335",
+  "notes": "撤回白膜视频节点方案：白膜恢复为文本执行单 + 导演台按 tracks 录灰模视频",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.335.zip"
 }

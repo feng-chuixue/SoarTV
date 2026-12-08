@@ -6010,79 +6010,55 @@ function ensureWhiteModelPlanNode(root: any, plans: WhiteModelPlan[], groups: St
   const linked = edges.value
     .filter((edge) => edge.source === root.id)
     .map((edge) => findNode(edge.target))
-  const existing = linked.filter((item) => item?.data?.studioRole === 'whitemodel')
-  // 不需要白膜：不建节点，已有的删掉
+    .find((item) => item?.data?.studioRole === 'whitemodel')
+  // 白膜按需：整场不录（whiteModels 为空）时不建节点，已有的也删掉
   if (!plans.length) {
-    if (existing.length) {
-      dropNodes(new Set(existing.map((item) => item!.id)))
+    if (linked) {
+      dropNodes(new Set([linked.id]))
     }
-    return
+    return null
   }
-  const scene = directUpstreamNodes(root.id).find(
-    (item) => item.data?.type === 'IMAGE' && item.data?.url
-  )
-  const stateRefs =
-    (root.data?.stateRefs as Array<{ stageId: string; stateId: string; nodeId: string }> | undefined) ?? []
-  const videoSize = specOf('VIDEO').size
-  const origin = absPos(root)
-  const size = nodeSize(root)
-  const keep = new Set<string>()
-  plans.forEach((plan, index) => {
-    const key = `wm:${plan.storyboard}:${plan.shots.join(',')}`
-    keep.add(key)
-    const title = `白膜 · ${plan.storyboard}-${plan.shots.join('/')}`
-    const promptText = String(plan.prompt ?? '').trim() || plan.purpose || ''
-    let node = existing.find((item) => String(item?.data?.whiteModelKey ?? '') === key)
-    if (!node) {
-      const id = addNode(
-        'VIDEO',
-        {
-          studioRole: 'whitemodel',
-          title,
-          prompt: promptText,
-          promptOpen: false,
-          whiteModelKey: key,
-          whiteModelPlan: plan
-        },
-        {
-          x: origin.x + size.width + 120 + videoSize.width / 2,
-          y: origin.y + index * (videoSize.height + 48) + videoSize.height / 2
-        }
-      )
-      node = findNode(id)
-      if (node) {
-        edges.value.push({ id: edgeId(), source: root.id, target: node.id, ...EDGE_STYLE })
-        if (scene) {
-          edges.value.push({ id: edgeId(), source: scene.id, target: node.id, ...EDGE_STYLE })
-        }
-      }
-    } else {
-      node.data.title = title
-      node.data.prompt = promptText
-      node.data.whiteModelPlan = plan
-    }
-    // 把这个白膜段对应的站位图接成参考
-    if (node) {
-      const group = groups.find((item) => item.no === plan.storyboard)
-      for (const ref of stateRefs) {
-        if (group?.stageId && ref.stageId !== group.stageId) {
-          continue
-        }
-        if (![group?.from?.stateId, group?.to?.stateId].includes(ref.stateId)) {
-          continue
-        }
-        if (findNode(ref.nodeId) && !edges.value.some((edge) => edge.source === ref.nodeId && edge.target === node!.id)) {
-          edges.value.push({ id: edgeId(), source: ref.nodeId, target: node.id, ...EDGE_STYLE })
-        }
-      }
-    }
+  // 正文直接用模型给的白膜提示词；没有再退回 purpose，不由前端编内容
+  const lines = plans.map((plan) => {
+    const group = groups.find((item) => item.no === plan.storyboard)
+    const name = group?.name ? `分镜 ${group.no}（${group.name}）` : `分镜 ${plan.storyboard}`
+    const body = String(plan.prompt ?? '').trim() || plan.purpose || ''
+    return `· ${name} 镜头 ${plan.shots.join('、')}${body ? `：${body}` : ''}`
   })
-  // 旧的白膜计划文本节点清掉，避免和视频卡重复
-  for (const item of existing) {
-    if (item && !keep.has(String(item.data?.whiteModelKey ?? '')) && item.data?.type === 'TEXT') {
-      dropNodes(new Set([item.id]))
-    }
+  const text = [
+    `白膜计划 · ${plans.length} 段（只录复杂动作或长镜头）`,
+    ...lines,
+    '',
+    '（白膜不是用提示词生成：打开对应导演台 → 录白膜；没登记的镜头用站位图）'
+  ].join('\n')
+  if (linked) {
+    linked.data.title = '白膜计划'
+    // TEXT 节点的提示词框读 data.text：两边都写，卡片与提示词条才都能看到
+    linked.data.text = text
+    linked.data.prompt = text
+    linked.data.whiteModelPlans = plans
+    linked.data.skip = false
+    return linked
   }
+  const size = specOf('IMAGE').size
+  const origin = absPos(root)
+  const id = addNode(
+    // 白膜是文本计划（画布图上就是一张文本卡），录好的整场视频只存进总分镜节点的 whiteModel
+    'TEXT',
+    {
+      studioRole: 'whitemodel',
+      title: '白膜计划',
+      text,
+      prompt: text,
+      whiteModelPlans: plans,
+      skip: false,
+      status: 'IDLE'
+    },
+    { x: origin.x + size.width + 120 + size.width / 2, y: origin.y + size.height / 2 },
+    { width: size.width, height: size.height }
+  )
+  edges.value.push({ id: edgeId(), source: root.id, target: id, ...EDGE_STYLE })
+  return findNode(id)
 }
 
 /**
