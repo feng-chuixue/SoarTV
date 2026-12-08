@@ -2858,8 +2858,26 @@ function serializeStage(): Stage3DData {
 
 /** 从节点保存的场景恢复：人物/几何形体/场景体块/上传模型、机位库、当前机位。 */
 /** 按保存数据建对象（不含 model，model 走异步加载）。 */
+/** 人物默认色：模型常写 #6a7080 这种灰，和场景底色糊在一起；按名字分一组可区分色。 */
+const PERSON_PALETTE = ['#8f7bd8', '#5f9ee0', '#5fbf8f', '#c98b5f', '#b06fa8', '#7a8fa8']
+
+function personColor(name = ''): string {
+  let hash = 0
+  for (const ch of name) {
+    hash = (hash * 31 + ch.charCodeAt(0)) % 9973
+  }
+  return PERSON_PALETTE[hash % PERSON_PALETTE.length]
+}
+
 function buildObject(item: Stage3DData['objects'][number]): THREE.Object3D | null {
-  const hex = new THREE.Color(item.color || '#8b8f98').getHex()
+  const greyDefaults = ['#6a7080', '#8b8f98', '#6f7682']
+  const color =
+    item.kind === 'person'
+      ? item.color && !greyDefaults.includes(String(item.color).toLowerCase())
+        ? item.color
+        : personColor(item.name ?? '')
+      : item.color || '#8b8f98'
+  const hex = new THREE.Color(color).getHex()
   let object: THREE.Object3D | null = null
   if (item.kind === 'person') {
     object = createPersonV2(item.gender ?? 'male', hex, (item.pose ?? 'stand') as PersonPose,

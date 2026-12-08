@@ -5996,68 +5996,6 @@ function applyResult(node: any, job: JobView) {
   loadJobs()
 }
 
-/**
- * 分镜提示词按 §18 编译：一行一个镜头（起–止秒），不出现九项字段名；
- * 段末带【保持一致】与【禁止项】，显示在底部提示词框。
- */
-function storyboardShotsText(
-  shots: ShotRow[],
-  context: { notes?: string; aspect?: string; endState?: string } = {}
-): string {
-  // aspect 仅保留在签名里兼容调用点，提示词不再写「参数提示：本段共 N 秒」
-  let cursor = 0
-  const lines = shots.map((shot, index) => {
-    const duration = Math.max(1, Math.round(Number(shot.duration) || 5))
-    const start = cursor
-    const end = cursor + duration
-    cursor = end
-    const camera = [shot.shotSize, shot.cameraMove || shot.camera].filter(Boolean).join('，')
-    const parts: string[] = []
-    if (camera) {
-      parts.push(`${camera}。`)
-    }
-    // skill 要求把站位展开写进 videoPrompt：有它就整段用，别再退化回 description
-    if (shot.videoPrompt) {
-      parts.push(shot.videoPrompt)
-    } else {
-      if (shot.description) {
-        parts.push(shot.description)
-      }
-      if (shot.action && shot.action !== shot.description) {
-        parts.push(shot.action)
-      }
-    }
-    if (shot.dialogue) {
-      parts.push(`“${shot.dialogue}”`)
-    }
-    if (shot.sound) {
-      parts.push(`〈${shot.sound}〉`)
-    }
-    const body = parts.join('，').replace(/。，/g, '。')
-    return `镜头 ${index + 1}（${start}–${end}s）：${body}`
-  })
-  // notes 是模型自述的推断说明，只留在节点数据里可查，不进最终视频提示词
-  const consistency = [
-    '人物身份、服装、关键道具与场景图一致；空间方位沿用本场锚点。',
-    context.endState
-      ? `本段结束站位：${context.endState}；下一段开场必须从这里承接，不瞬移、不换人。`
-      : '上一镜结束时的站位（位置、朝向、手接触的道具）就是下一镜的起始站位，不瞬移、不换人。'
-  ]
-  return [
-    ...lines,
-    '',
-    '【保持一致】',
-    consistency.join('\n'),
-    '',
-    '【禁止项】',
-    '不新增人物和剧情，不改台词，不瞬移，不让道具无原因换手；不添加字幕、标题、水印或背景配乐。'
-  ].join('\n')
-}
-
-/**
- * 整场白膜计划：与分镜组同级的一个节点（挂在总分镜节点下）。
- * 正文只列需要预演的段；录完后视频挂这里，首帧按组回填到各组分镜节点。
- */
 function ensureWhiteModelPlanNode(root: any, plans: WhiteModelPlan[], groups: StoryboardGroup[]) {
   const linked = edges.value
     .filter((edge) => edge.source === root.id)
@@ -6070,12 +6008,19 @@ function ensureWhiteModelPlanNode(root: any, plans: WhiteModelPlan[], groups: St
     }
     return null
   }
+  // 正文直接用模型给的白膜提示词；没有再退回 purpose，不由前端编内容
   const lines = plans.map((plan) => {
     const group = groups.find((item) => item.no === plan.storyboard)
     const name = group?.name ? `分镜 ${group.no}（${group.name}）` : `分镜 ${plan.storyboard}`
-    return `· ${name} 镜头 ${plan.shots.join('、')}：${plan.purpose || '复杂动作 / 运镜预演'}`
+    const body = String(plan.prompt ?? '').trim() || plan.purpose || ''
+    return `· ${name} 镜头 ${plan.shots.join('、')}${body ? `：${body}` : ''}`
   })
-  const text = [`白膜计划 · ${plans.length} 段（只录复杂动作或运镜）`, ...lines].join('\n')
+  const text = [
+    `白膜计划 · ${plans.length} 段（只录复杂动作或长镜头）`,
+    ...lines,
+    '',
+    '（白膜不是用提示词生成：打开对应导演台 → 录白膜；没登记的镜头用站位图）'
+  ].join('\n')
   if (linked) {
     linked.data.title = '白膜计划'
     linked.data.prompt = text
@@ -6194,28 +6139,6 @@ function applyStoryboardGroups(node: any, parsed: StoryboardOutput) {
         stage3d: parsed.stage3d,
         render: parsed.render
       }]
-  /** 本段结束站位：取 to.stateId 对应状态的名称（模型给的状态名就是人话描述）。 */
-  const endStateOf = (group: StoryboardGroup | undefined) => {
-    if (!group?.to) {
-      return ''
-    }
-    const stage =
-      parsed.stage3ds.find((item) => item.id === (group.stageId ?? ''))?.data ?? parsed.stage3d
-    const state = stage?.states?.find((item) => item.id === group.to!.stateId)
-    if (!state) {
-      return ''
-    }
-    if (state.name?.trim()) {
-      return state.name.trim()
-    }
-    return state.people
-      .map((person) =>
-        [person.name, person.hands, person.contact ? `接触${person.contact}` : '']
-          .filter(Boolean)
-          .join('，')
-      )
-      .join('；')
-  }
   const boardKey = String(node.data.boardKey ?? '')
   const siblings = nodes.value
     .filter(
@@ -6234,11 +6157,11 @@ function applyStoryboardGroups(node: any, parsed: StoryboardOutput) {
   node.data.shots = []
   node.data.render = null
   // 总汇节点显示整集分镜提示词（各组镜头按顺序拼成一段），不再留空
-  node.data.prompt = storyboardShotsText(groups.flatMap((group) => group.shots), {
-    notes: parsed.notes,
-    aspect: parsed.render?.aspect,
-    endState: endStateOf(groups[groups.length - 1])
-  })
+  // 总汇只把各组模型给的提示词按顺序连起来，不改写任何字
+  node.data.prompt = groups
+    .map((group) => String(group.videoPrompt ?? '').trim())
+    .filter(Boolean)
+    .join('\n\n')
   node.data.text = ''
   node.data.sceneName = sceneName
   // 总分镜节点 = node：导演台、白膜计划与所有分镜组都从它展开
@@ -6299,12 +6222,8 @@ function applyStoryboardGroups(node: any, parsed: StoryboardOutput) {
     target.data.stageId = group.stageId ?? stages[0]?.id ?? ''
     target.data.shots = shots
     target.data.title = title
-    const endState = endStateOf(group)
-    target.data.prompt = storyboardShotsText(shots, {
-      notes: parsed.notes,
-      aspect: group.render?.aspect || parsed.render?.aspect,
-      endState
-    })
+    // 提示词由模型整段输出，前端原样落上去，不再自己拼镜头行/保持一致/禁止项
+    target.data.prompt = group.videoPrompt ?? ''
     target.data.text = ''
     target.data.sceneName = sceneName
     target.data.render = group.render
@@ -6373,6 +6292,10 @@ interface StoryboardGroup {
   name?: string
   /** 本组用哪个导演台（stage3ds[].id） */
   stageId?: string
+  /** 本组【保持一致】文字（模型写：身份/服装/道具/空间方向 + 本段结束状态） */
+  consistency?: string
+  /** 本组最终视频提示词全文（模型输出，前端原样使用，不再拼接） */
+  videoPrompt?: string
   duration: number
   shots: ShotRow[]
   /** v3：本组入点 / 出点（stateId + cameraId），连续剪辑时 A.to 与 B.from 同 stateId */
@@ -6387,6 +6310,8 @@ interface WhiteModelPlan {
   storyboard: number
   shots: number[]
   purpose?: string
+  /** 白膜预演提示词（模型输出，前端原样展示/使用） */
+  prompt?: string
 }
 
 interface StoryboardOutput {
@@ -6537,6 +6462,8 @@ function storyboardFromV2(root: Record<string, unknown>): StoryboardOutput {
           no: groupNo,
           name: row.name == null ? undefined : String(row.name),
           stageId: row.stageId == null ? undefined : String(row.stageId),
+          consistency: row.consistency == null ? undefined : String(row.consistency),
+          videoPrompt: row.videoPrompt == null ? undefined : String(row.videoPrompt),
           duration: Number(row.duration ?? shots.reduce((sum, shot) => sum + shot.duration, 0)),
           shots,
           from: toAnchorRef(row.from),
@@ -6658,7 +6585,8 @@ function toWhiteModels(value: unknown): WhiteModelPlan[] {
           return pair ? Number(pair[2]) : Number(item)
         })
         .filter((item) => Number.isFinite(item) && item > 0),
-      purpose: row.purpose == null ? undefined : String(row.purpose)
+      purpose: row.purpose == null ? undefined : String(row.purpose),
+      prompt: row.prompt == null ? undefined : String(row.prompt)
     }))
     .filter((item) => item.storyboard > 0 && item.shots.length > 0)
 }
