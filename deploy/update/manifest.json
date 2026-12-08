@@ -1,5 +1,5 @@
 {
-  "version": "2.2.354",
-  "notes": "导演台从节点恢复的角色也显示头顶名字标签",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.354.zip"
+  "version": "2.2.355",
+  "notes": "导演台拖动角色/坐标轴操作结束后自动保存位置",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.355.zip"
 }

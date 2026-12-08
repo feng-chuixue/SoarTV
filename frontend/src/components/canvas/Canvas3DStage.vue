@@ -984,6 +984,11 @@ function init() {
     if (orbit) {
       orbit.enabled = !dragging
     }
+    // 坐标轴拖完/转完也要保存（角色与机位都算）
+    if (!dragging) {
+      bumpObjects()
+      saveStage()
+    }
     // 开始拖的那一刻记快照：撤销回到「拖动之前」，而不是拖到一半
     if (dragging) {
       pushHistory()
@@ -1238,6 +1243,8 @@ function onPointerUp(event: PointerEvent) {
       orbit.enabled = true
     }
     bumpObjects()
+    // 拖动角色结束要写回节点，否则关掉导演台位置就丢了
+    saveStage()
     return
   }
   if (!raycaster || !orbitCamera || !scene) {
