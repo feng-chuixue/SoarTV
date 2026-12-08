@@ -6164,11 +6164,8 @@ function ensureStateImageNodes(
           if (String(group.stageId ?? '') !== stage.id) {
             continue
           }
-          const used = [
-            group.from?.stateId,
-            group.to?.stateId,
-            ...(group.shots ?? []).map((shot) => shot.stateId)
-          ].includes(state.id)
+          // 每组只连入点/出点两张站位图，镜级切换不额外加图
+          const used = [group.from?.stateId, group.to?.stateId].includes(state.id)
           if (!used) {
             continue
           }
