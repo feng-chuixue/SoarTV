@@ -1,5 +1,5 @@
 {
-  "version": "2.2.333",
-  "notes": "白膜结构化轨迹：按模型给的 tracks 逐镜插值人物位置与机位，录出动作轨迹",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.333.zip"
+  "version": "2.2.334",
+  "notes": "白膜改为 VIDEO 节点由模型生成：按 whiteModels[].prompt 建白膜视频卡，带站位图参考；导演台录制降为可选",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.334.zip"
 }
