@@ -1,5 +1,5 @@
 {
-  "version": "2.2.345",
-  "notes": "白膜脚本弹窗支持直接编辑 tracks 并保存写回，不必调模型",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.345.zip"
+  "version": "2.2.346",
+  "notes": "白膜录制按 tracks 的 pose 驱动骨骼，位移自动 walk；skill 要求 pose 写动作语义",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.346.zip"
 }

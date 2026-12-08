@@ -3353,14 +3353,7 @@ async function recordScript(script = props.script) {
     for (const item of list) {
       applyShotState(item.stateId)
       for (const person of item.people ?? []) {
-        const object = objects.find(
-          (target) =>
-            target.userData.stage3d?.kind === 'person' &&
-            String(target.userData.stage3d?.name ?? '') === person.name
-        )
-        if (object) {
-          object.position.set(...person.fromPosition)
-        }
+        applyTrackPerson(person, 0)
       }
       placeCamera(item.from)
       const blob = renderShotBlob(`镜头${String(item.no).padStart(2, '0')}`, currentRatio())
@@ -3403,19 +3396,9 @@ async function recordScript(script = props.script) {
           applyShotState(stateId)
         }
         const t = easeInOut(Math.min(1, Math.max(0, local)))
-        // 白膜轨迹：本镜人物从 fromPosition 走到 toPosition
+        // 白膜轨迹：本镜人物从 fromPosition 走到 toPosition，并按 pose 驱动骨骼
         for (const person of list[index].people ?? []) {
-          const object = objects.find(
-            (item) =>
-              item.userData.stage3d?.kind === 'person' &&
-              String(item.userData.stage3d?.name ?? '') === person.name
-          )
-          if (!object) {
-            continue
-          }
-          const a = person.fromPosition
-          const b = person.toPosition
-          object.position.set(lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t))
+          applyTrackPerson(person, t)
         }
         const from = list[index].from
         const to = list[index].to
@@ -3614,6 +3597,36 @@ function placePerson(object: THREE.Object3D, item: Stage3DStatePerson) {
   // 选中的正是这个人物：把选中与手柄一起换到新对象，别让旧引用悬空
   if (selected.value === object) {
     select(replacement)
+  }
+}
+
+/** 白膜轨迹：按 t 插值人物位置；有位移且没指定动作时自动 walk，pose 变化时重建人模。 */
+function applyTrackPerson(
+  person: { name: string; fromPosition: [number, number, number]; toPosition: [number, number, number]; pose?: string },
+  t: number
+) {
+  const object = objects.find(
+    (item) =>
+      item.userData.stage3d?.kind === 'person' &&
+      String(item.userData.stage3d?.name ?? '') === person.name
+  )
+  if (!object) {
+    return
+  }
+  const a = person.fromPosition
+  const b = person.toPosition
+  object.position.set(lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t))
+  const distance = Math.hypot(b[0] - a[0], b[2] - a[2])
+  const current = String(object.userData.stage3d?.pose ?? 'stand')
+  const wanted =
+    person.pose && person.pose !== 'stand' ? person.pose : distance > 0.08 ? 'walk' : 'stand'
+  if (wanted !== current) {
+    placePerson(object, {
+      name: person.name,
+      position: [object.position.x, object.position.y, object.position.z],
+      rotation: [object.rotation.x, object.rotation.y, object.rotation.z],
+      pose: wanted
+    })
   }
 }
 
