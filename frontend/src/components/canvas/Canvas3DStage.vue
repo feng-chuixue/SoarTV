@@ -32,14 +32,6 @@
           <template v-if="whiteModelPrompt">
             <p class="d3-label">白膜提示词</p>
             <textarea class="d3-wm-prompt" :value="whiteModelPrompt" readonly />
-            <button
-              type="button"
-              class="d3-btn"
-              :disabled="regenerating"
-              @click="emit('regenerate-white-model')"
-            >
-              {{ regenerating ? '生成中…' : '重新生成白膜脚本' }}
-            </button>
           </template>
           <p class="d3-label">机位</p>
           <ul class="d3-list">
@@ -334,6 +326,9 @@
       <button type="button" class="d3-footbtn" :disabled="recording || shots.length < 2" @click="recordPreview">
         {{ recording ? '录制中…' : '预演视频' }}
       </button>
+      <button type="button" class="d3-footbtn" :disabled="regenerating" @click="emit('open-white-model')">
+        {{ regenerating ? '生成中…' : '白膜脚本' }}
+      </button>
       <button
         type="button"
         class="d3-footbtn"
@@ -405,7 +400,7 @@ const emit = defineEmits<{
   }): void
   (event: 'capture-video', payload: { blob: Blob; name: string; purpose?: 'white-model' }): void
   (event: 'save', payload: Stage3DData): void
-  (event: 'regenerate-white-model'): void
+  (event: 'open-white-model'): void
 }>()
 
 const host = ref<HTMLDivElement | null>(null)
@@ -3311,6 +3306,9 @@ function recorderMime() {
  */
 async function recordScript(script = props.script) {
   const list = script?.shots ?? []
+  if (list.length && !list.some((item) => (item.people?.length ?? 0) > 0)) {
+    ElMessage.warning('本次白膜没有人物轨迹：先点「白膜脚本」生成 tracks，否则录出来只有机位在动')
+  }
   if (!list.length) {
     ElMessage.warning('没有白膜脚本：先让分镜模型产出 render 字段，或手动摆机位后点「录制」')
     return

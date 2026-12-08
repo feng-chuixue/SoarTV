@@ -217,12 +217,40 @@
         :state-shots="stage3dStateShots"
         :white-model-prompt="stageWhiteModelPrompt"
         :regenerating="whiteModelRegenerating"
-        @regenerate-white-model="regenerateWhiteModelScript"
+        @open-white-model="openWhiteModelDialog"
         @close="closeStage3D"
         @save="saveStage3D"
         @capture="insertStageCapture"
         @capture-video="insertStageVideo"
       />
+
+      <el-dialog v-model="whiteModelDialogOpen" title="白膜脚本" width="760px">
+        <div class="wm-dialog">
+          <p class="wm-label">模型</p>
+          <el-select v-model="whiteModelModelKey" size="small" clearable placeholder="默认文本模型" style="width: 100%">
+            <el-option
+              v-for="item in modelsFor('TEXT')"
+              :key="item.modelKey"
+              :label="`${item.channelName ? item.channelName + ' · ' : ''}${item.displayName}`"
+              :value="item.modelKey"
+            />
+          </el-select>
+          <p class="wm-label">发给模型的提示词</p>
+          <textarea v-model="whiteModelPromptDraft" class="wm-textarea" rows="12" />
+          <template v-if="whiteModelResult">
+            <p class="wm-label">模型返回</p>
+            <pre class="wm-result">{{ whiteModelResult }}</pre>
+          </template>
+          <p v-if="whiteModelError" class="wm-error">{{ whiteModelError }}</p>
+          <p class="wm-tip">白膜录制在本机 3D 导演台完成，不产生模型费用；只有这里点「生成」会调用文本模型。</p>
+        </div>
+        <template #footer>
+          <el-button size="small" @click="whiteModelDialogOpen = false">取消</el-button>
+          <el-button size="small" type="primary" :loading="whiteModelRegenerating" @click="runWhiteModelGeneration">
+            生成
+          </el-button>
+        </template>
+      </el-dialog>
 
       <!-- 文档导入：txt / md / docx / doc / pdf，后端抽正文后写进选中的节点 -->
       <input
@@ -6023,18 +6051,21 @@ function ensureWhiteModelPlanNode(root: any, plans: WhiteModelPlan[], groups: St
 
 /** 重生成白膜脚本：把当前组的镜头与执行单发给文本模型，重出 tracks 并写回分镜节点。 */
 const whiteModelRegenerating = ref(false)
+const whiteModelDialogOpen = ref(false)
+const whiteModelPromptDraft = ref('')
+const whiteModelResult = ref('')
+const whiteModelError = ref('')
+const whiteModelModelKey = ref('')
+const whiteModelTarget = ref<{ rootId: string; groupNo: number } | null>(null)
 
-async function regenerateWhiteModelScript() {
-  if (whiteModelRegenerating.value) {
-    return
-  }
-  whiteModelRegenerating.value = true
+/** 组装白膜脚本请求：当前导演台对应组的镜头与机位、原执行单。 */
+function buildWhiteModelMessage(): { message: string; rootId: string; groupNo: number } | null {
   const stageNode = stage3dNodeId.value ? findNode(stage3dNodeId.value) : null
   const scriptId = (stageNode?.data?.scriptNodeId as string | undefined) ?? null
   const root = scriptId ? findNode(scriptId) : null
   if (!root) {
     notify('找不到分镜节点', 'error')
-    return
+    return null
   }
   const stageId = String(stageNode?.data?.stageId ?? '')
   const boardKey = String(root.data?.boardKey ?? '')
@@ -6047,19 +6078,19 @@ async function regenerateWhiteModelScript() {
   )
   if (!groups.length) {
     notify('当前导演台没有对应分镜组', 'info')
-    return
+    return null
   }
   const plans = (root.data?.whiteModels as WhiteModelPlan[] | undefined) ?? []
-  const groupNo = Number(groups[0].data?.storyboardNo ?? 1)
-  const plan = plans.find((item) => item.storyboard === groupNo)
   const group = groups[0]
+  const groupNo = Number(group.data?.storyboardNo ?? 1)
+  const plan = plans.find((item) => item.storyboard === groupNo)
   const message = [
-    `按下面的分镜组重新生成白膜录制轨迹，只输出 JSON，不要解释。`,
-    `输出格式：{"tracks":[{"no":镜号,"holdMs":毫秒,"from":{"position":[x,y,z],"target":[x,y,z],"fov":角度},"to":{"position":[x,y,z],"target":[x,y,z],"fov":角度},"people":[{"name":"角色名","fromPosition":[x,y,z],"toPosition":[x,y,z],"pose":"stand"}]}]}`,
-    `要求：只给需要预演的镜号；机位必须照抄下面每镜给出的 from/to，不要改；只补人物的 fromPosition/toPosition 与 pose；坐标单位米，人物原点在脚底。`,
+    '按下面的分镜组重新生成白膜录制轨迹，只输出 JSON，不要解释。',
+    '输出格式：{"tracks":[{"no":镜号,"holdMs":毫秒,"from":{"position":[x,y,z],"target":[x,y,z],"fov":角度},"to":{"position":[x,y,z],"target":[x,y,z],"fov":角度},"people":[{"name":"角色名","fromPosition":[x,y,z],"toPosition":[x,y,z],"pose":"stand"}]}]}',
+    '要求：只给需要预演的镜号；机位必须照抄下面每镜给出的 from/to，不要改；只补人物的 fromPosition/toPosition 与 pose；坐标单位米，人物原点在脚底。',
     `分镜组：${String(group.data?.title ?? '')}`,
     ...(plan?.prompt ? [`原白膜执行单：${plan.prompt}`] : []),
-    `镜头表（镜号 | 时长 | 景别 | 机位 from → to | 画面/动作）：`,
+    '镜头表（镜号 | 时长 | 景别 | 机位 from → to | 画面/动作）：',
     ...((group.data?.shots ?? []) as ShotRow[]).map((shot) => {
       const renderShot = (group.data?.render as RenderScript | undefined)?.shots?.find(
         (item) => Number(item.no) === Number(shot.no)
@@ -6072,31 +6103,59 @@ async function regenerateWhiteModelScript() {
       }`
     })
   ].join('\n')
+  return { message, rootId: root.id, groupNo }
+}
+
+function openWhiteModelDialog() {
+  const built = buildWhiteModelMessage()
+  if (!built) {
+    return
+  }
+  whiteModelTarget.value = { rootId: built.rootId, groupNo: built.groupNo }
+  whiteModelPromptDraft.value = built.message
+  whiteModelResult.value = ''
+  whiteModelError.value = ''
+  whiteModelDialogOpen.value = true
+}
+
+async function runWhiteModelGeneration() {
+  const target = whiteModelTarget.value
+  if (!target || !whiteModelPromptDraft.value.trim() || whiteModelRegenerating.value) {
+    return
+  }
+  whiteModelRegenerating.value = true
+  whiteModelResult.value = ''
+  whiteModelError.value = ''
   try {
     const res = await agentApi.complete({
       system: '你是分镜白膜轨迹生成器，只输出合法 JSON：{"tracks":[...]}，不要 markdown、不要解释。',
-      message
+      message: whiteModelPromptDraft.value,
+      modelKey: whiteModelModelKey.value || undefined
     })
-    const text = String(res.reply ?? '')
+    whiteModelResult.value = String(res.reply ?? '')
+    const text = whiteModelResult.value
     const start = text.indexOf('{')
     const end = text.lastIndexOf('}')
     if (start < 0 || end <= start) {
-      notify('模型没返回可解析的白膜脚本', 'error')
-      return
+      throw new Error('模型没返回可解析的 JSON')
     }
     const parsed = JSON.parse(text.slice(start, end + 1)) as { tracks?: unknown }
     const tracks = toWhiteModelTracks(parsed.tracks)
     if (!tracks?.length) {
-      notify('白膜脚本解析为空', 'error')
-      return
+      throw new Error('tracks 为空或格式不对')
     }
-    root.data.whiteModels = plans.some((item) => item.storyboard === groupNo)
-      ? plans.map((item) => (item.storyboard === groupNo ? { ...item, tracks } : item))
-      : [...plans, { storyboard: groupNo, shots: tracks.map((item) => item.no), tracks }]
+    const root = findNode(target.rootId)
+    if (!root) {
+      throw new Error('分镜节点已不存在')
+    }
+    const plans = (root.data?.whiteModels as WhiteModelPlan[] | undefined) ?? []
+    root.data.whiteModels = plans.some((item) => item.storyboard === target.groupNo)
+      ? plans.map((item) => (item.storyboard === target.groupNo ? { ...item, tracks } : item))
+      : [...plans, { storyboard: target.groupNo, shots: tracks.map((item) => item.no), tracks }]
     commit()
-    ElMessage.success(`白膜脚本已更新：${tracks.length} 镜，可直接录白膜`)
+    ElMessage.success(`白膜脚本已写回：${tracks.length} 镜`)
   } catch (e) {
-    notifyError(apiErrorMessage(e))
+    whiteModelError.value = apiErrorMessage(e) || (e as Error)?.message || '生成失败'
   } finally {
     whiteModelRegenerating.value = false
   }
@@ -13371,6 +13430,54 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
 :deep(.vue-flow__edge-path),
 :deep(.vue-flow__connection-path) {
   vector-effect: non-scaling-stroke;
+}
+.wm-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wm-label {
+  margin: 0;
+  color: var(--cv-muted);
+  font-size: 12px;
+}
+
+.wm-textarea {
+  width: 100%;
+  min-height: 180px;
+  padding: 8px;
+  border: 1px solid var(--cv-node-border);
+  border-radius: 8px;
+  background: var(--cv-surface-2);
+  color: var(--cv-text);
+  font-size: 12px;
+  line-height: 1.6;
+  resize: vertical;
+}
+
+.wm-result {
+  max-height: 180px;
+  margin: 0;
+  padding: 8px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--cv-surface-2);
+  color: var(--cv-text);
+  font-size: 11px;
+  white-space: pre-wrap;
+}
+
+.wm-error {
+  margin: 0;
+  color: #f87171;
+  font-size: 12px;
+}
+
+.wm-tip {
+  margin: 0;
+  color: var(--cv-muted);
+  font-size: 11px;
 }
 </style>
 

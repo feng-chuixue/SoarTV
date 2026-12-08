@@ -80,7 +80,7 @@ public class AgentService {
 
     public AgentDtos.ChatResponse chat(Long userId, AgentDtos.ChatRequest req) {
         ModelChannel channel = new ModelChannel();
-        ModelEntry model = resolveTextModel(userId, channel);
+        ModelEntry model = resolveTextModel(userId, channel, null);
         if (!"OPENAI".equalsIgnoreCase(channel.getProtocol())) {
             throw BizException.badRequest("画布助手目前只支持 OpenAI 兼容协议的渠道，"
                     + "「" + channel.getName() + "」是 " + channel.getProtocol() + " 协议");
@@ -147,7 +147,7 @@ public class AgentService {
     /** 通用文本补全（不带工具）：给 3D 导演台「AI 搭场景」这类结构化输出用。 */
     public AgentDtos.CompleteResponse complete(Long userId, AgentDtos.CompleteRequest req) {
         ModelChannel channel = new ModelChannel();
-        ModelEntry model = resolveTextModel(userId, channel);
+        ModelEntry model = resolveTextModel(userId, channel, req.modelKey());
         if (!"OPENAI".equalsIgnoreCase(channel.getProtocol())) {
             throw BizException.badRequest("文本补全目前只支持 OpenAI 兼容协议的渠道，"
                     + "「" + channel.getName() + "」是 " + channel.getProtocol() + " 协议");
@@ -173,7 +173,7 @@ public class AgentService {
     }
 
     /** 找一个启用渠道下的文本模型，优先默认模型。channel 作为出参带出渠道信息。 */
-    private ModelEntry resolveTextModel(Long userId, ModelChannel channelOut) {
+    private ModelEntry resolveTextModel(Long userId, ModelChannel channelOut, String modelKey) {
         List<ModelChannel> channels = channelMapper.selectList(new LambdaQueryWrapper<ModelChannel>()
                 .eq(ModelChannel::getUserId, userId).eq(ModelChannel::getEnabled, 1));
         if (channels.isEmpty()) {
@@ -193,6 +193,14 @@ public class AgentService {
             throw BizException.badRequest("已连接的渠道里没有启用文本模型，先到「设置 · 模型」同步并勾选一个文本模型");
         }
         ModelEntry model = entries.get(0);
+        if (modelKey != null && !modelKey.isBlank()) {
+            ModelEntry picked = entries.stream()
+                    .filter(item -> modelKey.equals(item.getModelKey()))
+                    .findFirst().orElse(null);
+            if (picked != null) {
+                model = picked;
+            }
+        }
         ModelChannel channel = byId.get(model.getChannelId());
         channelOut.setId(channel.getId());
         channelOut.setUserId(channel.getUserId());

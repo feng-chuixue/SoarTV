@@ -1,5 +1,5 @@
 {
-  "version": "2.2.339",
-  "notes": "白膜脚本重生成加生成中状态；人物配色换成更鲜明六色，去掉灰调",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.339.zip"
+  "version": "2.2.341",
+  "notes": "白膜脚本弹窗（可选模型/看改提示词/看返回与错误）；后端 /agent/complete 支持指定模型；无轨迹录制前警告",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.341.zip"
 }

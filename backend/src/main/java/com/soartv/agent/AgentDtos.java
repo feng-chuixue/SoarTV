@@ -35,7 +35,8 @@ public final class AgentDtos {
     /** 通用文本补全：3D 导演台的「AI 搭场景」等场景传 system + message，直接拿回文本。 */
     public record CompleteRequest(
             @NotBlank(message = "缺少 system 提示") String system,
-            @NotBlank(message = "请先写下描述") String message) {
+            @NotBlank(message = "请先写下描述") String message,
+            String modelKey) {
     }
 
     public record CompleteResponse(String reply, String model) {

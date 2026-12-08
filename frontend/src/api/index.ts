@@ -324,7 +324,7 @@ export const agentApi = {
     snapshot: { nodes: unknown[]; edges: unknown[]; selection: string[] }
   }) => unwrap<AgentChatResult>(http.post('/agent/chat', payload, { timeout: 120000 })),
   /** 通用文本补全（3D 导演台「AI 搭场景」等）：system + message → 文本 */
-  complete: (payload: { system: string; message: string }) =>
+  complete: (payload: { system: string; message: string; modelKey?: string }) =>
     unwrap<{ reply: string; model: string }>(http.post('/agent/complete', payload, { timeout: 120000 }))
 }
 
