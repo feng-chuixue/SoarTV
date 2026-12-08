@@ -5599,9 +5599,10 @@ function collectContext(nodeId: string) {
   const config = ups.find((item) => item.data.type === 'CONFIG')?.data.config as
     | { size?: string; negativePrompt?: string; suffix?: string; prefix?: string }
     | undefined
-  // 站位图是镜头截图生成，不继承上游角色图链路里的「场景与资产」技能，否则会照着三视图编
-  const isStageRef = String(node.data.studioRole ?? '') === 'stageref'
-  const skillNode = isStageRef ? undefined : ups.find((item) => item.data.type === 'SKILL')
+  // 只有分镜板继承官方分镜技能；视频/图片/文本/站位图一律不继承上游技能
+  const storyboardBoard =
+    String(node.data.studioRole ?? '') === 'storyboard' && node.data.type === 'TEXT'
+  const skillNode = storyboardBoard ? ups.find((item) => item.data.type === 'SKILL') : undefined
   // 分镜节点还要带上「场景要素」：上游文本节点给出方位、锚点与坐标，
   // 和场景图（视觉依据）一起给模型，才算拿到同一套空间，摆位与分镜才不各说各话。
   // 生成配置的「统一前缀」排在最前，「统一后缀」接在最后：一段素材、一层要求、一段任务。
@@ -5631,7 +5632,7 @@ function collectContext(nodeId: string) {
   const basePrompt = storyboardText
     ? String(node.data.storyboardRequest ?? node.data.prompt ?? '')
     : String(node.data.prompt ?? '')
-  const skillNote = isStudioAsset ? '' : String(skillNode?.data?.text ?? '').trim()
+  const skillNote = storyboardBoard ? String(skillNode?.data?.text ?? '').trim() : ''
   const promptParts = [
     config?.prefix?.trim(),
     ...sceneDocBlocks(nodeId, node.data.type),
@@ -5763,7 +5764,8 @@ function collectContext(nodeId: string) {
     }
   }
   // 资产图自己就带着技能拆出来的提示词，不再把「场景与资产」方法套到单张图上
-  const skillId = isStudioAsset || isStageRef ? null : (node.data.skillId ?? skillNode?.data.skillId ?? null)
+  // 自身显式选的技能保留；从上游继承只允许分镜板
+  const skillId = node.data.skillId ?? (storyboardBoard ? (skillNode?.data.skillId ?? null) : null)
   return { prompt, params, skillId: skillId ?? undefined }
 }
 
