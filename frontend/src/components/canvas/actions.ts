@@ -39,9 +39,32 @@ export interface Stage3DShot {
   fov: number
 }
 
+/** 导演台站位：整场走位里的一帧。人物位置/朝向/姿态 + 视线/手部接触（后三项给提示词用）。 */
+export interface Stage3DStatePerson {
+  name: string
+  position: [number, number, number]
+  rotation: [number, number, number]
+  pose?: string
+  /** 视线看谁 / 看哪里 */
+  gaze?: string
+  /** 手在哪、做什么 */
+  hands?: string
+  /** 接触什么：桌沿、门把、对方手腕 */
+  contact?: string
+}
+
+export interface Stage3DState {
+  id: string
+  name?: string
+  people: Stage3DStatePerson[]
+  props?: Array<{ name: string; holder?: string; contact?: string }>
+}
+
 export interface Stage3DData {
   objects: Stage3DObjectData[]
   shots: Stage3DShot[]
+  /** 整场走位状态池（v3）：每组用 stateId 引用入点/出点 */
+  states?: Stage3DState[]
   camera: { position: [number, number, number]; target: [number, number, number]; fov: number }
 }
 
@@ -65,6 +88,10 @@ export interface RenderScript {
 
 export interface RenderShot {
   no: number
+  /** 组号-镜号（v3 白膜跨组录制时用来把首帧分回各组）：如 "1-2" */
+  label?: string
+  /** v3：这一镜开始时人物处在哪个走位状态（录白膜前先摆好） */
+  stateId?: string
   holdMs: number
   from: RenderCamera
   to: RenderCamera
@@ -94,6 +121,10 @@ export interface ShotRow {
   refs?: number[]
   /** 该镜机位（v2）：缺省时退回按景别关键词估算 */
   stage?: RenderCamera
+  /** v3：本镜开头的走位状态编号（S1…），缺省沿用组的 from */
+  stateId?: string
+  /** v3：本镜的机位编号（C1…），缺省沿用组的 from */
+  cameraId?: string
 }
 
 /** 导演台自动录制产出的白膜素材：整场视频 + 每镜首帧。 */

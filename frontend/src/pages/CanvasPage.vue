@@ -213,6 +213,8 @@
         :initial="stage3dInitial"
         :script="stage3dRender"
         :auto-record="stage3dAutoRecord"
+        :auto-states="stage3dAutoStates"
+        :state-shots="stage3dStateShots"
         @close="closeStage3D"
         @save="saveStage3D"
         @capture="insertStageCapture"
@@ -1304,7 +1306,8 @@ import {
   type RenderCamera,
   type RenderScript,
   type RenderShot,
-  type ShotRow
+  type ShotRow,
+  type Stage3DState
 } from '@/components/canvas/actions'
 import { capabilityOf, COLOR_FOR_TYPE, isNodeKind, NODE_KINDS, specOf, type NodeKind } from '@/components/canvas/nodeRegistry'
 import { previewSrc, previewUrl } from '@/components/canvas/mediaThumb'
@@ -5430,7 +5433,11 @@ function upstreamNodes(nodeId: string): any[] {
   while (queue.length) {
     const current = queue.shift()!
     edges.value
-      .filter((edge) => edge.target === current)
+      // 分镜板到分镜组是画布上的展开关系，不是生成输入：跳过，别把整场镜头表带进请求
+      .filter(
+        (edge) =>
+          edge.target === current && findNode(edge.source)?.data?.studioRole !== 'storyboard'
+      )
       .forEach((edge) => {
         if (seen.has(edge.source)) {
           return
@@ -5449,7 +5456,10 @@ function upstreamNodes(nodeId: string): any[] {
 /** 直接连到该节点的上游（不递归）：参考素材只该收用户亲手连上的那些。 */
 function directUpstreamNodes(nodeId: string): any[] {
   return edges.value
-    .filter((edge) => edge.target === nodeId)
+    .filter(
+      (edge) =>
+        edge.target === nodeId && findNode(edge.source)?.data?.studioRole !== 'storyboard'
+    )
     .map((edge) => findNode(edge.source))
     .filter((item): item is NonNullable<typeof item> => !!item)
 }
@@ -5967,70 +5977,128 @@ function storyboardShotsText(
   ].join('\n')
 }
 
-/** 每个分镜文本节点下游的白膜占位：录完回填 url，第 6 步据此判断完成。 */
-function ensureWhiteModelNode(scriptNode: any) {
+/**
+ * 整场白膜计划：与分镜组同级的一个节点（挂在总分镜节点下）。
+ * 正文只列需要预演的段；录完后视频挂这里，首帧按组回填到各组分镜节点。
+ */
+function ensureWhiteModelPlanNode(root: any, plans: WhiteModelPlan[], groups: StoryboardGroup[]) {
+  const videoSize = specOf('VIDEO').size
+  const lines = plans.length
+    ? plans.map((plan) => {
+        const group = groups.find((item) => item.no === plan.storyboard)
+        const name = group?.name ? `分镜 ${group.no}（${group.name}）` : `分镜 ${plan.storyboard}`
+        return `· ${name} 镜头 ${plan.shots.join('、')}：${plan.purpose || '复杂动作 / 运镜预演'}`
+      })
+    : ['· 本场无需预演：全部镜头使用导演台站位图，跳过白膜录制。']
+  const text = [
+    plans.length ? `白膜计划 · ${plans.length} 段（只录复杂动作或运镜）` : '白膜计划 · 本场不录',
+    ...lines
+  ].join('\n')
   const linked = edges.value
-    .filter((edge) => edge.source === scriptNode.id)
+    .filter((edge) => edge.source === root.id)
     .map((edge) => findNode(edge.target))
     .find((item) => item?.data?.studioRole === 'whitemodel')
   if (linked) {
-    linked.data.url = ''
-    linked.data.assetId = null
-    linked.data.status = 'IDLE'
+    linked.data.title = '白膜计划'
+    linked.data.prompt = text
+    linked.data.whiteModelPlans = plans
+    linked.data.skip = plans.length === 0
+    linked.data.status = linked.data.url ? 'DONE' : 'IDLE'
     return linked
   }
-  const origin = absPos(scriptNode)
-  const size = nodeSize(scriptNode)
-  const videoSize = specOf('VIDEO').size
+  const origin = absPos(root)
+  const size = nodeSize(root)
   const id = addNode(
     'VIDEO',
     {
       studioRole: 'whitemodel',
-      title: `白膜 · ${String(scriptNode.data.title ?? '').replace(/^分镜 · /, '')}`,
+      title: '白膜计划',
+      prompt: text,
+      whiteModelPlans: plans,
+      skip: plans.length === 0,
       status: 'IDLE'
     },
-    { x: origin.x + size.width + 96 + 240, y: origin.y + 420 },
+    { x: origin.x + size.width + 120 + videoSize.width / 2, y: origin.y + videoSize.height / 2 },
     { width: videoSize.width, height: videoSize.height }
   )
-  edges.value.push({ id: edgeId(), source: scriptNode.id, target: id, ...EDGE_STYLE })
+  edges.value.push({ id: edgeId(), source: root.id, target: id, ...EDGE_STYLE })
   return findNode(id)
 }
 
-/** 分镜节点和它的导演台/白膜一起往下排，避免多组分镜互相压住。 */
+/**
+ * 分镜板布局按画布图排：总分镜节点在左，白膜计划、各分镜组、导演台在右列自上而下展开，
+ * 站位图与派生视频继续放在更右（各自的排版逻辑负责）。
+ */
 function layoutStoryboardBoards() {
-  const boards = nodes.value
-    .filter((node) => node.data?.studioRole === 'storyboard')
-    .sort(
-      (a, b) =>
-        Number(a.data?.chunkIndex ?? 0) - Number(b.data?.chunkIndex ?? 0) ||
-        Number(a.data?.sceneIndex ?? 0) - Number(b.data?.sceneIndex ?? 0) ||
-        Number(a.data?.shotGroup ?? 0) - Number(b.data?.shotGroup ?? 0)
-    )
-  const script = studioNode('script')
-  const baseX = script ? Math.round(script.position.x) + 1600 : 1800
-  const boardSize = specOf('IMAGE').size
-  const stageWidth = specOf('STAGE3D').size.width
-  let y = script ? Math.round(script.position.y) : 200
+  const boards = nodes.value.filter((node) => node.data?.studioRole === 'storyboard')
+  const byKey = new Map<string, any[]>()
   for (const board of boards) {
-    board.position = { x: baseX, y }
-    for (const edge of edges.value.filter((item) => item.source === board.id)) {
-      const target = findNode(edge.target)
-      if (!target) {
-        continue
-      }
-      if (target.data?.type === 'STAGE3D') {
-        target.position = { x: baseX + boardSize.width + 96, y }
-      } else if (target.data?.studioRole === 'whitemodel') {
-        target.position = { x: baseX + boardSize.width + 96 + stageWidth + 48, y }
-      }
+    const key = String(board.data?.boardKey ?? board.id)
+    const list = byKey.get(key) ?? []
+    list.push(board)
+    byKey.set(key, list)
+  }
+  const script = studioNode('script')
+  const boardW = specOf('IMAGE').size.width
+  const boardH = specOf('IMAGE').size.height
+  const stageH = specOf('STAGE3D').size.height
+  const videoH = specOf('VIDEO').size.height
+  const baseX = script ? Math.round(script.position.x) + 1600 : 1800
+  let y = script ? Math.round(script.position.y) : 200
+  for (const list of byKey.values()) {
+    const groups = [...list].sort((a, b) => Number(a.data?.shotGroup ?? 0) - Number(b.data?.shotGroup ?? 0))
+    const root = groups[0]
+    root.position = { x: baseX, y }
+    // 右列顺序固定：白膜计划 → 分镜组 → 导演台（与画布图一致）
+    const colX = baseX + boardW + 120
+    const children = edges.value
+      .filter((edge) => edge.source === root.id)
+      .map((edge) => findNode(edge.target))
+      .filter((item): item is NonNullable<typeof item> => !!item)
+    let childY = y
+    const white = children.find((item) => item.data?.studioRole === 'whitemodel')
+    if (white) {
+      white.position = { x: colX, y: childY }
+      childY += Math.max(videoH, boardH) + 48
     }
-    y += boardSize.height + 64
+    for (const group of groups.slice(1)) {
+      group.position = { x: colX, y: childY }
+      childY += boardH + 64
+    }
+    const stage = children.find((item) => item.data?.type === 'STAGE3D')
+    if (stage) {
+      stage.position = { x: colX, y: childY }
+      childY += Math.max(stageH, boardH) + 48
+    }
+    y = childY + 48
+  }
+}
+
+/** 清掉旧契约给单个分镜组自动建的导演台/白膜（升级到整场一个后，组下游不该再挂这些）。 */
+function dropLegacyGroupNodes(board: any) {
+  const drop = new Set<string>()
+  for (const edge of edges.value.filter((item) => item.source === board.id)) {
+    const target = findNode(edge.target)
+    if (!target) {
+      continue
+    }
+    if (target.data?.type === 'STAGE3D' && String(target.data?.scriptNodeId ?? '') === board.id) {
+      drop.add(target.id)
+    } else if (
+      target.data?.studioRole === 'whitemodel' &&
+      String(target.data?.title ?? '').startsWith('白膜 · ')
+    ) {
+      drop.add(target.id)
+    }
+  }
+  if (drop.size) {
+    dropNodes(drop)
   }
 }
 
 /**
- * 一场分镜生成完：按档位拆成多个文本节点，每个节点各自带镜头表、导演台和白膜占位。
- * 卡片正文只显示本场提示词，不显示模型返回的 JSON。
+ * 一场分镜生成完：整场导演台与白膜计划提到顶层（与分镜组同级），
+ * 分镜组只带自己的镜头表、入出点（stateId + cameraId）与白膜脚本。
  */
 function applyStoryboardGroups(node: any, parsed: StoryboardOutput) {
   if (!parsed.shots.length) {
@@ -6039,7 +6107,7 @@ function applyStoryboardGroups(node: any, parsed: StoryboardOutput) {
     return
   }
   // 分镜分组只认模型输出的 storyboards[]。旧扁平契约没有分镜层级，不再由前端按秒数猜组：
-  // 整场作为一个文本节点；要让一场多分镜，模型必须按契约输出 storyboards[]。
+  // 整场作为一个分镜组；要让一场多分镜，模型必须按契约输出 storyboards[]。
   const groups: StoryboardGroup[] = parsed.groups.length
     ? parsed.groups
     : [{
@@ -6062,6 +6130,16 @@ function applyStoryboardGroups(node: any, parsed: StoryboardOutput) {
   const sceneName = parsed.sceneName || String(node.data.sceneName ?? '')
   const width = specOf('IMAGE').size.width
   const height = specOf('IMAGE').size.height
+  // 总分镜节点 = node：导演台、白膜计划与其余分镜组都从它展开
+  node.data.storyboards = groups.map((group) => ({
+    no: group.no,
+    name: group.name,
+    duration: group.duration,
+    from: group.from,
+    to: group.to
+  }))
+  node.data.whiteModels = parsed.whiteModels
+  node.data.storyboardContract = parsed.contract
   groups.forEach((group, index) => {
     const shots = group.shots
     const baseTitle = String(node.data.title ?? '分镜').replace(/^分镜( \d+)? · /, '')
@@ -6101,6 +6179,8 @@ function applyStoryboardGroups(node: any, parsed: StoryboardOutput) {
     target.data.shotGroup = index
     target.data.storyboardNo = group.no
     target.data.storyboardDuration = group.duration
+    target.data.storyboardFrom = group.from
+    target.data.storyboardTo = group.to
     target.data.shots = shots
     target.data.title = title
     target.data.prompt = storyboardShotsText(shots, {
@@ -6109,20 +6189,27 @@ function applyStoryboardGroups(node: any, parsed: StoryboardOutput) {
     })
     target.data.text = ''
     target.data.sceneName = sceneName
-    if (group.stage3d) {
-      target.data.stage3d = group.stage3d
-      ensureStage3DNode(target.id, group.stage3d, sceneName)
-    }
-    if (group.render) {
-      target.data.render = group.render
-    }
+    target.data.render = group.render
     if (parsed.notes) {
       target.data.notes = parsed.notes
     }
+    // 首帧按组回填：重做先清空，旧结构给每组建的白膜/导演台也一并清掉
     target.data.whiteModel = undefined
-    ensureWhiteModelNode(target)
+    if (index > 0) {
+      dropLegacyGroupNodes(target)
+      // 画布上从总分镜节点拉一条展开线；生成上下文会跳过它（见 upstreamNodes）
+      if (!edges.value.some((edge) => edge.source === node.id && edge.target === target.id)) {
+        edges.value.push({ id: edgeId(), source: node.id, target: target.id, ...EDGE_STYLE })
+      }
+    }
   })
-  // 重做后组数变少：多出来的旧分镜连它的导演台/白膜一起删掉
+  // 整场导演台：只挂在总分镜节点上，所有分镜组共用一套走位与机位
+  if (parsed.stage3d) {
+    node.data.stage3d = parsed.stage3d
+    ensureStage3DNode(node.id, parsed.stage3d, sceneName)
+  }
+  ensureWhiteModelPlanNode(node, parsed.whiteModels, groups)
+  // 重做后组数变少：多出来的旧分镜连它的下游一起删掉
   targets.slice(groups.length).forEach((old) => {
     const downstream = edges.value
       .filter((edge) => edge.source === old.id)
@@ -6130,43 +6217,61 @@ function applyStoryboardGroups(node: any, parsed: StoryboardOutput) {
     dropNodes(new Set([old.id, ...downstream]))
   })
   layoutStoryboardBoards()
-  ElMessage.success(`分镜完成：${groups.length} 个分镜`)
+  ElMessage.success(`分镜完成：${groups.length} 个分镜组`)
 }
 
 /**
- * 一次分镜解析的全部产出：镜头表 + 导演台场景 + 白膜脚本 + 场次与空间骨架。
- * 兼容旧版：只有 shots，其余为 null。
+ * 一次分镜解析的全部产出：整场导演台 + 分镜组 + 白膜计划 + 场次与空间骨架。
+ * v3：导演台与白膜计划提到顶层（与分镜组同级）；v2：组内自带 stage3d/render；旧版：只有 shots。
  */
+interface StoryboardAnchorRef {
+  stateId: string
+  cameraId: string
+}
+
 interface StoryboardGroup {
   no: number
+  name?: string
   duration: number
   shots: ShotRow[]
+  /** v3：本组入点 / 出点（stateId + cameraId），连续剪辑时 A.to 与 B.from 同 stateId */
+  from?: StoryboardAnchorRef
+  to?: StoryboardAnchorRef
   stage3d: Stage3DData | null
   render: RenderScript | null
 }
 
+/** v3 白膜计划：只列需要预演的段，标明组号与镜号；空数组表示整场不录。 */
+interface WhiteModelPlan {
+  storyboard: number
+  shots: number[]
+  purpose?: string
+}
+
 interface StoryboardOutput {
-  /** v2 新契约：每个分镜一个组，组内自带分镜头、导演台与白膜脚本 */
   groups: StoryboardGroup[]
-  /** 扁平镜头表：新契约是各组求和，旧契约是整场扁平数组 */
   shots: ShotRow[]
+  /** 整场导演台（v3 顶层；v2 合并各组的机位） */
   stage3d: Stage3DData | null
   render: RenderScript | null
+  whiteModels: WhiteModelPlan[]
   layout: Record<string, unknown> | null
   notes: string
   sceneId?: string
   sceneName?: string
+  /** 契约来源：v3 才把 `whiteModels: []` 当「整场不录」；v2/旧契约没有计划概念，照旧录全部 */
+  contract: 'v3' | 'v2'
 }
 
 /**
- * 从模型输出里抠出分镜：优先读 v2 的整对象契约（scene/layout/shots/stage3d/render），
- * 兜底读旧版的裸数组。容忍 ``` 包裹、字段别名与多余说明。
+ * 从模型输出里抠出分镜：优先读 v3 的整对象契约（顶层 stage3d/storyboards/whiteModels，兼容 v2 的
+ * 组内 stage3d/render），兜底读旧版的裸数组。容忍 ``` 包裹、字段别名与多余说明。
  *
- * <p>v2 契约见 docs/storyboard-pipeline-plan.md：一次输出就能带出镜头表、导演台摆位脚本
- * 与白膜录制脚本，前端据此自动建导演台、自动录白膜、批量派生视频节点。
+ * <p>契约见 docs/storyboard-pipeline-plan.md 与 storyboard-exec.md §26：一次输出就能带出整场导演台、
+ * 分组入出点与白膜计划，前端据此自动建导演台、出站位图、录白膜、批量派生视频节点。
  */
 function parseStoryboard(text: string): StoryboardOutput {
-  const empty: StoryboardOutput = { groups: [], shots: [], stage3d: null, render: null, layout: null, notes: '' }
+  const empty: StoryboardOutput = { groups: [], shots: [], stage3d: null, render: null, whiteModels: [], layout: null, notes: '', contract: 'v2' }
   // 优先只解析 ```json 代码块里的内容：模型偶尔在 JSON 前后夹说明，直接把整段当 JSON 会解析失败
   const fenced = /```[a-zA-Z]*\s*([\s\S]*?)```/.exec(text)
   const body = fenced?.[1]?.trim() || text
@@ -6174,7 +6279,7 @@ function parseStoryboard(text: string): StoryboardOutput {
   if (objectText) {
     try {
       const root = JSON.parse(objectText) as Record<string, unknown>
-      if (root && typeof root === 'object' && Array.isArray(root.shots)) {
+      if (root && typeof root === 'object' && (Array.isArray(root.storyboards) || Array.isArray(root.shots))) {
         return storyboardFromV2(root)
       }
     } catch {
@@ -6225,7 +6330,9 @@ function toShotRow(row: Record<string, unknown>, index: number): ShotRow {
     action: row.action == null ? undefined : String(row.action),
     sound: row.sound == null ? undefined : String(row.sound),
     refs,
-    stage: stage ?? undefined
+    stage: stage ?? undefined,
+    stateId: row.stateId == null ? undefined : String(row.stateId),
+    cameraId: row.cameraId == null ? undefined : String(row.cameraId)
   }
 }
 
@@ -6263,7 +6370,10 @@ function storyboardFromV2(root: Record<string, unknown>): StoryboardOutput {
     sceneId: scene.id == null ? '' : String(scene.id),
     sceneName: scene.name == null ? '' : String(scene.name)
   }
-  // 新契约：storyboards[] 每个分镜一组，组内自带 shots/stage3d/render
+  // v3：整场导演台与白膜计划都在顶层，与分镜组同级
+  const topStage = toStage3D(root.stage3d)
+  const whiteModels = toWhiteModels(root.whiteModels)
+  // storyboards[] 每个分镜一组：v3 组里只有 from/to + shots + render，导演台不再重复
   if (Array.isArray(root.storyboards)) {
     const groups: StoryboardGroup[] = (root.storyboards as Array<Record<string, unknown>>)
       .map((row, index) => {
@@ -6275,21 +6385,28 @@ function storyboardFromV2(root: Record<string, unknown>): StoryboardOutput {
             rowShot.label = `${groupNo}-${rowShot.no}`
             return rowShot
           })
+        const groupStage = toStage3D(row.stage3d)
         return {
           no: groupNo,
+          name: row.name == null ? undefined : String(row.name),
           duration: Number(row.duration ?? shots.reduce((sum, shot) => sum + shot.duration, 0)),
           shots,
-          stage3d: toStage3D(row.stage3d) ?? (layout ? layoutToStage3D(layout, shots) : null),
+          from: toAnchorRef(row.from),
+          to: toAnchorRef(row.to),
+          stage3d: groupStage ?? (topStage ? null : layout ? layoutToStage3D(layout, shots) : null),
           render: toRenderScript(row.render, shots)
         }
       })
       .filter((group) => group.shots.length > 0)
+    const isV3 = Boolean(topStage) || groups.some((group) => group.from || group.to)
     return {
       ...base,
       groups,
       shots: groups.flatMap((group) => group.shots),
-      stage3d: groups[0]?.stage3d ?? null,
-      render: groups[0]?.render ?? null
+      stage3d: topStage ?? mergeGroupStages(groups),
+      render: groups[0]?.render ?? null,
+      whiteModels,
+      contract: isV3 ? 'v3' : 'v2'
     }
   }
   // 旧契约：扁平 shots[] + 单个 stage3d/render
@@ -6300,9 +6417,56 @@ function storyboardFromV2(root: Record<string, unknown>): StoryboardOutput {
     ...base,
     groups: [],
     shots,
-    stage3d: toStage3D(root.stage3d) ?? (layout ? layoutToStage3D(layout, shots) : null),
-    render: toRenderScript(root.render, shots)
+    stage3d: topStage ?? (layout ? layoutToStage3D(layout, shots) : null),
+    render: toRenderScript(root.render, shots),
+    whiteModels,
+    contract: topStage ? 'v3' : 'v2'
   }
+}
+
+/**
+ * v2 兼容：每个分镜组自带一份导演台，整场只留一个时把各组的机位并进来，
+ * 否则从 B 组点工作流会看不到 B 组的机位。
+ */
+function mergeGroupStages(groups: StoryboardGroup[]): Stage3DData | null {
+  const stages = groups.map((group) => group.stage3d).filter((item): item is Stage3DData => !!item)
+  if (!stages.length) {
+    return null
+  }
+  const base = stages[0]
+  const shots = [...base.shots]
+  const seen = new Set(shots.map((shot) => shot.id))
+  for (const stage of stages.slice(1)) {
+    for (const shot of stage.shots) {
+      if (seen.has(shot.id)) {
+        continue
+      }
+      seen.add(shot.id)
+      shots.push(shot)
+    }
+  }
+  return {
+    objects: base.objects,
+    shots,
+    ...(base.states?.length ? { states: base.states } : {}),
+    camera: base.camera
+  }
+}
+
+/** v3 白膜计划：组号 + 镜号都必须是数字，缺一个就丢弃（宁可不录，不错录）。 */
+function toWhiteModels(value: unknown): WhiteModelPlan[] {
+  if (!Array.isArray(value)) {
+    return []
+  }
+  return (value as Array<Record<string, unknown>>)
+    .map((row) => ({
+      storyboard: Number(row.storyboard ?? row.storyboardNo ?? row.no ?? 0),
+      shots: (Array.isArray(row.shots) ? row.shots : [])
+        .map((item) => Number(item))
+        .filter((item) => Number.isFinite(item) && item > 0),
+      purpose: row.purpose == null ? undefined : String(row.purpose)
+    }))
+    .filter((item) => item.storyboard > 0 && item.shots.length > 0)
 }
 
 function toStage3D(value: unknown): Stage3DData | null {
@@ -6313,6 +6477,7 @@ function toStage3D(value: unknown): Stage3DData | null {
   if (!Array.isArray(row.objects) || !Array.isArray(row.shots)) {
     return null
   }
+  const states = toStage3DStates(row.states)
   return {
     objects: row.objects as Stage3DData['objects'],
     shots: (row.shots as Array<Record<string, unknown>>).map((item, index) => {
@@ -6329,8 +6494,64 @@ function toStage3D(value: unknown): Stage3DData | null {
         fov: clampFov(Number(item.fov ?? 40))
       }
     }).filter((item): item is Stage3DData['shots'][number] => !!item),
+    ...(states ? { states } : {}),
     camera: toRenderCamera(row.camera) ?? { position: [0, 1.6, 5], target: [0, 1, 0], fov: 40 }
   }
+}
+
+/** v3 走位状态池：只保留有名字、有坐标的人物；缺坐标的状态整条丢弃，不摆到原点。 */
+function toStage3DStates(value: unknown): Stage3DState[] | null {
+  if (!Array.isArray(value)) {
+    return null
+  }
+  const states: Stage3DState[] = []
+  for (const raw of value as Array<Record<string, unknown>>) {
+    const people: Stage3DState['people'] = []
+    for (const person of Array.isArray(raw.people) ? raw.people : []) {
+      const row = person as Record<string, unknown>
+      const position = toVec3(row.position)
+      const rotation = toVec3(row.rotation)
+      if (!position || !rotation || row.name == null) {
+        continue
+      }
+      const item: Stage3DState['people'][number] = { name: String(row.name), position, rotation }
+      if (row.pose != null) item.pose = String(row.pose)
+      if (row.gaze != null) item.gaze = String(row.gaze)
+      if (row.hands != null) item.hands = String(row.hands)
+      if (row.contact != null) item.contact = String(row.contact)
+      people.push(item)
+    }
+    if (!people.length) {
+      continue
+    }
+    const props: NonNullable<Stage3DState['props']> = []
+    for (const rawProp of Array.isArray(raw.props) ? raw.props : []) {
+      const row = rawProp as Record<string, unknown>
+      if (row.name == null) {
+        continue
+      }
+      const item: NonNullable<Stage3DState['props']>[number] = { name: String(row.name) }
+      if (row.holder != null) item.holder = String(row.holder)
+      if (row.contact != null) item.contact = String(row.contact)
+      props.push(item)
+    }
+    const state: Stage3DState = { id: String(raw.id ?? `S${states.length + 1}`), people }
+    if (raw.name != null) state.name = String(raw.name)
+    if (props.length) state.props = props
+    states.push(state)
+  }
+  return states.length ? states : null
+}
+
+/** v3 组的入点/出点：stateId + cameraId；缺一个就视为没写，不硬造。 */
+function toAnchorRef(value: unknown): StoryboardAnchorRef | undefined {
+  if (!value || typeof value !== 'object') {
+    return undefined
+  }
+  const row = value as Record<string, unknown>
+  const stateId = String(row.stateId ?? '')
+  const cameraId = String(row.cameraId ?? '')
+  return stateId && cameraId ? { stateId, cameraId } : undefined
 }
 
 /** 白膜脚本：缺 from/to 的镜头用该镜 stage 补；holdMs 缺省由镜头时长换算。 */
@@ -6354,7 +6575,14 @@ function toRenderScript(value: unknown, shots: ShotRow[]): RenderScript | null {
     }
     const shot = shots.find((entry) => entry.no === no)
     const holdMs = Number(item.holdMs ?? (shot ? shot.duration * 1000 : 1600))
-    mapped.push({ no, holdMs: Math.max(200, Math.round(Number.isFinite(holdMs) ? holdMs : 1600)), from, to })
+    mapped.push({
+      no,
+      label: item.label == null ? shot?.label : String(item.label),
+      stateId: item.stateId == null ? shot?.stateId : String(item.stateId),
+      holdMs: Math.max(200, Math.round(Number.isFinite(holdMs) ? holdMs : 1600)),
+      from,
+      to
+    })
   }
   if (!mapped.length) {
     return null
@@ -6563,8 +6791,25 @@ function spawnBatch(nodeId: string) {
   const origin = absPos(script)
   const startX = origin.x + size.width + 120
   const startY = origin.y
-  const stills: Array<{ no: number; assetId: number; url: string }> =
-    (script.data.whiteModel?.stills as Array<{ no: number; assetId: number; url: string }> | undefined) ?? []
+  // 白膜首帧：按「组号-镜号」匹配（v3 整场一次录，首帧按组分回）
+  const stills: Array<{ label?: string; no?: number; assetId: number; url: string }> =
+    (script.data.whiteModel?.stills as Array<{ label?: string; no?: number; assetId: number; url: string }> | undefined) ?? []
+  // 站位图登记在总分镜节点：按 stateId + cameraId 取（只给一组用的也在里面）
+  const boardKey = String(script.data?.boardKey ?? '')
+  const boardRoot = nodes.value
+    .filter((item) => item.data?.studioRole === 'storyboard' && String(item.data?.boardKey ?? '') === boardKey)
+    .sort((a, b) => Number(a.data?.shotGroup ?? 0) - Number(b.data?.shotGroup ?? 0))[0]
+  const stageShots = (
+    (boardRoot?.data?.stageShots as Array<Record<string, unknown>> | undefined) ?? []
+  ).map((item) => ({
+    stateId: String(item.stateId ?? ''),
+    cameraId: String(item.cameraId ?? ''),
+    nodeId: String(item.nodeId ?? ''),
+    url: String(item.url ?? '')
+  }))
+  const groupFrom = script.data?.storyboardFrom as { stateId?: string; cameraId?: string } | undefined
+  const groupTo = script.data?.storyboardTo as { stateId?: string; cameraId?: string } | undefined
+  const groupNo = Number(script.data?.storyboardNo ?? script.data?.shotGroup ?? 0)
   // 上游连线上的图片（场景图 / 角色三视图）作为一致性参考；顺序按连线先后
   const upstreamImages = directUpstreamNodes(nodeId).filter(
     (item) => item.data?.type === 'IMAGE' && item.data.url
@@ -6583,12 +6828,31 @@ function spawnBatch(nodeId: string) {
       seen.add(url)
       references.push({ id: `ref-${Date.now().toString(36)}-${references.length}`, type, url, name })
     }
-    // 1. 白膜首帧（首选）：每镜机位截图，画面构图与导演台一致
-    const still = stills.find((item) => Number(item.no) === Number(shot.no))
-    if (still?.url) {
-      push(still.url, 'IMAGE', `镜头${String(shot.label ?? shot.no).padStart(2, '0')} 首帧`)
+    // 1. 本组机位图：入点/出点站位图（镜级点名优先）。模型收到的是展开描述 + 本组机位图
+    const wantedStage: typeof stageShots = []
+    const pushStage = (stateId?: unknown, cameraId?: unknown) => {
+      const sid = String(stateId ?? '')
+      const cid = String(cameraId ?? '')
+      const item = stageShots.find((entry) => entry.stateId === sid && entry.cameraId === cid && entry.url)
+      if (item && !wantedStage.some((entry) => entry.nodeId === item.nodeId)) {
+        wantedStage.push(item)
+      }
     }
-    // 2. 角色图 / 场景图
+    if (shot.stateId || shot.cameraId) {
+      pushStage(shot.stateId, shot.cameraId)
+    }
+    pushStage(groupFrom?.stateId, groupFrom?.cameraId)
+    pushStage(groupTo?.stateId, groupTo?.cameraId)
+    for (const item of wantedStage) {
+      push(item.url, 'IMAGE', `站位 ${item.stateId} · 机位 ${item.cameraId}`)
+    }
+    // 2. 白膜首帧：只有 whiteModels 登记过的镜才有（简单对白走站位图，不预演）
+    const label = String(shot.label ?? `${groupNo}-${shot.no}`)
+    const still = stills.find((item) => String(item.label ?? '') === label)
+    if (still?.url) {
+      push(still.url, 'IMAGE', `镜头${label} 首帧`)
+    }
+    // 3. 角色图 / 场景图
     for (const image of upstreamImages) {
       push(String(image.data.url), 'IMAGE', String(image.data.title || '参考图'))
     }
@@ -6608,6 +6872,12 @@ function spawnBatch(nodeId: string) {
       { x: startX + col * stepX, y: startY + row * stepY }
     )
     edges.value.push({ id: edgeId(), source: nodeId, target: id, ...EDGE_STYLE })
+    // 站位图按用途连到本组视频卡：画布上能直接看到这张卡用的是哪张机位图
+    for (const item of wantedStage) {
+      if (findNode(item.nodeId)) {
+        edges.value.push({ id: edgeId(), source: item.nodeId, target: id, ...EDGE_STYLE })
+      }
+    }
     created.push(id)
   })
   const frameId = wrapNodesInFrame(created, `${script.data.sceneName || '本场'} · 镜头`)
@@ -6693,25 +6963,41 @@ function runWorkflow(nodeId: string) {
     notify('还没有镜头：先让分镜模型产出镜头表', 'info')
     return
   }
-  const stage = script.data.stage3d as Stage3DData | undefined
+  // 整场导演台挂在总分镜节点上；从任意分镜组点工作流，都回到同一个根
+  const boardKey = String(script.data?.boardKey ?? '')
+  const boardRoot =
+    nodes.value
+      .filter(
+        (item) =>
+          item.data?.studioRole === 'storyboard' && String(item.data?.boardKey ?? '') === boardKey
+      )
+      .sort((a, b) => Number(a.data?.shotGroup ?? 0) - Number(b.data?.shotGroup ?? 0))[0] ?? script
+  const stage = boardRoot.data.stage3d as Stage3DData | undefined
   if (!stage || (!stage.objects?.length && !stage.shots?.length)) {
     notify('这次分镜没带导演台脚本：已打开空白导演台，摆好机位后可手动录制', 'info')
-    stage3dNodeId.value = nodeId
+    stage3dNodeId.value = boardRoot.id
     stage3dAutoRecord.value = false
+    stage3dAutoStates.value = false
     stage3dOpen.value = true
     return
   }
-  const stageNode = ensureStage3DNode(nodeId, stage, script.data.sceneName as string | undefined)
+  const stageNode = ensureStage3DNode(boardRoot.id, stage, boardRoot.data.sceneName as string | undefined)
   if (!stageNode) {
     return
   }
-  stage3dWorkflowScript.value = nodeId
-  stageRecordScriptId.value = nodeId
+  stage3dWorkflowScript.value = boardRoot.id
+  stageRecordScriptId.value = boardRoot.id
   stageRecordStills.clear()
-  stage3dAutoRecord.value = true
   stage3dNodeId.value = stageNode.id
+  // 先出站位图（每组入点/出点的机位图），再按白膜计划录需要的段
+  stage3dAutoStates.value = true
+  stage3dAutoRecord.value = Boolean(stage3dRender.value?.shots?.length)
   stage3dOpen.value = true
-  ElMessage.success('导演台已按分镜摆好，正在自动录制白膜…')
+  ElMessage.success(
+    stage3dAutoRecord.value
+      ? '导演台已按整场走位摆好，正在出站位图并录白膜…'
+      : '导演台已按整场走位摆好，正在出站位图（本场按计划不录白膜）…'
+  )
 }
 
 function spawnFromShot(nodeId: string, shotIndex: number, kind: 'IMAGE' | 'VIDEO') {
@@ -6787,8 +7073,9 @@ function triggerUpload() {
 function closeStage3D() {
   stage3dOpen.value = false
   stage3dNodeId.value = null
-  // 手动关掉导演台：未完成的白膜录制标记一并清掉，下次打开不再自动开录
+  // 手动关掉导演台：未完成的白膜录制/站位图标记一并清掉，下次打开不再自动跑
   stage3dAutoRecord.value = false
+  stage3dAutoStates.value = false
   stage3dWorkflowScript.value = null
   stageRecordScriptId.value = null
   stageRecordStills.clear()
@@ -6812,10 +7099,12 @@ function saveStage3D(data: Stage3DData) {
 
 /** 工作流自动录制标记：打开导演台后立刻按 render 脚本录白膜。 */
 const stage3dAutoRecord = ref(false)
+/** 工作流自动出图标记：打开导演台后按各组引用的 stateId + cameraId 出站位图。 */
+const stage3dAutoStates = ref(false)
 /** 正在录白膜的分镜节点：白膜产物回写到它身上。 */
 const stageRecordScriptId = ref<string | null>(null)
-/** 录制途中收到的每镜首帧：镜头号 → 已上传素材（录完统一写进 whiteModel）。 */
-const stageRecordStills = new Map<number, { assetId: number; url: string }>()
+/** 录制途中收到的每镜首帧：组号-镜号 → 已上传素材（录完按组回填）。 */
+const stageRecordStills = new Map<string, { assetId: number; url: string }>()
 /** 白膜首帧是并发上传的：视频回传时要等它们全部落库，否则 whiteModel 会少首帧。 */
 const stageRecordPending: Array<Promise<unknown>> = []
 
@@ -6831,14 +7120,108 @@ function currentScriptNodeId(): string | null {
 }
 
 /**
- * 白膜录制脚本：导演台节点身上记着来源分镜节点，录制脚本在分镜节点上。
- * （直接从分镜节点手动打开导演台时，节点自己就带 render。）
+ * 站位图组合：只出各分镜组入点/出点与逐镜点名用到的 stateId + cameraId。
+ * 只供一组用的站位也会在这里出现一次，由该组单独引用。
+ */
+const stage3dStateShots = computed<Array<{ stateId: string; cameraId: string }>>(() => {
+  const node = stage3dNodeId.value ? findNode(stage3dNodeId.value) : null
+  const scriptId = (node?.data?.scriptNodeId as string | undefined) ?? null
+  const root = scriptId ? findNode(scriptId) : node?.data?.type === 'SCRIPT' ? node : null
+  if (!root) {
+    return []
+  }
+  if (root.data?.studioRole !== 'storyboard') {
+    return []
+  }
+  const boardKey = String(root.data?.boardKey ?? '')
+  const groups = nodes.value.filter(
+    (item) =>
+      item.data?.studioRole === 'storyboard' && String(item.data?.boardKey ?? '') === boardKey
+  )
+  const seen = new Set<string>()
+  const out: Array<{ stateId: string; cameraId: string }> = []
+  const push = (stateId?: unknown, cameraId?: unknown) => {
+    const sid = String(stateId ?? '')
+    const cid = String(cameraId ?? '')
+    const key = `${sid}::${cid}`
+    if (!sid || !cid || seen.has(key)) {
+      return
+    }
+    seen.add(key)
+    out.push({ stateId: sid, cameraId: cid })
+  }
+  for (const group of groups) {
+    push(group.data?.storyboardFrom?.stateId, group.data?.storyboardFrom?.cameraId)
+    push(group.data?.storyboardTo?.stateId, group.data?.storyboardTo?.cameraId)
+    for (const shot of (group.data?.shots ?? []) as ShotRow[]) {
+      push(shot.stateId, shot.cameraId)
+    }
+  }
+  return out
+})
+
+/**
+ * 白膜录制脚本：整场合并（各组 render 按分镜组顺序拼起来），只保留 whiteModels[] 点到的段。
+ * 模型没给 whiteModels 的旧契约照旧录全部；v3 的 `whiteModels: []` 表示整场不录。
  */
 const stage3dRender = computed<RenderScript | null>(() => {
   const node = stage3dNodeId.value ? findNode(stage3dNodeId.value) : null
   const scriptId = node?.data?.scriptNodeId as string | undefined
-  const script = scriptId ? findNode(scriptId) : node
-  return (script?.data?.render as RenderScript | undefined) ?? null
+  const root = scriptId ? findNode(scriptId) : node?.data?.type === 'SCRIPT' ? node : null
+  if (!root) {
+    return (node?.data?.render as RenderScript | undefined) ?? null
+  }
+  // 普通 SCRIPT（非工作台分镜板）没有分镜分组，直接用自己的 render
+  if (root.data?.studioRole !== 'storyboard') {
+    return (root.data?.render as RenderScript | undefined) ?? null
+  }
+  const boardKey = String(root.data?.boardKey ?? '')
+  const groups = nodes.value
+    .filter(
+      (item) =>
+        item.data?.studioRole === 'storyboard' && String(item.data?.boardKey ?? '') === boardKey
+    )
+    .sort((a, b) => Number(a.data?.shotGroup ?? 0) - Number(b.data?.shotGroup ?? 0))
+  if (!groups.length) {
+    return (root.data?.render as RenderScript | undefined) ?? null
+  }
+  // 只有 v3 契约才有「白膜计划」：`whiteModels: []` 表示整场不录；v2 照旧录全部
+  const hasPlan = root.data?.storyboardContract === 'v3'
+  const plans = (root.data?.whiteModels as WhiteModelPlan[] | undefined) ?? []
+  if (hasPlan && !plans.length) {
+    return null
+  }
+  const wanted = new Set(plans.flatMap((plan) => plan.shots.map((no) => `${plan.storyboard}-${no}`)))
+  const shots: RenderShot[] = []
+  let aspect: string | undefined
+  let fps = 30
+  for (const group of groups) {
+    const groupNo = Number(group.data?.storyboardNo ?? group.data?.shotGroup ?? 0)
+    const render = group.data?.render as RenderScript | undefined
+    if (render?.aspect) {
+      aspect = render.aspect
+    }
+    if (render?.fps) {
+      fps = render.fps
+    }
+    for (const item of render?.shots ?? []) {
+      const label = item.label || `${groupNo}-${item.no}`
+      if (hasPlan && !wanted.has(label)) {
+        continue
+      }
+      // 白膜按镜摆人：先取镜级状态，缺省用本组入点
+      const shot = (group.data?.shots as ShotRow[] | undefined)?.find(
+        (entry) => Number(entry.no) === Number(item.no)
+      )
+      const stateId =
+        shot?.stateId || (group.data?.storyboardFrom as { stateId?: string } | undefined)?.stateId
+      shots.push({ ...item, no: shots.length + 1, label, ...(stateId ? { stateId } : {}) })
+    }
+  }
+  if (!shots.length) {
+    return null
+  }
+  return { fps, aspect, width: 1280, height: 720, showGround: true, showBones: false, shots }
 })
 
 /** 3D 导演台打开时带上的分镜：优先打开来源节点，其次当前选中，最后画布上第一个分镜节点。 */
@@ -6859,31 +7242,40 @@ const stage3dStoryboard = computed(() => {
   }
 })
 
-/** 导演台回传的素材：白膜录制会带镜头号与用途，普通截图/手动预演不带。 */
+/** 导演台回传的素材：白膜录制带组号-镜号，站位图带 stateId + cameraId，普通截图不带。 */
 interface StageCapturePayload {
   blob: Blob
   name: string
   shotNo?: number
-  purpose?: 'white-model'
+  /** 组号-镜号（v3 跨组白膜回填用） */
+  shotLabel?: string
+  purpose?: 'white-model' | 'stage-state'
+  stateId?: string
+  cameraId?: string
 }
 
-/** 3D 导演台的截图：上传素材后作为图片节点落到画布中心（多张时错开）。 */
+/** 3D 导演台的截图：白膜首帧只入库、站位图建 IMAGE 节点并连到导演台。 */
 let stageCaptureSeq = 0
 async function insertStageCapture(payload: StageCapturePayload) {
-  // 白膜录制途中的每镜首帧：只上传入库、不建节点。
-  // 它们优先作为每个视频节点的首帧参考（构图与导演台一致），录完后统一整理进 whiteModel。
-  if (payload.purpose === 'white-model' && payload.shotNo != null) {
+  // 白膜录制途中的每镜首帧：只上传入库、不建节点，录完按组回填 whiteModel
+  if (payload.purpose === 'white-model' && (payload.shotLabel || payload.shotNo != null)) {
     if (!stageRecordScriptId.value) {
       stageRecordScriptId.value = currentScriptNodeId()
     }
+    const key = payload.shotLabel ?? String(payload.shotNo)
     const file = new File([payload.blob], payload.name, { type: payload.blob.type || 'image/png' })
     const upload = assetApi
       .upload(file, projectId.value ?? undefined)
       .then((asset) => {
-        stageRecordStills.set(Number(payload.shotNo), { assetId: asset.id, url: asset.url })
+        stageRecordStills.set(key, { assetId: asset.id, url: asset.url })
       })
       .catch((e) => notifyError(apiErrorMessage(e)))
     stageRecordPending.push(upload)
+    return
+  }
+  // 站位图：导演台派生，按 stateId + cameraId 建一张 IMAGE 并连线到导演台
+  if (payload.purpose === 'stage-state' && payload.stateId && payload.cameraId) {
+    await insertStageStateShot(payload)
     return
   }
   try {
@@ -6900,6 +7292,80 @@ async function insertStageCapture(payload: StageCapturePayload) {
     commit()
     ElMessage.success('3D 截图已放到画布')
     stage3dOpen.value = false
+  } catch (e) {
+    notifyError(apiErrorMessage(e))
+  }
+}
+
+/**
+ * 站位图落画布：一张 (stateId, cameraId) 一张 IMAGE，连到导演台节点，
+ * 登记在总分镜节点的 stageShots 上，派生视频时按用途取用。重复出图只更新版本，不重复建节点。
+ */
+async function insertStageStateShot(payload: StageCapturePayload) {
+  try {
+    const file = new File([payload.blob], payload.name, { type: payload.blob.type || 'image/png' })
+    const asset = await assetApi.upload(file, projectId.value ?? undefined)
+    const stageNode = stage3dNodeId.value ? findNode(stage3dNodeId.value) : null
+    const rootId = (stageNode?.data?.scriptNodeId as string | undefined) ?? null
+    const root = rootId ? findNode(rootId) : null
+    // 站位图是并发上传回来的：每次写入都读最新列表，别用上传开始时的快照覆盖别张
+    const latest = () =>
+      ((root?.data?.stageShots as Array<Record<string, unknown>> | undefined) ?? []).slice()
+    const same = (item: Record<string, unknown>) =>
+      String(item.stateId ?? '') === payload.stateId &&
+      String(item.cameraId ?? '') === payload.cameraId
+    const existing = latest().find(same)
+    if (existing) {
+      const node = findNode(String(existing.nodeId ?? ''))
+      if (node) {
+        recordVersion(node.data, asset.url, asset.id)
+        if (root) {
+          root.data.stageShots = latest().map((item) =>
+            same(item) ? { ...item, url: asset.url, assetId: asset.id } : item
+          )
+        }
+        commit()
+        return
+      }
+    }
+    const imageSize = specOf('IMAGE').size
+    const origin = stageNode ? absPos(stageNode) : { x: 100, y: 100 }
+    const size = stageNode ? nodeSize(stageNode) : specOf('STAGE3D').size
+    // 位置按契约里组合的固定顺序排：上传并发回来也不会叠在同一处
+    const comboAt = stage3dStateShots.value.findIndex(
+      (item) => item.stateId === payload.stateId && item.cameraId === payload.cameraId
+    )
+    const row = comboAt >= 0 ? comboAt : latest().length
+    const center = {
+      x: origin.x + size.width + 120 + imageSize.width / 2,
+      y: origin.y + row * (imageSize.height + 48) + imageSize.height / 2
+    }
+    const title = `站位 ${payload.stateId} · 机位 ${payload.cameraId}`
+    const id = addNode(
+      'IMAGE',
+      {
+        url: asset.url,
+        assetId: asset.id,
+        title,
+        uploaded: true,
+        // 站位图：系统按编号找它，人看到的是编号 + 机位名
+        stageRef: true,
+        stateId: payload.stateId,
+        cameraId: payload.cameraId
+      },
+      center
+    )
+    fitNodeToMedia(id)
+    if (stageNode) {
+      edges.value.push({ id: edgeId(), source: stageNode.id, target: id, ...EDGE_STYLE })
+    }
+    if (root) {
+      root.data.stageShots = [
+        ...latest().filter((item) => !same(item)),
+        { stateId: payload.stateId, cameraId: payload.cameraId, nodeId: id, url: asset.url, assetId: asset.id }
+      ]
+    }
+    commit()
   } catch (e) {
     notifyError(apiErrorMessage(e))
   }
@@ -6939,13 +7405,42 @@ async function insertStageVideo(payload: StageCapturePayload) {
  */
 function finishWhiteModel(videoAsset: { id: number; url: string }) {
   const scriptId = stageRecordScriptId.value
-  const stills = [...stageRecordStills.entries()]
-    .sort((a, b) => a[0] - b[0])
-    .map(([no, item]) => ({ no, assetId: item.assetId, url: item.url }))
   const script = scriptId ? findNode(scriptId) : null
+  const stills = [...stageRecordStills.entries()]
+    .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }))
+    .map(([label, item]) => ({ label, assetId: item.assetId, url: item.url }))
   if (script) {
     script.data.whiteModel = { videoAssetId: videoAsset.id, videoUrl: videoAsset.url, stills }
-    // 白膜节点是每个分镜自己的产物：录完把视频挂回对应节点，第 6 步才算完成
+    // v3：首帧按「组号-镜号」分回各组分镜节点，派生时各组按自己的镜号匹配
+    const boardKey = String(script.data?.boardKey ?? '')
+    const groups = nodes.value.filter(
+      (item) => item.data?.studioRole === 'storyboard' && String(item.data?.boardKey ?? '') === boardKey
+    )
+    for (const still of stills) {
+      const [groupText, shotText] = still.label.split('-')
+      const groupNo = Number(groupText)
+      const shotNo = Number(shotText)
+      if (!Number.isFinite(groupNo) || !Number.isFinite(shotNo)) {
+        continue
+      }
+      const group = groups.find(
+        (item) => Number(item.data?.storyboardNo ?? item.data?.shotGroup ?? 0) === groupNo
+      )
+      if (!group) {
+        continue
+      }
+      const current = (group.data?.whiteModel ?? {}) as {
+        stills?: Array<{ label?: string; no?: number; assetId: number; url: string }>
+      }
+      group.data.whiteModel = {
+        ...current,
+        stills: [
+          ...(current.stills ?? []).filter((item) => String(item.label ?? '') !== still.label),
+          { label: still.label, no: shotNo, assetId: still.assetId, url: still.url }
+        ]
+      }
+    }
+    // 白膜计划节点：整场视频挂这里（与分镜组同级）
     const white = edges.value
       .filter((edge) => edge.source === script.id)
       .map((edge) => findNode(edge.target))
@@ -6962,14 +7457,25 @@ function finishWhiteModel(videoAsset: { id: number; url: string }) {
   stage3dWorkflowScript.value = null
   stageRecordScriptId.value = null
   stage3dAutoRecord.value = false
+  stage3dAutoStates.value = false
   stageRecordStills.clear()
   stageRecordPending.length = 0
   stage3dOpen.value = false
   stage3dNodeId.value = null
   if (script) {
-    ElMessage.success(`白膜录完：整场视频 + ${stills.length} 张镜头首帧已写入分镜节点`)
+    ElMessage.success(`白膜录完：整场视频 + ${stills.length} 张镜头首帧已写入分镜组`)
     if (scriptId && workflow === scriptId) {
-      spawnBatch(scriptId)
+      // 工作流：逐组派生视频节点（每组只派生自己的镜头）
+      const boardKey = String(script.data?.boardKey ?? '')
+      const groups = nodes.value
+        .filter(
+          (item) =>
+            item.data?.studioRole === 'storyboard' && String(item.data?.boardKey ?? '') === boardKey
+        )
+        .sort((a, b) => Number(a.data?.shotGroup ?? 0) - Number(b.data?.shotGroup ?? 0))
+      for (const group of groups) {
+        spawnBatch(group.id)
+      }
     }
   } else {
     ElMessage.success('白膜视频已放到画布')
@@ -8977,7 +9483,7 @@ function studioShotBandHint(): string {
   if (!rules.length) {
     return ''
   }
-  return `\n${rules.join('\n')}\n用户已选定档位，不要询问；信息不足时按最合理方案继续，把推断写进 notes；直接按 v2 契约输出一个 JSON 代码块。必须输出 storyboards 数组，每个分镜一个元素（元素内放本分镜的 shots/stage3d/render）；不要用顶层扁平 shots。`
+  return `\n${rules.join('\n')}\n用户已选定档位，不要询问；信息不足时按最合理方案继续，把推断写进 notes；直接按 v3 契约输出一个 JSON 代码块。顶层必须有 stage3d（整场走位：objects / states / shots）、storyboards[]（每组带 from/to 的 stateId+cameraId、shots 与 render）与 whiteModels[]（只列需预演的组号与镜号，不录就输出空数组 []）；导演台只在顶层出现一次，不要在组内重复。`
 }
 
 /** 技能 §10 要求生成前问档位：每次点生成都弹窗，上次的选择预选好。批量只在入口弹一次。 */
@@ -9089,7 +9595,7 @@ function studioEnsureBoard(
   return findNode(nodeId) ?? null
 }
 
-/** 第 5 步：按分镜把导演台摆好并打开，录制留给第 6 步。 */
+/** 第 5 步：按整场走位把导演台摆好并打开，站位图/录制留给第 6 步。 */
 function studioOpenStage(nodeId: string) {
   const script = findNode(nodeId)
   if (!script?.data?.shots?.length) {
@@ -9097,20 +9603,30 @@ function studioOpenStage(nodeId: string) {
     studioJump(3)
     return
   }
-  const stage = script.data.stage3d as Stage3DData | undefined
+  // 整场导演台挂在总分镜节点上：从任一分镜组打开，都回到同一个根
+  const boardKey = String(script.data?.boardKey ?? '')
+  const boardRoot =
+    nodes.value
+      .filter(
+        (item) =>
+          item.data?.studioRole === 'storyboard' && String(item.data?.boardKey ?? '') === boardKey
+      )
+      .sort((a, b) => Number(a.data?.shotGroup ?? 0) - Number(b.data?.shotGroup ?? 0))[0] ?? script
+  const stage = boardRoot.data.stage3d as Stage3DData | undefined
   stage3dAutoRecord.value = false
+  stage3dAutoStates.value = false
   stage3dWorkflowScript.value = null
   if (stage && ((stage.objects?.length ?? 0) > 0 || (stage.shots?.length ?? 0) > 0)) {
-    const stageNode = ensureStage3DNode(nodeId, stage, script.data.sceneName as string | undefined)
+    const stageNode = ensureStage3DNode(boardRoot.id, stage, boardRoot.data.sceneName as string | undefined)
     if (!stageNode) {
       return
     }
     stage3dNodeId.value = stageNode.id
     stage3dOpen.value = true
-    notify('导演台已按分镜摆好：调整后到第 6 步录白膜', 'success')
+    notify('导演台已按整场走位摆好：可调站位/机位，到第 6 步出站位图、录白膜', 'success')
     return
   }
-  stage3dNodeId.value = nodeId
+  stage3dNodeId.value = boardRoot.id
   stage3dOpen.value = true
   notify('这次分镜没带导演台脚本：已打开空白导演台，摆好机位后手动录制', 'info')
 }
@@ -9787,7 +10303,22 @@ function studioPrimary() {
     return
   }
   if (step === 'whitemodel') {
-    // 每个分镜节点各有一条白膜：一次录一个，录完再点就录下一个
+    // v3：整场一个白膜计划节点，按 whiteModels[] 只录需要预演的段；
+    // 计划为空（skip）时不录，全部镜头用导演台站位图。
+    const whites = nodes.value.filter((item) => item.data?.studioRole === 'whitemodel')
+    if (whites.length && whites.every((item) => item.data?.skip === true)) {
+      notify('本场按计划不需要白膜：全部镜头用导演台站位图，去第 7 步出片', 'success')
+      return
+    }
+    const plan = whites.find((item) => !item.data?.url)
+    if (plan) {
+      const sourceId = edges.value.find((edge) => edge.target === plan.id)?.source
+      if (sourceId) {
+        runWorkflow(sourceId)
+        return
+      }
+    }
+    // 旧结构：每个分镜组各有一条白膜，一次录一个
     const pending = nodes.value.find(
       (item) =>
         item.data?.studioRole === 'storyboard' &&
@@ -9795,13 +10326,13 @@ function studioPrimary() {
         !item.data?.whiteModel?.videoUrl
     )
     if (!pending) {
-      notify('每个分镜都有白膜了，去第 7 步出片', 'success')
+      notify('白膜已完成，去第 7 步出片', 'success')
       return
     }
     runWorkflow(pending.id)
     return
   }
-  // ⑤⑦ 都以分镜节点的镜头表为输入
+  // ⑤⑦ 都以分镜组的镜头表为输入（同一分镜板下所有组都算）
   const script = studioScript()
   if (!script || !script.data.shots?.length) {
     notify('还没有镜头表：先完成第 4 步分镜', 'info')
@@ -9809,19 +10340,33 @@ function studioPrimary() {
     return
   }
   if (step === 'stage') {
-    // 第 5 步只做导演台：打开按分镜摆好的机位，不录白膜
+    // 第 5 步只做导演台：打开按整场走位摆好的机位，不录白膜
     studioOpenStage(script.id)
     return
   }
-  const hasVideos = edges.value.some((edge) => {
-    const target = findNode(edge.target)
-    return edge.source === script.id && target?.data?.type === 'VIDEO'
-      && target.data?.studioRole !== 'whitemodel'
-  })
+  const boardKey = String(script.data?.boardKey ?? '')
+  const boardGroups = nodes.value.filter(
+    (item) => item.data?.studioRole === 'storyboard' && String(item.data?.boardKey ?? '') === boardKey
+  )
+  const groupTargets = boardGroups.length ? boardGroups : [script]
+  const hasVideos = groupTargets.some((group) =>
+    edges.value.some((edge) => {
+      const target = findNode(edge.target)
+      return (
+        edge.source === group.id &&
+        target?.data?.type === 'VIDEO' &&
+        target.data?.studioRole !== 'whitemodel'
+      )
+    })
+  )
   if (hasVideos) {
-    void batchGenerate(script.id)
+    for (const group of groupTargets) {
+      void batchGenerate(group.id)
+    }
   } else {
-    spawnBatch(script.id)
+    for (const group of groupTargets) {
+      spawnBatch(group.id)
+    }
     notify('已派生本场视频节点，检查参考后再点「全部生成」', 'success')
   }
 }

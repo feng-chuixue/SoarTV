@@ -1,5 +1,5 @@
 {
-  "version": "2.2.305",
-  "notes": "前端不再按时长猜分镜组，只认模型 storyboards[]",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.305.zip"
+  "version": "2.2.306",
+  "notes": "分镜 v3：整场导演台与白膜计划提到分镜组同级；导演台按站位自动出图并连到视频卡；白膜按需只录复杂动作/运镜",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.306.zip"
 }

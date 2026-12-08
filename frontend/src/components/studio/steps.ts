@@ -64,10 +64,15 @@ export function inferStudioDone(nodes: NodeLike[]): boolean[] {
     rows.some((d) => d.type === 'STAGE3D' && Array.isArray((d.stage3d as { objects?: unknown[] } | undefined)?.objects)
       && ((d.stage3d as { objects: unknown[] }).objects.length > 0)),
     (() => {
-      // 每个分镜节点各有一条白膜：全部录完才算这一步完成
-      const boards = rows.filter((d) => role(d) === 'storyboard' && Array.isArray(d.shots) && d.shots.length > 0)
-      const whites = rows.filter((d) => d.type === 'VIDEO' && role(d) === 'whitemodel' && url(d) !== '')
-      return boards.length > 0 && whites.length >= boards.length
+      // v3：整场一个白膜计划节点，录完或明确跳过都算完成；旧结构（每组一条白膜）同样按「全部有地址」判定
+      const plans = rows.filter((d) => d.type === 'VIDEO' && role(d) === 'whitemodel')
+      const boards = rows.filter(
+        (d) => role(d) === 'storyboard' && Array.isArray(d.shots) && d.shots.length > 0
+      )
+      if (!boards.length || !plans.length) {
+        return false
+      }
+      return plans.every((d) => url(d) !== '' || d.skip === true)
     })(),
     rows.some((d) => d.type === 'VIDEO' && role(d) !== 'whitemodel')
   ]

@@ -201,6 +201,12 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.4 5.6v12.8L19 12z" /></svg>
           </button>
         </div>
+        <!-- 白膜计划：还没录时显示预演清单；录完走正常视频封面 -->
+        <div v-else-if="data.studioRole === 'whitemodel'" class="white-plan">
+          <el-icon :size="26"><Document /></el-icon>
+          <p class="wm-title">{{ data.title || '白膜计划' }}</p>
+          <p class="wm-text">{{ whiteModelSummary }}</p>
+        </div>
         <div v-else class="media-try">
           <el-icon class="try-ph" :size="42"><VideoCamera /></el-icon>
           <div class="try-list">
@@ -1403,13 +1409,28 @@ function onMenuCommand(kind: MenuKind, command: string | number | object) {
   }
 }
 
+/** 白膜计划卡摘要：列出预演段（组号-镜号），空计划写「本场不录」。 */
+const whiteModelSummary = computed(() => {
+  const plans =
+    (props.data.whiteModelPlans as
+      | Array<{ storyboard?: number; shots?: number[]; purpose?: string }>
+      | undefined) ?? []
+  if (!plans.length) {
+    return '本场不录：全部镜头用导演台站位图'
+  }
+  return plans
+    .map((plan) => `${plan.storyboard}-${(plan.shots ?? []).join('/')}${plan.purpose ? ` ${plan.purpose}` : ''}`)
+    .join('；')
+})
+
 /** 导演台节点的一行摘要：物体数 / 机位数。 */
 const stage3dSummary = computed(() => {
   const stage = props.data.stage3d
   if (!stage) {
     return '还未编辑：双击打开，摆站位 / 调机位 / 截图'
   }
-  return `物体 ${stage.objects?.length ?? 0} · 机位 ${stage.shots?.length ?? 0}`
+  const states = stage.states?.length ?? 0
+  return `物体 ${stage.objects?.length ?? 0} · 机位 ${stage.shots?.length ?? 0}${states ? ` · 站位 ${states}` : ''}`
 })
 
 const tools = computed<NodeTool[]>(() => {
@@ -2939,5 +2960,37 @@ watch(toolsEl, (el) => {
 
 .s3d-open:hover {
   background: rgba(91, 91, 214, 0.32);
+}
+
+/* 白膜计划卡：未录制时只显示预演清单，不出现「参考生视频」空态 */
+.white-plan {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 100%;
+  padding: 14px 18px;
+  text-align: center;
+  color: #9aa0ae;
+}
+
+.wm-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #e8eaf0;
+}
+
+.wm-text {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: #8d93a1;
+  font-size: 11px;
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
 }
 </style>

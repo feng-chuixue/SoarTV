@@ -130,7 +130,9 @@
 
 ## 5. 数据契约
 
-### 5.1 SCRIPT 节点 data（v2）
+### 5.1 分镜板节点 data（v2 存档；v3 见 5.1.1）
+
+> v3 起，**整场导演台与白膜计划提到顶层**，与分镜组同级：总分镜节点存 `stage3d`（含 `states[]` 走位池）、`whiteModels[]`、`storyboardContract`、`stageShots[]`；每个分镜组节点只存本组的 `shots` / `render` / `storyboardFrom` / `storyboardTo`。下面的整对象结构是 v2 形态，保留作字段对照。
 
 ```jsonc
 {
@@ -169,6 +171,49 @@
   "whiteModel": { "videoAssetId": 88, "stillAssetIds": [89, 90] }
 }
 ```
+
+### 5.1.1 模型产出契约 v3（当前）
+
+一场戏一次读取，顶层固定三件；导演台只出现一次，不在组内重复：
+
+```jsonc
+{
+  "stage3d": {
+    "objects": [ /* 整场基准摆位：场景体块、道具、人物开场位置 */ ],
+    "states": [
+      { "id": "S1", "name": "甲走到桌南侧站定",
+        "people": [{ "name": "甲", "position": [-1.2,0,1.4], "rotation": [0,0.9,0], "pose": "stand",
+                     "gaze": "看向乙", "hands": "右手扶桌沿", "contact": "右手掌压住桌沿" }],
+        "props": [{ "name": "红工具箱", "holder": "甲", "contact": "左手搭在箱盖上" }] }
+    ],
+    "shots": [{ "id": "C1", "name": "A1 过肩", "position": [0.8,1.5,4.6], "target": [-0.6,1.1,1.0], "fov": 30 }],
+    "camera": { "position": [0,1.6,5], "target": [0,1,0], "fov": 40 }
+  },
+  "storyboards": [{
+    "no": 1, "name": "A", "duration": 12,
+    "from": { "stateId": "S1", "cameraId": "C1" },
+    "to":   { "stateId": "S2", "cameraId": "C2" },
+    "shots": [ /* 九项字段 + stateId/cameraId + videoPrompt（站位展开描述） */ ],
+    "render": { "shots": [ /* 每镜 holdMs + from/to */ ] }
+  }],
+  "whiteModels": [ { "storyboard": 1, "shots": [1], "purpose": "进门到桌边的连续走位" } ]
+}
+```
+
+- `states[]` 是整场走位池：按事件顺序编号 `S1…`，只写本状态变化的人与物；A 的出点与 B 的入点共用同一 `stateId`，换机位只换 `cameraId`。
+- `from` / `to` 必填，`stateId` / `cameraId` 必须命中 `stage3d.states` / `stage3d.shots`。
+- `videoPrompt` 必填：写展开后的站位（从哪来、经过哪、停在哪；跨组接续写已在哪、面向谁、手接触什么），不出现编号。
+- `whiteModels` 只列需要预演的组号与镜号；`[]` 表示整场不录，简单对白全部用导演台站位图。
+
+画布落地：
+
+| 模型字段 | 画布节点 / 数据 | 说明 |
+|---|---|---|
+| 顶层 `stage3d` | 总分镜节点下游一个 STAGE3D | `data.stage3d` 带 `states`，整场共用 |
+| `whiteModels[]` | 总分镜节点下游一个「白膜计划」VIDEO 节点 | 未录显示清单；空计划标 `skip` |
+| `storyboards[]` | 各组分镜节点（TEXT，`studioRole: storyboard`） | 带 `shots`/`render`/`from`/`to` |
+| `stateId + cameraId` | 导演台自动出站位图（IMAGE，连导演台） | 登记在总分镜 `data.stageShots` |
+| 站位图 | 派生视频节点的首帧参考 + 画布连线 | 按本组入点/出点（镜级点名优先） |
 
 ### 5.2 空间骨架（场景资产）
 
@@ -457,21 +502,26 @@ POST /api/skills/import
 
 ## 附录 B：skill 执行版章节草案（可直接粘贴）
 
-### B.1 `storyboard.md` 新增 §21「机器产出契约」
+### B.1 `storyboard.md` 新增 §21「机器产出契约（v3）」
 
 ```md
-## 21. 机器产出契约
+## 21. 机器产出契约（v3）
 
 只输出一个 JSON 代码块，不夹带 Markdown 表格、说明或分析过程。字段名固定，缺失填 null，数值保留 1–2 位小数，坐标单位米。
 
 ### 21.1 总结构
-{ "scene", "layout", "storyboards": [{ "no", "duration", "shots", "stage3d", "render" }] }
+{ "scene", "layout", "stage3d": { "objects", "states", "shots", "camera" },
+  "storyboards": [{ "no", "name", "duration", "from", "to", "shots", "render" }],
+  "whiteModels": [{ "storyboard", "shots", "purpose" }] }
+
+导演台只在顶层出现一次；分镜组用 stateId + cameraId 指定入点/出点。
 
 ### 21.2 九项 → JSON
 镜号→shots[].no；时长→duration / render.shots[].holdMs；
 景别→shotSize + fov；构图/画面位置→frame；画面内容→description；
-人物状态与动作→action + objects[].pose；台词→dialogue；
-环境与声音→scene.environment + sound；镜头运动→render.shots[].from/to。
+人物状态与动作→action + states[].people[].pose；台词→dialogue；
+环境与声音→scene.environment + sound；镜头运动→render.shots[].from/to；
+站位展开描述→shots[].videoPrompt（不写编号）。
 
 ### 21.3 景别与机位
 大特写 16–18°/0.6–0.8m；特写 22–26°/1.2–1.5m；近景 28–32°/2.0–2.4m；
@@ -482,9 +532,11 @@ POST /api/skills/import
 摇 target 绕主体 ±20–40°；移 position 侧移 1–2m；升降 position.y ±0.5–1m；
 环绕 position 绕主体 60–90°；变焦 position 不变、FOV±10°。
 
-### 21.5 空间
-人物位置只写语义方位 { anchor, side, dist, facing }；
+### 21.5 空间与走位
+layout.people 写语义方位 { anchor, side, dist, facing }；
+stage3d.states[].people 写绝对坐标 position + rotation（弧度），直接摆进导演台；
 同场所有镜头共享同一坐标，换机位不改人物位置；
+连续剪辑 A.to.stateId === B.from.stateId；换机位只换 cameraId；
 场景图存在时以图为准，冲突只改 JSON 不改分镜描述，并在 notes 标注。
 ```
 

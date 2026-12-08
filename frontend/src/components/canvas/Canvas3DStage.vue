@@ -315,6 +315,9 @@
     <footer class="d3-footer">
       <button type="button" class="d3-footbtn" @click="capture">截图到画布</button>
       <button type="button" class="d3-footbtn" :disabled="!shots.length" @click="captureAll">全部机位截图</button>
+      <button type="button" class="d3-footbtn" :disabled="!states.length" @click="captureStates">
+        站位图
+      </button>
       <button type="button" class="d3-footbtn" @click="capture12Views">12 视角</button>
       <button type="button" class="d3-footbtn" :disabled="recording || shots.length < 2" @click="recordPreview">
         {{ recording ? '录制中…' : '预演视频' }}
@@ -348,7 +351,7 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js'
 import { agentApi, assetApi } from '@/api'
 import { ElMessage } from 'element-plus'
-import type { RenderCamera, RenderScript, Stage3DData } from './actions'
+import type { RenderCamera, RenderScript, Stage3DData, Stage3DState, Stage3DStatePerson } from './actions'
 import { Camera, Collection, Grid, Picture, Setting, Upload, User, VideoCamera } from '@element-plus/icons-vue'
 
 const props = defineProps<{
@@ -361,6 +364,10 @@ const props = defineProps<{
   script?: RenderScript | null
   /** 打开即按 script 自动录制（工作流用），录完把整场视频与每镜首帧回传画布 */
   autoRecord?: boolean
+  /** 打开即按 stateShots 自动出站位图（工作流用）：导演台派生站位参考图 */
+  autoStates?: boolean
+  /** 需要出站位图的组合：stateId + cameraId（不传则按全部状态 × 全部机位） */
+  stateShots?: Array<{ stateId: string; cameraId: string }> | null
   /** 上传 3D 模型时挂到哪个项目下 */
   projectId?: number
 }>()
@@ -368,7 +375,18 @@ const props = defineProps<{
 const emit = defineEmits<{
   (event: 'close'): void
   // 白膜录制会自动带上 shotNo + purpose，父组件据此把首帧收进 whiteModel（而不是每张都建节点）
-  (event: 'capture', payload: { blob: Blob; name: string; shotNo?: number; purpose?: 'white-model' }): void
+  (event: 'capture', payload: {
+    blob: Blob
+    name: string
+    shotNo?: number
+    /** 组号-镜号（v3 白膜跨组录制时用） */
+    shotLabel?: string
+    purpose?: 'white-model' | 'stage-state'
+    /** 站位图：哪个走位状态 */
+    stateId?: string
+    /** 站位图：哪个机位 */
+    cameraId?: string
+  }): void
   (event: 'capture-video', payload: { blob: Blob; name: string; purpose?: 'white-model' }): void
   (event: 'save', payload: Stage3DData): void
 }>()
@@ -685,6 +703,8 @@ interface ShotDef {
 
 const shots = ref<ShotDef[]>([])
 const recording = ref(false)
+/** 整场走位状态池（v3 契约）：从导演台节点带进来，只读；用来出站位图。 */
+const states = computed(() => props.initial?.states ?? [])
 const shotKey = () => `soartv.3d.shots.${props.canvasId ?? 'local'}`
 
 function loadShots() {
@@ -2814,6 +2834,8 @@ function serializeStage(): Stage3DData {
   return {
     objects: objects.map((object) => serializeObject(object)),
     shots: shots.value.map((shot) => ({ ...shot })),
+    // 走位状态池由分镜模型产出、导演台只负责按它出图：保存时原样带回，不能被编辑动作抹掉
+    ...(props.initial?.states?.length ? { states: JSON.parse(JSON.stringify(props.initial.states)) } : {}),
     camera: {
       position: [cameraRig.position.x, cameraRig.position.y, cameraRig.position.z] as [number, number, number],
       target: [cameraRig.target.x, cameraRig.target.y, cameraRig.target.z] as [number, number, number],
@@ -3259,8 +3281,9 @@ async function recordScript(script = props.script) {
     recorder.onstop = () => resolve(new Blob(chunks, { type: recorder.mimeType }))
   })
   try {
-    // 1. 每镜首帧：先逐镜摆好机位截图，画面里不带手柄与辅助线
+    // 1. 每镜首帧：先按该镜的走位状态摆人、摆机位，再截图（画面里不带手柄与辅助线）
     for (const item of list) {
+      applyShotState(item.stateId)
       placeCamera(item.from)
       const blob = renderShotBlob(`镜头${String(item.no).padStart(2, '0')}`, currentRatio())
       if (blob) {
@@ -3268,6 +3291,7 @@ async function recordScript(script = props.script) {
           blob,
           name: `镜头${String(item.no).padStart(2, '0')} 首帧.png`,
           shotNo: item.no,
+          shotLabel: item.label,
           purpose: 'white-model'
         })
       }
@@ -3278,6 +3302,7 @@ async function recordScript(script = props.script) {
     const durations = list.map((item) => Math.max(200, item.holdMs))
     const total = durations.reduce((sum, item) => sum + item, 0)
     const start = performance.now()
+    let currentStateId = ''
     recorder.start()
     await new Promise<void>((resolve) => {
       const timer = setInterval(() => {
@@ -3292,6 +3317,12 @@ async function recordScript(script = props.script) {
             break
           }
           acc += durations[i]
+        }
+        // 切镜时把人物摆到该镜的走位状态（白膜按镜分段，人物瞬移是预期内的）
+        const stateId = list[index].stateId ?? ''
+        if (stateId && stateId !== currentStateId) {
+          currentStateId = stateId
+          applyShotState(stateId)
         }
         const t = easeInOut(Math.min(1, Math.max(0, local)))
         const from = list[index].from
@@ -3330,13 +3361,19 @@ async function recordScript(script = props.script) {
   }
 }
 
-/** 工作流打开时自动开录：等场景恢复与首帧渲染完成再开始，避免录到空场景。 */
-async function maybeAutoRecord() {
-  if (!props.autoRecord || !props.script?.shots?.length) {
+/** 工作流打开时自动开跑：先出站位图（导演台派生），再录白膜。等场景恢复与首帧渲染完成，避免录到空场景。 */
+async function maybeAutoFlow() {
+  if (!props.autoStates && !props.autoRecord) {
     return
   }
   await new Promise((resolve) => setTimeout(resolve, 800))
-  await recordScript()
+  if (props.autoStates) {
+    captureStates()
+  }
+  if (props.autoRecord && props.script?.shots?.length) {
+    resetToBase()
+    await recordScript()
+  }
 }
 
 /** 用机位相机渲染一帧，返回 PNG Blob。 */
@@ -3454,6 +3491,125 @@ function captureAll() {
   }
 }
 
+/** 把一个人物摆到状态坐标；姿势变了就重建骨骼（保留朝向/缩放/颜色）。 */
+function placePerson(object: THREE.Object3D, item: Stage3DStatePerson) {
+  const meta = (object.userData.stage3d ?? {}) as Record<string, unknown>
+  object.position.set(...item.position)
+  object.rotation.set(...item.rotation)
+  const pose = String(item.pose ?? meta.pose ?? 'stand')
+  if (pose === String(meta.pose ?? 'stand')) {
+    return
+  }
+  const replacement = createPersonV2(
+    meta.gender === 'female' ? 'female' : 'male',
+    new THREE.Color(String(meta.color ?? '#8b8f98')).getHex(),
+    pose as PersonPose,
+    meta.rot ? (JSON.parse(JSON.stringify(meta.rot)) as PersonRot) : undefined,
+    (meta.build ?? 'standard') as PersonBuild
+  )
+  replacement.position.copy(object.position)
+  replacement.rotation.copy(object.rotation)
+  replacement.scale.copy(object.scale)
+  replacement.userData.stage3d = { ...meta, pose }
+  const index = objects.indexOf(object)
+  scene?.remove(object)
+  if (index >= 0) {
+    objects.splice(index, 1, replacement)
+  } else {
+    objects.push(replacement)
+  }
+  scene?.add(replacement)
+}
+
+/**
+ * 应用一个走位状态：state 点名的人摆到坐标/朝向/姿势，没点名的人回基准位。
+ * 基准位来自导演台节点里的 objects（整场开场摆位），保证状态之间不残留。
+ */
+function applyState(state: Stage3DState) {
+  const byName = new Map(state.people.map((item) => [item.name, item]))
+  const base = props.initial?.objects ?? []
+  for (const object of [...objects]) {
+    if (object.userData.stage3d?.kind !== 'person') {
+      continue
+    }
+    const name = String(object.userData.stage3d?.name ?? '')
+    const next = byName.get(name)
+    if (next) {
+      placePerson(object, next)
+      continue
+    }
+    const item = base.find((row) => row.kind === 'person' && String(row.name ?? '') === name)
+    if (item) {
+      placePerson(object, { name, position: item.position, rotation: item.rotation, pose: item.pose })
+    }
+  }
+}
+
+/**
+ * 站位图：按 stateId + cameraId 逐张出图（人摆进状态，机位换成指定机位）。
+ * 只出分镜组引用到的组合；没传 stateShots 时出全部状态 × 全部机位。
+ */
+function captureStates() {
+  if (!states.value.length || !shots.value.length) {
+    ElMessage.warning('没有站位池或机位：先让分镜模型产出 stage3d.states / shots')
+    return
+  }
+  const wanted = props.stateShots?.length
+    ? props.stateShots
+    : states.value.flatMap((state) => shots.value.map((shot) => ({ stateId: state.id, cameraId: shot.id })))
+  const stateById = new Map(states.value.map((item) => [item.id, item]))
+  let count = 0
+  for (const combo of wanted) {
+    const state = stateById.get(combo.stateId)
+    const camera = shots.value.find((item) => item.id === combo.cameraId)
+    if (!state || !camera) {
+      continue
+    }
+    applyState(state)
+    applyShot(camera)
+    const blob = renderShotBlob(`站位 ${state.id} · ${camera.name}`, currentRatio())
+    if (blob) {
+      emit('capture', {
+        blob,
+        name: `站位 ${state.id} · ${camera.name}.png`,
+        purpose: 'stage-state',
+        stateId: state.id,
+        cameraId: camera.id
+      })
+      count += 1
+    }
+  }
+  // 出完回到整场基准摆位：白膜录制与人工微调都从开场状态继续
+  resetToBase()
+  ElMessage.success(`站位图已出 ${count} 张`)
+}
+
+/** 按镜头带的状态编号摆人；没有状态或找不到就保持现状。 */
+function applyShotState(stateId?: string) {
+  if (!stateId) {
+    return
+  }
+  const state = states.value.find((item) => item.id === stateId)
+  if (state) {
+    applyState(state)
+  }
+}
+
+/** 回到整场基准摆位（导演台 objects 的初始站位）。 */
+function resetToBase() {
+  const base = props.initial?.objects ?? []
+  for (const object of [...objects]) {
+    if (object.userData.stage3d?.kind !== 'person') {
+      continue
+    }
+    const name = String(object.userData.stage3d?.name ?? '')
+    const item = base.find((row) => row.kind === 'person' && String(row.name ?? '') === name)
+    if (item) {
+      placePerson(object, { name, position: item.position, rotation: item.rotation, pose: item.pose })
+    }
+  }
+}
+
 /** 快捷键（LibTV 同款）：1 正面 / 7 俯视 / 0 重置视角 / Del 删除 / Ctrl+Z 撤销 / Ctrl+D 复制。 */
 function onKeyDown(event: KeyboardEvent) {
   const tag = (event.target as HTMLElement | null)?.tagName?.toLowerCase()
@@ -3535,10 +3691,10 @@ onMounted(() => {
     }
   })()
   if (props.initial) {
-    void restoreStage(props.initial).then(() => maybeAutoRecord())
+    void restoreStage(props.initial).then(() => maybeAutoFlow())
   } else {
     loadShots()
-    void maybeAutoRecord()
+    void maybeAutoFlow()
   }
 })
 
