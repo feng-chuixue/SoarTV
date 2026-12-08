@@ -1,5 +1,5 @@
 {
-  "version": "2.2.317",
-  "notes": "分镜：补回原版镜头行编译格式（景别/机位、人物、动作、台词原文、音效），台词为每镜必填项",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.317.zip"
+  "version": "2.2.318",
+  "notes": "分镜 skill 整节补回原版视频提示词编译规则：分段、承接、镜头行格式（含台词原文与音效）、保持一致、禁止项；不再零散打补丁",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.318.zip"
 }
