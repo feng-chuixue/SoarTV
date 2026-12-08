@@ -1968,7 +1968,14 @@ function createPersonModel(gender: 'male' | 'female', color: number, pose: Perso
   const bodyGroup = new THREE.Group()
   group.add(bodyGroup)
   const clone = SkeletonUtils.clone(personTemplate!)
-  const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0.05 })
+  // 导演台灯光偏暗：纯 color 会压成黑灰，加一点同色自发光让角色可辨认
+  const baseColor = new THREE.Color(color)
+  const mat = new THREE.MeshStandardMaterial({
+    color,
+    roughness: 0.8,
+    metalness: 0.05,
+    emissive: baseColor.clone().multiplyScalar(0.28)
+  })
   clone.traverse((child) => {
     const mesh = child as THREE.Mesh
     if (mesh.isMesh) {
@@ -2870,13 +2877,8 @@ function personColor(name = ''): string {
 }
 
 function buildObject(item: Stage3DData['objects'][number]): THREE.Object3D | null {
-  const greyDefaults = ['#6a7080', '#8b8f98', '#6f7682']
-  const color =
-    item.kind === 'person'
-      ? item.color && !greyDefaults.includes(String(item.color).toLowerCase())
-        ? item.color
-        : personColor(item.name ?? '')
-      : item.color || '#8b8f98'
+  // 人物不采用模型给的灰：一律按角色名分配可区分色
+  const color = item.kind === 'person' ? personColor(item.name ?? '') : item.color || '#8b8f98'
   const hex = new THREE.Color(color).getHex()
   let object: THREE.Object3D | null = null
   if (item.kind === 'person') {

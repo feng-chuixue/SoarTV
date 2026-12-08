@@ -1,5 +1,5 @@
 {
-  "version": "2.2.322",
-  "notes": "每组最多两张站位参考图（入点/出点，远景全景）；跨组衔接必须参考上一组结束的同一张站位图",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.322.zip"
+  "version": "2.2.323",
+  "notes": "导演台人物按角色名分配颜色并加同色自发光，暗场也能区分；不再采用模型给的灰色",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.323.zip"
 }
