@@ -1,5 +1,5 @@
 {
-  "version": "2.2.311",
-  "notes": "分镜：一场可多个导演台（换空间/站位断点分台）；按「场1」拆板；每个站位登记全景/中景机位；去掉 notes/角色图/场景要素；导演台机位视角与选中对象修复",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.311.zip"
+  "version": "2.2.312",
+  "notes": "参考素材对照带用途说明（场景只取空间、角色只取形象、音频只取音色台词）；分镜按剧本自动引入角色与场景",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.312.zip"
 }

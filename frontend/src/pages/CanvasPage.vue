@@ -5564,6 +5564,19 @@ function collectContext(nodeId: string) {
   // 技能节点上的「补充本次任务要求」也要进请求：以前写了不生效，只在界面上看着像生效。
   // 资产图连着剧本技能节点，但剧本全文不能进图片提示词：只连链路，不搬正文
   const isStudioAsset = ['char', 'scene', 'prop'].includes(String(node.data.studioRole ?? ''))
+  /** 参考素材用途：场景只取空间，角色只取形象，音频只取音色与台词 */
+  const usageOf = (role: string, name: string, type?: string) => {
+    if (type === 'AUDIO') {
+      return `仅用于${name || '该角色'}的音色与指定台词`
+    }
+    if (role === 'scene') {
+      return '仅采用空间布局、建筑与光线，不采用图中人物'
+    }
+    if (role === 'char') {
+      return `仅控制${name || '该角色'}的五官、发型与面部比例；不得将身份、面部特征、体型或轮廓转移到场景中任何其他人物身上`
+    }
+    return undefined
+  }
   // 只有分镜文本板用 storyboardRequest；分镜组现在是视频卡，走自己的 prompt
   const storyboardText =
     String(node.data.studioRole ?? '') === 'storyboard' && node.data.type === 'TEXT'
@@ -5598,11 +5611,32 @@ function collectContext(nodeId: string) {
     const wanted = node.data.type === 'SCRIPT' || storyboardText
       ? ['IMAGE']
       : ['IMAGE', 'VIDEO', 'AUDIO']
+    const refOf = (item: any) => ({
+      url: item.data.url as string,
+      type: item.data.type,
+      name: String(item.data.title || ''),
+      usage: usageOf(String(item.data.studioRole ?? ''), String(item.data.title || ''), item.data.type)
+    })
     const linked = directUpstreamNodes(nodeId)
       .filter((item) => wanted.includes(item.data.type) && item.data.url)
-      // 分镜只要场景图：角色三视图不提交（人物形象交给后续出片参考图）
-      .filter((item) => !storyboardText || String(item.data.studioRole ?? '') !== 'char')
-      .map((item) => ({ url: item.data.url as string, type: item.data.type, name: item.data.title || '' }))
+      .map(refOf)
+    // 分镜按剧本引入角色与场景：标题里的名字出现在剧本里才带上，不无差别塞图
+    if (storyboardText) {
+      const script = String(node.data.storyboardRequest ?? node.data.text ?? '')
+      for (const item of nodes.value) {
+        const role = String(item.data?.studioRole ?? '')
+        if (item.data?.type !== 'IMAGE' || !item.data?.url || !['char', 'scene'].includes(role)) {
+          continue
+        }
+        const name = String(item.data?.title ?? '').replace(/^[^·]*·\s*/, '').trim()
+        if (name && script.includes(name)) {
+          const ref = refOf(item)
+          if (!linked.some((entry) => entry.url === ref.url)) {
+            linked.push(ref)
+          }
+        }
+      }
+    }
     if (linked.length) {
       const merged = new Map<string, { url: string; type?: string; name?: string }>()
       for (const item of (params.references as Array<{ url?: string; type?: string; name?: string }>) ?? []) {
@@ -5622,7 +5656,12 @@ function collectContext(nodeId: string) {
   // 补一段【参考素材对照】，模型按编号认素材，改名/同名/顺序变化都不会串。
   // 提交前只拦「有地址但地址本身不可用」（例如 blob: 这种前端临时地址）：
   // 有地址却取不到文件（本地缺失 / 云端 404）由后端提交前校验并阻断，列表保持原样。
-  const refs = (params.references as Array<{ url?: string; name?: string; type?: string }> | undefined) ?? []
+  const refs = (params.references as Array<{
+    url?: string
+    name?: string
+    type?: string
+    usage?: string
+  }> | undefined) ?? []
   const badScheme = refs.find((item) => {
     const url = String(item?.url ?? '').trim()
     return !!url && !/^(https?:\/\/|data:|\/files\/|\/uploads\/)/i.test(url)
@@ -5632,16 +5671,41 @@ function collectContext(nodeId: string) {
   }
   let prompt = promptParts.join('\n')
   if (Array.isArray(params.references)) {
-    const refs = params.references as Array<{ id?: string; url: string; type?: string; name?: string }>
+    const refs = params.references as Array<{
+      id?: string
+      url: string
+      type?: string
+      name?: string
+      usage?: string
+    }>
     prompt = rescueMentionedReferences(prompt, refs)
-    const compiled = compilePromptReferences(prompt, refs)
+    const nodeByUrl = new Map(
+      nodes.value.filter((item) => item.data?.url).map((item) => [String(item.data.url), item])
+    )
+    const refsWithUsage = refs.map((item) => {
+      if (item.usage) {
+        return item
+      }
+      const source = nodeByUrl.get(String(item.url))
+      return {
+        ...item,
+        usage:
+          usageOf(
+            String(source?.data?.studioRole ?? ''),
+            String(item.name ?? ''),
+            item.type
+          ) ?? undefined
+      }
+    })
+    const compiled = compilePromptReferences(prompt, refsWithUsage)
     if (compiled.errors.length) {
       throw new Error(compiled.errors[0])
     }
     if (compiled.warnings.length) {
       ElMessage.warning(compiled.warnings[0])
     }
-    params.references = compiled.references
+    // usage 只用于拼对照段，不提交给上游
+    params.references = compiled.references.map(({ id, url, type, name }) => ({ id, url, type, name }))
     prompt = compiled.legend ? `${compiled.legend}\n\n${compiled.prompt}` : compiled.prompt
   }
   // 资产图自己就带着技能拆出来的提示词，不再把「场景与资产」方法套到单张图上

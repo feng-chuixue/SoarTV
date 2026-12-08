@@ -21,6 +21,8 @@ export interface ReferenceItemFull {
   url: string
   type?: string
   name?: string
+  /** 这张素材只准用于什么（用途说明会写进对照段，避免人物/场景串用） */
+  usage?: string
 }
 
 export interface CompileResult {
@@ -170,7 +172,8 @@ export function compilePromptReferences(
 
   const legendLines = ordered.map((item) => {
     const name = String(item.name ?? '').trim()
-    return `${labels.get(keyOf(item))} = ${name || '未命名素材'}`
+    const usage = String(item.usage ?? '').trim()
+    return `${labels.get(keyOf(item))} = ${name || '未命名素材'}${usage ? `（${usage}）` : ''}`
   })
   const legend = legendLines.length ? `【参考素材对照】\n${legendLines.join('\n')}` : ''
 
