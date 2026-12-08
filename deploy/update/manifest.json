@@ -1,5 +1,5 @@
 {
-  "version": "2.2.328",
-  "notes": "生成时把【参考素材对照】写回节点提示词，可直接核对参考有没有引错",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.328.zip"
+  "version": "2.2.329",
+  "notes": "站位图以「仅用于人物站位与空间关系参考」进入参考对照，视频生成时能看到用途",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.329.zip"
 }

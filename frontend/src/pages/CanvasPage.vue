@@ -5575,6 +5575,9 @@ function collectContext(nodeId: string) {
     if (role === 'char') {
       return `仅控制${name || '该角色'}的五官、发型与面部比例；不得将身份、面部特征、体型或轮廓转移到场景中任何其他人物身上`
     }
+    if (role === 'stageref') {
+      return '仅用于人物站位与空间关系参考，不采用图中人物长相与服装'
+    }
     return undefined
   }
   // 只有分镜文本板用 storyboardRequest；分镜组现在是视频卡，走自己的 prompt
