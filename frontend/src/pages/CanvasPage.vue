@@ -5706,7 +5706,14 @@ function collectContext(nodeId: string) {
     }
     // usage 只用于拼对照段，不提交给上游
     params.references = compiled.references.map(({ id, url, type, name }) => ({ id, url, type, name }))
-    prompt = compiled.legend ? `${compiled.legend}\n\n${compiled.prompt}` : compiled.prompt
+    const hasLegend = prompt.includes('【参考素材对照】')
+    prompt = compiled.legend && !hasLegend
+      ? `${compiled.legend}\n\n${compiled.prompt}`
+      : compiled.prompt
+    // 参考素材对照要能在节点提示词里看到，才能核对有没有引错；只写一次，避免重复
+    if (compiled.legend && !hasLegend && node.data.type !== 'TEXT') {
+      node.data.prompt = prompt
+    }
   }
   // 资产图自己就带着技能拆出来的提示词，不再把「场景与资产」方法套到单张图上
   const skillId = isStudioAsset ? null : (node.data.skillId ?? skillNode?.data.skillId ?? null)
