@@ -5910,28 +5910,6 @@ function applyResult(node: any, job: JobView) {
   loadJobs()
 }
 
-/** 按当前档位累计时长：一组不超过 15/30 秒，就是一个分镜文本节点。 */
-function groupStoryboardShots(shots: ShotRow[]): ShotRow[][] {
-  const limit = studioShotBand.value === '24-30' ? 30 : 15
-  const groups: ShotRow[][] = []
-  let current: ShotRow[] = []
-  let total = 0
-  for (const shot of shots) {
-    const duration = Math.max(1, Number(shot.duration) || 5)
-    if (current.length && total + duration > limit) {
-      groups.push(current)
-      current = []
-      total = 0
-    }
-    current.push(shot)
-    total += duration
-  }
-  if (current.length) {
-    groups.push(current)
-  }
-  return groups
-}
-
 /**
  * 分镜提示词按 §18 编译：一行一个镜头（起–止秒），不出现九项字段名；
  * 段末带【保持一致】与【禁止项】，显示在底部提示词框。
@@ -6060,24 +6038,17 @@ function applyStoryboardGroups(node: any, parsed: StoryboardOutput) {
     notify('分镜结果里没解析到镜头表：打开节点可看模型全文', 'error')
     return
   }
-  // 新契约直接给 storyboards[]；旧契约没有分镜层级，才按档位累计兜底
+  // 分镜分组只认模型输出的 storyboards[]。旧扁平契约没有分镜层级，不再由前端按秒数猜组：
+  // 整场作为一个文本节点；要让一场多分镜，模型必须按契约输出 storyboards[]。
   const groups: StoryboardGroup[] = parsed.groups.length
     ? parsed.groups
-    : groupStoryboardShots(parsed.shots).map((shots, index) => {
-        const shotNos = new Set(shots.map((shot) => Number(shot.no)))
-        const shotIndexes = new Set(shots.map((shot) => parsed.shots.indexOf(shot)))
-        return {
-          no: index + 1,
-          duration: shots.reduce((sum, shot) => sum + Math.max(1, Number(shot.duration) || 5), 0),
-          shots,
-          stage3d: parsed.stage3d
-            ? { ...parsed.stage3d, shots: (parsed.stage3d.shots ?? []).filter((_, i) => shotIndexes.has(i)) }
-            : null,
-          render: parsed.render
-            ? { ...parsed.render, shots: (parsed.render.shots ?? []).filter((shot) => shotNos.has(Number(shot.no))) }
-            : null
-        }
-      })
+    : [{
+        no: 1,
+        duration: parsed.shots.reduce((sum, shot) => sum + Math.max(1, Number(shot.duration) || 5), 0),
+        shots: parsed.shots,
+        stage3d: parsed.stage3d,
+        render: parsed.render
+      }]
   const boardKey = String(node.data.boardKey ?? '')
   const siblings = nodes.value
     .filter(
@@ -9006,7 +8977,7 @@ function studioShotBandHint(): string {
   if (!rules.length) {
     return ''
   }
-  return `\n${rules.join('\n')}\n用户已选定档位，不要询问；信息不足时按最合理方案继续，把推断写进 notes；直接按 v2 契约输出一个 JSON 代码块。`
+  return `\n${rules.join('\n')}\n用户已选定档位，不要询问；信息不足时按最合理方案继续，把推断写进 notes；直接按 v2 契约输出一个 JSON 代码块。必须输出 storyboards 数组，每个分镜一个元素（元素内放本分镜的 shots/stage3d/render）；不要用顶层扁平 shots。`
 }
 
 /** 技能 §10 要求生成前问档位：每次点生成都弹窗，上次的选择预选好。批量只在入口弹一次。 */
