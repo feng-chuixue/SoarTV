@@ -42,6 +42,11 @@ public class EstimateService {
     private final RestClient restClient;
     /** IOOAI 这类插件模型：价格直接读插件模型目录（实时源站），不再用本地粗估。 */
     private final PluginService pluginService;
+    /** BeefTV 模型目录带 video_pricing（元/秒，按分辨率档）；缓存 5 分钟，避免每次估价都拉一次。 */
+    private final java.util.concurrent.ConcurrentHashMap<String, BeeTvCatalogCache> beeTvCatalogCache =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private record BeeTvCatalogCache(JsonNode body, long at) {}
 
     public EstimateService(ModelEntryMapper entryMapper, ModelChannelMapper channelMapper,
                            CryptoService cryptoService, RestClient restClient, PluginService pluginService) {
@@ -90,6 +95,18 @@ public class EstimateService {
                 } catch (Exception e) {
                     log.warn("服务商估价失败 model={} err={}", key, e.getMessage());
                 }
+            }
+        }
+        // BeefTV 的模型目录自带 video_pricing（元/秒，按 480p/720p/1080p 分档）：
+        // 新上架的视频模型不用再往本地表里硬编码价格，按目录实时价估。
+        if ("VIDEO".equals(capability) && channel != null && isBeeftv(channel.getBaseUrl())) {
+            String resolution = firstText(params, "resolution", "quality", "size");
+            Double rate = beeTvCatalogVideoRate(channel, key, resolution);
+            if (rate != null) {
+                double seconds = Math.max(1, doubleOf(params.get("duration"), 5));
+                int count = Math.max(1, intOf(params.get("count"), 1));
+                return new ModelDtos.EstimateResult(round(seconds * count * rate), "BeefTV 目录价", "provider",
+                        "按 BeefTV 模型目录的每秒价 × " + seconds + "s × " + count);
             }
         }
         // 插件模型（IOOAI 等）：价格按插件模型目录的按次/按秒报价算，避免本地粗估把
@@ -181,6 +198,58 @@ public class EstimateService {
             }
         }
         return null;
+    }
+
+    private boolean isBeeftv(String baseUrl) {
+        return baseUrl != null && baseUrl.contains("beeftv");
+    }
+
+    /** BeefTV 目录价：/models 的 video_pricing.rates[tier].output，元/秒。 */
+    private Double beeTvCatalogVideoRate(ModelChannel channel, String modelKey, String rawResolution) {
+        JsonNode body = beeTvCatalog(channel);
+        if (body == null) {
+            return null;
+        }
+        String resolution = rawResolution == null ? "" : rawResolution.toLowerCase(Locale.ROOT);
+        String tier = resolution.contains("480") ? "480p"
+                : resolution.contains("720") ? "720p" : "1080p";
+        for (JsonNode node : body.path("data")) {
+            if (!modelKey.equals(node.path("id").asText())) {
+                continue;
+            }
+            JsonNode rate = node.path("video_pricing").path("rates").path(tier);
+            if (rate.isMissingNode()) {
+                return null;
+            }
+            for (String field : new String[]{"output", "reference_video"}) {
+                JsonNode price = rate.path(field);
+                if (price.isNumber()) {
+                    return price.asDouble();
+                }
+            }
+            return null;
+        }
+        return null;
+    }
+
+    private JsonNode beeTvCatalog(ModelChannel channel) {
+        String base = channel.getBaseUrl();
+        long now = System.currentTimeMillis();
+        BeeTvCatalogCache cached = beeTvCatalogCache.get(base);
+        if (cached != null && now - cached.at() < 5 * 60 * 1000) {
+            return cached.body();
+        }
+        try {
+            JsonNode body = restClient.get()
+                    .uri(ChannelUrl.join(base, "/models"))
+                    .retrieve()
+                    .body(JsonNode.class);
+            beeTvCatalogCache.put(base, new BeeTvCatalogCache(body, now));
+            return body;
+        } catch (Exception e) {
+            log.warn("读取 BeefTV 模型目录失败 base={} err={}", base, e.getMessage());
+            return cached == null ? null : cached.body();
+        }
     }
 
     /** BeefTV 价格页（beeftv.cn/console/pricing）的视频单价：元/秒，按分辨率取档。 */
