@@ -1022,8 +1022,7 @@ function init() {
       if (!label) {
         continue
       }
-      // 机位视角里名字浮标会挡住别人，只在导演视角显示
-      label.visible = viewMode.value === 'director' && object.visible
+      label.visible = object.visible
       const p = new THREE.Vector3()
       object.getWorldPosition(p)
       label.position.set(p.x, p.y + 2.05, p.z)
@@ -1332,19 +1331,27 @@ function updateBoneVisuals() {
 
 /** 选中人物时按需显示骨骼（粗线 + 关节球，不受模型遮挡）。 */
 /** 生成文字标签 Sprite（相机图标/机位名）。 */
-function makeLabelSprite(text: string, color = '#ffb020'): THREE.Sprite {
+function makeLabelSprite(text: string, color = '#ffb020', bg: string | null = 'rgba(20,22,28,0.85)'): THREE.Sprite {
   const canvas = document.createElement('canvas')
   canvas.width = 512
   canvas.height = 128
   const ctx = canvas.getContext('2d')!
-  ctx.fillStyle = 'rgba(20,22,28,0.85)'
-  ctx.beginPath()
-  ctx.roundRect(0, 20, 512, 88, 20)
-  ctx.fill()
-  ctx.fillStyle = color
+  if (bg) {
+    ctx.fillStyle = bg
+    ctx.beginPath()
+    ctx.roundRect(0, 20, 512, 88, 20)
+    ctx.fill()
+  }
   ctx.font = 'bold 44px system-ui, -apple-system, sans-serif'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
+  // 无底色时加黑描边，亮场景也看得清，又不挡别人
+  if (!bg) {
+    ctx.lineWidth = 8
+    ctx.strokeStyle = 'rgba(0,0,0,0.85)'
+    ctx.strokeText(text, 256, 64)
+  }
+  ctx.fillStyle = color
   ctx.fillText(text, 256, 64)
   const texture = new THREE.CanvasTexture(canvas)
   texture.colorSpace = THREE.SRGBColorSpace
@@ -2554,7 +2561,7 @@ function addObject(object: THREE.Object3D) {
   objects.push(object)
   scene.add(object)
   // 头顶名称浮标（取消选中后也能看到角色名字）
-  const label = makeLabelSprite(String(object.userData.stage3d?.name ?? ''), '#ffffff')
+  const label = makeLabelSprite(String(object.userData.stage3d?.name ?? ''), '#ffffff', null)
   label.scale.set(1.2, 0.3, 1)
   label.userData.isNameLabel = true
   scene.add(label)
@@ -2954,7 +2961,7 @@ function buildObject(item: Stage3DData['objects'][number]): THREE.Object3D | nul
   }
   // 从节点恢复的角色也要有头顶名字浮标（原来只有手动新建的才有）
   if (item.kind === 'person') {
-    const label = makeLabelSprite(String(item.name ?? '角色'), '#ffffff')
+    const label = makeLabelSprite(String(item.name ?? '角色'), '#ffffff', null)
     label.scale.set(1.2, 0.3, 1)
     label.userData.isNameLabel = true
     scene?.add(label)

@@ -1,5 +1,5 @@
 {
-  "version": "2.2.356",
-  "notes": "机位视角隐藏角色名字浮标，避免挡住别的角色",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.356.zip"
+  "version": "2.2.357",
+  "notes": "机位视角恢复显示角色名：去掉底色块、改黑描边，不挡别人",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.357.zip"
 }
