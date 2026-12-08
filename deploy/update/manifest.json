@@ -1,5 +1,5 @@
 {
-  "version": "2.2.346",
-  "notes": "白膜录制按 tracks 的 pose 驱动骨骼，位移自动 walk；skill 要求 pose 写动作语义",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.346.zip"
+  "version": "2.2.347",
+  "notes": "站位图 imagePrompt 改回必填：每个入/出点状态都要写整场站位描述，不再因没有远景镜头跳过",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.347.zip"
 }
