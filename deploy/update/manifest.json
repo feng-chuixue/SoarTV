@@ -1,5 +1,5 @@
 {
-  "version": "2.2.301",
-  "notes": "视频估价改读 BeefTV 模型目录的每秒价，happywan 480P 45s 应为 10.80",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.301.zip"
+  "version": "2.2.302",
+  "notes": "BeefTV 视频时长档位读模型目录，happywan 2-45s 不再夹成 15s",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.302.zip"
 }

@@ -37,6 +37,11 @@ public class ModelOptionsService {
     private volatile long cachedAt;
     /** 目录刷新中标记：刷新放后台，生成请求只读缓存，绝不被网络拖住。 */
     private final AtomicBoolean refreshing = new AtomicBoolean(false);
+    /** BeefTV 公开模型目录：video_capabilities 里带真实比例 / 分辨率 / 时长档位。 */
+    private static final String BEEFTV_BASE = "https://beeftv.app/v1";
+    private static final long BEEFTV_CACHE_TTL_MS = 5 * 60 * 1000L;
+    private volatile JsonNode beeftvCatalog;
+    private volatile long beeftvCatalogAt;
 
     public ModelOptionsService(RestClient restClient, PluginService pluginService) {
         this.restClient = restClient;
@@ -55,6 +60,12 @@ public class ModelOptionsService {
         ModelDtos.ModelOptions pluginOptions = pluginOptions(key, cap);
         if (pluginOptions != null) {
             return pluginOptions;
+        }
+        // BeefTV 的模型目录自带 video_capabilities（比例 / 分辨率 / 时长 2—45s），
+        // 不回退通用 5—15s，否则 45s 会被前端夹成 15s。
+        ModelDtos.ModelOptions beefOptions = beeftvOptions(key, cap);
+        if (beefOptions != null) {
+            return beefOptions;
         }
         JsonNode catalog = catalog();
         if (catalog == null) {
@@ -78,6 +89,93 @@ public class ModelOptionsService {
         List<String> capabilities = stringList(model.path("capabilities"));
         return new ModelDtos.ModelOptions(key, "provider", ratios, qualities, durations,
                 modes, maxImages, capabilities);
+    }
+
+    private ModelDtos.ModelOptions beeftvOptions(String modelKey, String capability) {
+        if (!"VIDEO".equals(capability)) {
+            return null;
+        }
+        JsonNode body = beeftvCatalog();
+        if (body == null) {
+            return null;
+        }
+        for (JsonNode node : body.path("data")) {
+            if (!modelKey.equals(node.path("id").asText())) {
+                continue;
+            }
+            JsonNode video = node.path("video_capabilities");
+            if (video.isMissingNode() || video.isNull()) {
+                return null;
+            }
+            List<ModelDtos.OptionItem> ratios = optionsOfArray(video.path("ratios"), false);
+            List<ModelDtos.OptionItem> qualities = optionsOfArray(video.path("resolutions"), true);
+            List<ModelDtos.OptionItem> durations = durationValues(video.path("duration"));
+            if (ratios.isEmpty() && qualities.isEmpty() && durations.isEmpty()) {
+                return null;
+            }
+            return new ModelDtos.ModelOptions(modelKey, "provider", ratios, qualities, durations,
+                    List.of(), null, List.of("VIDEO"));
+        }
+        return null;
+    }
+
+    private List<ModelDtos.OptionItem> optionsOfArray(JsonNode array, boolean upper) {
+        List<ModelDtos.OptionItem> out = new ArrayList<>();
+        if (!array.isArray()) {
+            return out;
+        }
+        for (JsonNode item : array) {
+            String value = item.asText("").trim();
+            if (value.isEmpty()) {
+                continue;
+            }
+            String text = upper ? value.toUpperCase(Locale.ROOT) : value;
+            out.add(new ModelDtos.OptionItem(text, text, false, null));
+        }
+        return out;
+    }
+
+    /** duration 可能是枚举 values（含 -1 的自动档），也可能是 min/max/step 区间。 */
+    private List<ModelDtos.OptionItem> durationValues(JsonNode duration) {
+        List<ModelDtos.OptionItem> out = new ArrayList<>();
+        if (duration.isMissingNode() || duration.isNull()) {
+            return out;
+        }
+        if (duration.path("values").isArray()) {
+            for (JsonNode item : duration.path("values")) {
+                int value = item.asInt(0);
+                if (value > 0) {
+                    out.add(new ModelDtos.OptionItem(String.valueOf(value), value + "s", false, null));
+                }
+            }
+            return out;
+        }
+        int min = duration.path("min").asInt(0);
+        int max = duration.path("max").asInt(0);
+        int step = Math.max(1, duration.path("step").asInt(1));
+        for (int value = min; value > 0 && value <= max; value += step) {
+            out.add(new ModelDtos.OptionItem(String.valueOf(value), value + "s", false, null));
+        }
+        return out;
+    }
+
+    private JsonNode beeftvCatalog() {
+        long now = System.currentTimeMillis();
+        if (beeftvCatalog != null && now - beeftvCatalogAt < BEEFTV_CACHE_TTL_MS) {
+            return beeftvCatalog;
+        }
+        try {
+            JsonNode body = restClient.get()
+                    .uri(BEEFTV_BASE + "/models")
+                    .retrieve()
+                    .body(JsonNode.class);
+            beeftvCatalog = body;
+            beeftvCatalogAt = now;
+            return body;
+        } catch (Exception e) {
+            log.warn("读取 BeefTV 模型目录失败：{}", e.getMessage());
+            return beeftvCatalog;
+        }
     }
 
     /**
