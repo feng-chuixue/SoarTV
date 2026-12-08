@@ -6049,14 +6049,21 @@ async function regenerateWhiteModelScript() {
   const message = [
     `按下面的分镜组重新生成白膜录制轨迹，只输出 JSON，不要解释。`,
     `输出格式：{"tracks":[{"no":镜号,"holdMs":毫秒,"from":{"position":[x,y,z],"target":[x,y,z],"fov":角度},"to":{"position":[x,y,z],"target":[x,y,z],"fov":角度},"people":[{"name":"角色名","fromPosition":[x,y,z],"toPosition":[x,y,z],"pose":"stand"}]}]}`,
-    `要求：只给需要预演的镜号；机位与分镜一致；人物从起始位置到结束位置的真实位移；坐标单位米，人物原点在脚底。`,
+    `要求：只给需要预演的镜号；机位必须照抄下面每镜给出的 from/to，不要改；只补人物的 fromPosition/toPosition 与 pose；坐标单位米，人物原点在脚底。`,
     `分镜组：${String(group.data?.title ?? '')}`,
     ...(plan?.prompt ? [`原白膜执行单：${plan.prompt}`] : []),
-    `镜头表：`,
-    ...((group.data?.shots ?? []) as ShotRow[]).map(
-      (shot) =>
-        `${shot.label ?? shot.no} | ${shot.duration}s | ${shot.shotSize} | ${shot.videoPrompt || shot.description || ''}`
-    )
+    `镜头表（镜号 | 时长 | 景别 | 机位 from → to | 画面/动作）：`,
+    ...((group.data?.shots ?? []) as ShotRow[]).map((shot) => {
+      const renderShot = (group.data?.render as RenderScript | undefined)?.shots?.find(
+        (item) => Number(item.no) === Number(shot.no)
+      )
+      const camera = renderShot
+        ? `from ${JSON.stringify(renderShot.from)} → to ${JSON.stringify(renderShot.to)}`
+        : '无'
+      return `${shot.label ?? shot.no} | ${shot.duration}s | ${shot.shotSize} | ${camera} | ${
+        shot.videoPrompt || shot.description || ''
+      }`
+    })
   ].join('\n')
   try {
     const res = await agentApi.complete({

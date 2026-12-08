@@ -1,5 +1,5 @@
 {
-  "version": "2.2.337",
-  "notes": "导演台白膜面板加「重新生成白膜脚本」：按当前组镜头重出 tracks 并写回分镜",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.337.zip"
+  "version": "2.2.338",
+  "notes": "重生成白膜脚本时把每镜实际机位 from/to 一起发给模型，要求照抄机位只补人物轨迹",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.338.zip"
 }
