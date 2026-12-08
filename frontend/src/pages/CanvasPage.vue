@@ -6002,7 +6002,7 @@ function applyResult(node: any, job: JobView) {
  */
 function storyboardShotsText(
   shots: ShotRow[],
-  context: { notes?: string; aspect?: string } = {}
+  context: { notes?: string; aspect?: string; endState?: string } = {}
 ): string {
   // aspect 仅保留在签名里兼容调用点，提示词不再写「参数提示：本段共 N 秒」
   let cursor = 0
@@ -6016,11 +6016,16 @@ function storyboardShotsText(
     if (camera) {
       parts.push(`${camera}。`)
     }
-    if (shot.description) {
-      parts.push(shot.description)
-    }
-    if (shot.action && shot.action !== shot.description) {
-      parts.push(shot.action)
+    // skill 要求把站位展开写进 videoPrompt：有它就整段用，别再退化回 description
+    if (shot.videoPrompt) {
+      parts.push(shot.videoPrompt)
+    } else {
+      if (shot.description) {
+        parts.push(shot.description)
+      }
+      if (shot.action && shot.action !== shot.description) {
+        parts.push(shot.action)
+      }
     }
     if (shot.dialogue) {
       parts.push(`“${shot.dialogue}”`)
@@ -6033,7 +6038,10 @@ function storyboardShotsText(
   })
   // notes 是模型自述的推断说明，只留在节点数据里可查，不进最终视频提示词
   const consistency = [
-    '人物身份、服装、关键道具与场景图一致；空间方位沿用本场锚点，同场人物站位与朝向不漂移；上一镜结束状态延续到下一镜。'
+    '人物身份、服装、关键道具与场景图一致；空间方位沿用本场锚点。',
+    context.endState
+      ? `本段结束站位：${context.endState}；下一段开场必须从这里承接，不瞬移、不换人。`
+      : '上一镜结束时的站位（位置、朝向、手接触的道具）就是下一镜的起始站位，不瞬移、不换人。'
   ]
   return [
     ...lines,
@@ -6186,6 +6194,28 @@ function applyStoryboardGroups(node: any, parsed: StoryboardOutput) {
         stage3d: parsed.stage3d,
         render: parsed.render
       }]
+  /** 本段结束站位：取 to.stateId 对应状态的名称（模型给的状态名就是人话描述）。 */
+  const endStateOf = (group: StoryboardGroup | undefined) => {
+    if (!group?.to) {
+      return ''
+    }
+    const stage =
+      parsed.stage3ds.find((item) => item.id === (group.stageId ?? ''))?.data ?? parsed.stage3d
+    const state = stage?.states?.find((item) => item.id === group.to!.stateId)
+    if (!state) {
+      return ''
+    }
+    if (state.name?.trim()) {
+      return state.name.trim()
+    }
+    return state.people
+      .map((person) =>
+        [person.name, person.hands, person.contact ? `接触${person.contact}` : '']
+          .filter(Boolean)
+          .join('，')
+      )
+      .join('；')
+  }
   const boardKey = String(node.data.boardKey ?? '')
   const siblings = nodes.value
     .filter(
@@ -6206,7 +6236,8 @@ function applyStoryboardGroups(node: any, parsed: StoryboardOutput) {
   // 总汇节点显示整集分镜提示词（各组镜头按顺序拼成一段），不再留空
   node.data.prompt = storyboardShotsText(groups.flatMap((group) => group.shots), {
     notes: parsed.notes,
-    aspect: parsed.render?.aspect
+    aspect: parsed.render?.aspect,
+    endState: endStateOf(groups[groups.length - 1])
   })
   node.data.text = ''
   node.data.sceneName = sceneName
@@ -6268,9 +6299,11 @@ function applyStoryboardGroups(node: any, parsed: StoryboardOutput) {
     target.data.stageId = group.stageId ?? stages[0]?.id ?? ''
     target.data.shots = shots
     target.data.title = title
+    const endState = endStateOf(group)
     target.data.prompt = storyboardShotsText(shots, {
       notes: parsed.notes,
-      aspect: group.render?.aspect || parsed.render?.aspect
+      aspect: group.render?.aspect || parsed.render?.aspect,
+      endState
     })
     target.data.text = ''
     target.data.sceneName = sceneName

@@ -1,5 +1,5 @@
 {
-  "version": "2.2.312",
-  "notes": "参考素材对照带用途说明（场景只取空间、角色只取形象、音频只取音色台词）；分镜按剧本自动引入角色与场景",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.312.zip"
+  "version": "2.2.313",
+  "notes": "分镜提示词：【保持一致】补本段结束站位与承接；镜头行改用 videoPrompt，站位不再丢",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.313.zip"
 }
