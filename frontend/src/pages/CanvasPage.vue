@@ -6088,6 +6088,7 @@ function buildWhiteModelMessage(): { message: string; rootId: string; groupNo: n
     '按下面的分镜组重新生成白膜录制轨迹，只输出 JSON，不要解释。',
     '输出格式：{"tracks":[{"no":镜号,"holdMs":毫秒,"from":{"position":[x,y,z],"target":[x,y,z],"fov":角度},"to":{"position":[x,y,z],"target":[x,y,z],"fov":角度},"people":[{"name":"角色名","fromPosition":[x,y,z],"toPosition":[x,y,z],"pose":"stand"}]}]}',
     '要求：只给需要预演的镜号；机位必须照抄下面每镜给出的 from/to，不要改；只补人物的 fromPosition/toPosition 与 pose；坐标单位米，人物原点在脚底。',
+    '硬性要求：除剧本明确站定不动的角色外，toPosition 必须与 fromPosition 不同，位移方向与距离照剧本（走几步、退到哪、扑向哪）；不要给所有人相同坐标。',
     `分镜组：${String(group.data?.title ?? '')}`,
     ...(plan?.prompt ? [`原白膜执行单：${plan.prompt}`] : []),
     '镜头表（镜号 | 时长 | 景别 | 机位 from → to | 画面/动作）：',
