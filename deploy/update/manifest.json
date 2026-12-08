@@ -1,5 +1,5 @@
 {
-  "version": "2.2.353",
-  "notes": "技能继承收窄：只有分镜板继承官方分镜技能，视频/图片/文本/站位图不再继承上游技能",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.353.zip"
+  "version": "2.2.354",
+  "notes": "导演台从节点恢复的角色也显示头顶名字标签",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.354.zip"
 }

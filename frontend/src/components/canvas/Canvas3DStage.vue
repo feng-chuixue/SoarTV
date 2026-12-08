@@ -2943,6 +2943,14 @@ function buildObject(item: Stage3DData['objects'][number]): THREE.Object3D | nul
     hidden: item.hidden,
     color: item.color
   }
+  // 从节点恢复的角色也要有头顶名字浮标（原来只有手动新建的才有）
+  if (item.kind === 'person') {
+    const label = makeLabelSprite(String(item.name ?? '角色'), '#ffffff')
+    label.scale.set(1.2, 0.3, 1)
+    label.userData.isNameLabel = true
+    scene?.add(label)
+    object.userData.nameLabel = label
+  }
   return object
 }
 
