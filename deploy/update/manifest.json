@@ -1,5 +1,5 @@
 {
-  "version": "2.2.350",
-  "notes": "站位图 key 加分镜板 id：两块分镜板 stageId/组号相同时不再串场",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.350.zip"
+  "version": "2.2.351",
+  "notes": "导演台加「重建站位图」：从现有分镜数据重建站位图并清理旧节点，不调模型、不重跑分镜",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.351.zip"
 }

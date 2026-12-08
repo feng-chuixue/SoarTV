@@ -218,6 +218,7 @@
         :white-model-prompt="stageWhiteModelPrompt"
         :regenerating="whiteModelRegenerating"
         @open-white-model="openWhiteModelDialog"
+        @rebuild-stage-refs="rebuildStageRefs"
         @close="closeStage3D"
         @save="saveStage3D"
         @capture="insertStageCapture"
@@ -6211,6 +6212,55 @@ function saveWhiteModelTracks() {
   } catch (e) {
     whiteModelError.value = (e as Error)?.message || '轨迹格式不对'
   }
+}
+
+/** 从现有分镜数据重建站位图：不调用模型、不重跑分镜。 */
+function rebuildStageRefs() {
+  const stageNode = stage3dNodeId.value ? findNode(stage3dNodeId.value) : null
+  const rootId = (stageNode?.data?.scriptNodeId as string | undefined) ?? null
+  const root = rootId ? findNode(rootId) : null
+  if (!root) {
+    notify('找不到分镜节点', 'error')
+    return
+  }
+  const boardKey = String(root.data?.boardKey ?? '')
+  const groups: StoryboardGroup[] = nodes.value
+    .filter(
+      (item) =>
+        item.data?.studioRole === 'storyboard' &&
+        String(item.data?.boardKey ?? '') === boardKey &&
+        item.data?.shots?.length
+    )
+    .sort((a, b) => Number(a.data?.shotGroup ?? 0) - Number(b.data?.shotGroup ?? 0))
+    .map((item) => ({
+      no: Number(item.data?.storyboardNo ?? item.data?.shotGroup ?? 1),
+      stageId: String(item.data?.stageId ?? ''),
+      duration: Number(item.data?.storyboardDuration ?? 0),
+      shots: (item.data?.shots ?? []) as ShotRow[],
+      from: item.data?.storyboardFrom,
+      to: item.data?.storyboardTo,
+      render: (item.data?.render ?? null) as RenderScript | null,
+      stage3d: null
+    }))
+  const stages = nodes.value
+    .filter((item) => item.data?.type === 'STAGE3D' && item.data?.scriptNodeId === root.id)
+    .map((item) => ({
+      id: String(item.data?.stageId ?? ''),
+      name: String(item.data?.stageName ?? ''),
+      data: item.data?.stage3d as Stage3DData
+    }))
+  if (!groups.length || !stages.length) {
+    notify('没有可重建的数据：先确认分镜与导演台节点在画布上', 'info')
+    return
+  }
+  // 先删掉旧的站位图节点（含串场的），再按当前规则重建
+  const old = nodes.value.filter((item) => item.data?.studioRole === 'stageref')
+  if (old.length) {
+    dropNodes(new Set(old.map((item) => item.id)))
+  }
+  ensureStateImageNodes(root, stages, groups)
+  commit()
+  ElMessage.success(`站位图已重建：${nodes.value.filter((item) => item.data?.studioRole === 'stageref').length} 张`)
 }
 
 /** 当前导演台对应分镜组的白膜提示词（执行单），给导演台内展示。 */

@@ -329,6 +329,7 @@
       <button type="button" class="d3-footbtn" :disabled="regenerating" @click="emit('open-white-model')">
         {{ regenerating ? '生成中…' : '白膜脚本' }}
       </button>
+      <button type="button" class="d3-footbtn" @click="emit('rebuild-stage-refs')">重建站位图</button>
       <button
         type="button"
         class="d3-footbtn"
@@ -407,6 +408,7 @@ const emit = defineEmits<{
   (event: 'capture-video', payload: { blob: Blob; name: string; purpose?: 'white-model' }): void
   (event: 'save', payload: Stage3DData): void
   (event: 'open-white-model'): void
+  (event: 'rebuild-stage-refs'): void
 }>()
 
 const host = ref<HTMLDivElement | null>(null)
