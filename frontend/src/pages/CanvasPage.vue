@@ -5756,6 +5756,7 @@ function collectContext(nodeId: string) {
           ) ?? undefined
       }
     })
+    const originalPrompt = String(node.data.prompt ?? '')
     const compiled = compilePromptReferences(prompt, refsWithUsage)
     if (compiled.errors.length) {
       throw new Error(compiled.errors[0])
@@ -5769,9 +5770,9 @@ function collectContext(nodeId: string) {
     prompt = compiled.legend && !hasLegend
       ? `${compiled.legend}\n\n${compiled.prompt}`
       : compiled.prompt
-    // 参考素材对照要能在节点提示词里看到，才能核对有没有引错；只写一次，避免重复
-    if (compiled.legend && !hasLegend && node.data.type !== 'TEXT') {
-      node.data.prompt = prompt
+    // 参考素材对照写回节点供核对，但正文保持作者写的 @名字，不能写回编译后的 @图片N
+    if (compiled.legend && !hasLegend && node.data.type !== 'TEXT' && originalPrompt) {
+      node.data.prompt = `${compiled.legend}\n\n${originalPrompt}`
     }
   }
   // 资产图自己就带着技能拆出来的提示词，不再把「场景与资产」方法套到单张图上

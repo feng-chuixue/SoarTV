@@ -1,5 +1,5 @@
 {
-  "version": "2.2.359",
-  "notes": "删除一处 @引用不断线，同一张图的引用全部删除才断开连线",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.359.zip"
+  "version": "2.2.360",
+  "notes": "参考对照写回时正文保留 @名字，不再写回编译后的 @图片N",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.360.zip"
 }
