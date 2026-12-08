@@ -1,5 +1,5 @@
 {
-  "version": "2.2.360",
-  "notes": "参考对照写回时正文保留 @名字，不再写回编译后的 @图片N",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.360.zip"
+  "version": "2.2.361",
+  "notes": "导演台自动出图/录制不再把角色复位到初始位置；出图后还原用户拖动的位置",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.361.zip"
 }

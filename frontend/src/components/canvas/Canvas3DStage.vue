@@ -3472,7 +3472,7 @@ async function maybeAutoFlow() {
     captureStates()
   }
   if (props.autoRecord && props.script?.shots?.length) {
-    resetToBase()
+    // 不再 resetToBase：会把用户调好的位置冲掉；白膜按 tracks 自己摆位
     await recordScript()
   }
 }
@@ -3697,6 +3697,14 @@ function captureStates() {
   const savedPosition = cameraRig.position.clone()
   const savedTarget = cameraRig.target.clone()
   const savedFov = cameraFov.value
+  // 人物也会被逐个状态摆位：记下当前位置，出完还原，避免覆盖用户拖动
+  const savedPeople = objects
+    .filter((item) => item.userData.stage3d?.kind === 'person')
+    .map((item) => ({
+      object: item,
+      position: item.position.clone(),
+      rotation: item.rotation.clone()
+    }))
   let count = 0
   for (const combo of wanted) {
     const state = stateById.get(combo.stateId)
@@ -3722,8 +3730,11 @@ function captureStates() {
   cameraRig.target.copy(savedTarget)
   cameraFov.value = savedFov
   applyCameraRig()
-  // 出完回到整场基准摆位：白膜录制与人工微调都从开场状态继续
-  resetToBase()
+  // 出完还原人物到出图前的位置，不覆盖用户拖动
+  for (const item of savedPeople) {
+    item.object.position.copy(item.position)
+    item.object.rotation.copy(item.rotation)
+  }
   ElMessage.success(`站位图已出 ${count} 张`)
 }
 
