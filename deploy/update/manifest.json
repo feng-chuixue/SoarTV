@@ -1,5 +1,5 @@
 {
-  "version": "2.2.329",
-  "notes": "站位图以「仅用于人物站位与空间关系参考」进入参考对照，视频生成时能看到用途",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.329.zip"
+  "version": "2.2.330",
+  "notes": "站位图只取人物位置/朝向/接触，不采用其景别与构图；skill 明确站位图与视频镜头景别不同是正常的",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.330.zip"
 }

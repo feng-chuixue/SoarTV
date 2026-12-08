@@ -5576,7 +5576,7 @@ function collectContext(nodeId: string) {
       return `仅控制${name || '该角色'}的五官、发型与面部比例；不得将身份、面部特征、体型或轮廓转移到场景中任何其他人物身上`
     }
     if (role === 'stageref') {
-      return '仅用于人物站位与空间关系参考，不采用图中人物长相与服装'
+      return '仅用于人物站位与空间关系（谁在哪、朝哪、手接触什么），不采用该图的景别、机位与构图，也不采用图中人物长相与服装'
     }
     return undefined
   }
