@@ -6119,11 +6119,21 @@ function ensureStateImageNodes(
     (item) => item.data?.type === 'STAGE3D' && item.data?.scriptNodeId === root.id
   )
   const refs: Array<{ stageId: string; stateId: string; nodeId: string }> = []
+  // 只为分镜组真正引用的站位（入点/出点）建图：每组最多两张，跨组同一站位共用一张
+  const usedStateKeys = new Set<string>()
+  for (const group of groups) {
+    const stageId = String(group.stageId ?? '')
+    for (const stateId of [group.from?.stateId, group.to?.stateId]) {
+      if (stateId) {
+        usedStateKeys.add(`${stageId}:${stateId}`)
+      }
+    }
+  }
   let seq = 0
   for (const stage of stages) {
     const stageNode = stageNodes.find((item) => String(item.data?.stageId ?? '') === stage.id)
     for (const state of stage.data.states ?? []) {
-      if (!state.imagePrompt) {
+      if (!state.imagePrompt || !usedStateKeys.has(`${stage.id}:${state.id}`)) {
         continue
       }
       const key = `${stage.id}:${state.id}`
