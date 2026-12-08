@@ -1,5 +1,5 @@
 {
-  "version": "2.2.330",
-  "notes": "站位图只取人物位置/朝向/接触，不采用其景别与构图；skill 明确站位图与视频镜头景别不同是正常的",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.330.zip"
+  "version": "2.2.331",
+  "notes": "站位图只取视频提示词里已有的远景/全景镜头的站位；没有远景/全景就不出站位图",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.331.zip"
 }
