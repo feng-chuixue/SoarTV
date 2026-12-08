@@ -6129,8 +6129,8 @@ function ensureStateImageNodes(
       }
     }
   }
-  let seq = 0
   for (const stage of stages) {
+    let seq = 0
     const stageNode = stageNodes.find((item) => String(item.data?.stageId ?? '') === stage.id)
     for (const state of stage.data.states ?? []) {
       if (!state.imagePrompt || !usedStateKeys.has(`${stage.id}:${state.id}`)) {
@@ -6169,13 +6169,18 @@ function ensureStateImageNodes(
         // 站位图必须带上本状态出场角色的参考图（形象只认角色图）
         if (imageNode) {
           for (const person of state.people) {
-            const charNode = nodes.value.find(
-              (item) =>
-                item.data?.type === 'IMAGE' &&
-                item.data?.url &&
-                String(item.data?.studioRole ?? '') === 'char' &&
-                String(item.data?.title ?? '').includes(person.name)
-            )
+            const charNode = nodes.value.find((item) => {
+              if (
+                item.data?.type !== 'IMAGE' ||
+                !item.data?.url ||
+                String(item.data?.studioRole ?? '') !== 'char'
+              ) {
+                return false
+              }
+              const title = String(item.data?.title ?? '').replace(/^[^·]*·\s*/, '').trim()
+              // 「蒙面人甲」与角色图「蒙面人」也要能对上
+              return !!title && (title.includes(person.name) || person.name.includes(title))
+            })
             if (
               charNode &&
               !edges.value.some((edge) => edge.source === charNode.id && edge.target === imageNode.id)

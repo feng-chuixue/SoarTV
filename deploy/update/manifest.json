@@ -1,5 +1,5 @@
 {
-  "version": "2.2.326",
-  "notes": "站位图只按分镜组引用的入点/出点生成（每组最多两张，跨组共用）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.326.zip"
+  "version": "2.2.327",
+  "notes": "站位图按导演台分组排列；角色图匹配放宽（蒙面人甲↔蒙面人），站位图引入更多角色参考",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.327.zip"
 }
