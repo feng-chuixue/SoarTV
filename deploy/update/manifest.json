@@ -1,5 +1,5 @@
 {
-  "version": "2.2.318",
-  "notes": "分镜 skill 整节补回原版视频提示词编译规则：分段、承接、镜头行格式（含台词原文与音效）、保持一致、禁止项；不再零散打补丁",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.318.zip"
+  "version": "2.2.319",
+  "notes": "分镜编译补回各档镜头数：10—15 秒档 2—4 个、24—30 档 4—8 个、40—45 档按内容",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.319.zip"
 }
