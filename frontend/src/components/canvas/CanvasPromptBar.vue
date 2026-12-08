@@ -451,6 +451,8 @@ const emit = defineEmits<{
   (e: 'toggle-pick'): void
   (e: 'update:editorOpen', value: boolean): void
   (e: 'preview', item: { id: string; type: string; url: string; name?: string }): void
+  /** 文本里某张图的所有 @ 引用都删掉了，父组件才能断开它的连线 */
+  (e: 'release-ref', name: string): void
 }>()
 
 const actions = inject(CANVAS_ACTIONS)!
@@ -469,6 +471,24 @@ function usageOf(item: MediaOption) {
   return usageCounts.value[item.url] ?? 0
 }
 const linked = computed(() => props.linkedAssets ?? [])
+
+// 一处引用删除不断线；同一张图的 @ 引用全部删掉才通知父组件断开
+watch(
+  () => String(props.data?.prompt ?? ''),
+  (text, prev) => {
+    const before = String(prev ?? '')
+    for (const item of linked.value) {
+      const name = String(item.title ?? '').replace(/^[^·]*·\\s*/, '').trim()
+      if (!name) {
+        continue
+      }
+      const count = (value: string) => value.split(`@${name}`).length - 1
+      if (count(before) > 0 && count(text) === 0) {
+        emit('release-ref', name)
+      }
+    }
+  }
+)
 
 /** 放大编辑弹窗：独立大输入区，不再把画布上的小浮条撑高。 */
 /** 弹窗里字大一点更好读，跟浮条字号联动但放大 3px。 */

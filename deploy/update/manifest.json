@@ -1,5 +1,5 @@
 {
-  "version": "2.2.358",
-  "notes": "参考素材按 url 去重：同一张图被多条边引用时只出现一次",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.358.zip"
+  "version": "2.2.359",
+  "notes": "删除一处 @引用不断线，同一张图的引用全部删除才断开连线",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.359.zip"
 }

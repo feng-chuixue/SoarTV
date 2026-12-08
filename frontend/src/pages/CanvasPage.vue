@@ -354,6 +354,7 @@
         @toggle-pick="togglePickConnect"
         @update:editor-open="promptEditorOpen = $event"
         @preview="openMediaPreview"
+        @release-ref="releaseReferenceEdge"
       />
 
       <CanvasTrimBar
@@ -6445,6 +6446,27 @@ function ensureStateImageNodes(
     }
   }
   root.data.stateRefs = refs
+}
+
+/** @ 引用全部删掉时，断开这张图到当前节点的连线。 */
+function releaseReferenceEdge(name: string) {
+  const node = promptNode.value
+  if (!node) {
+    return
+  }
+  const target = String(name)
+  const edge = edges.value.find((item) => {
+    if (item.target !== node.id) {
+      return false
+    }
+    const source = findNode(item.source)
+    const title = String(source?.data?.title ?? '').replace(/^[^·]*·\s*/, '').trim()
+    return source?.data?.type === 'IMAGE' && title === target
+  })
+  if (edge) {
+    edges.value = edges.value.filter((item) => item !== edge)
+    commit()
+  }
 }
 
 /** 清掉旧契约给单个分镜组自动建的导演台/白膜（升级到整场一个后，组下游不该再挂这些）。 */
