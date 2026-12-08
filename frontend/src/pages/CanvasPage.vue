@@ -6495,9 +6495,16 @@ function toWhiteModels(value: unknown): WhiteModelPlan[] {
   }
   return (value as Array<Record<string, unknown>>)
     .map((row) => ({
-      storyboard: Number(row.storyboard ?? row.storyboardNo ?? row.group ?? row.no ?? 0),
+      // 模型偶尔写 "G1" 或 "1-6" 这种带组号的字符串：取数字，别整条丢掉
+      storyboard: Number(
+        String(row.storyboard ?? row.storyboardNo ?? row.group ?? row.no ?? '').replace(/[^0-9]/g, '')
+      ),
       shots: (Array.isArray(row.shots) ? row.shots : [])
-        .map((item) => Number(item))
+        .map((item) => {
+          const text = String(item)
+          const pair = /^(\d+)-(\d+)$/.exec(text)
+          return pair ? Number(pair[2]) : Number(item)
+        })
         .filter((item) => Number.isFinite(item) && item > 0),
       purpose: row.purpose == null ? undefined : String(row.purpose)
     }))

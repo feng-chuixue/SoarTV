@@ -2871,7 +2871,10 @@ function buildObject(item: Stage3DData['objects'][number]): THREE.Object3D | nul
   }
   object.position.set(...item.position)
   object.rotation.set(...item.rotation)
-  object.scale.set(...item.scale)
+  // 人模自带固定体型：模型给的 scale 是体块尺寸思维，套上去会把角色压成纸片
+  if (item.kind !== 'person') {
+    object.scale.set(...item.scale)
+  }
   object.userData.stage3d = {
     kind: item.kind,
     gender: item.gender,
@@ -2920,6 +2923,8 @@ async function restoreStage(data: Stage3DData) {
     applyCameraRig()
   }
   select(null)
+  // 列表来自 objectRows：恢复后必须刷新，否则左侧「角色 / 物体」是空的
+  bumpObjects()
 }
 
 /* ---------- 撤销 / 复制粘贴 / 锁定 / 网格吸附 ---------- */
@@ -3558,6 +3563,10 @@ function captureStates() {
     ? props.stateShots
     : states.value.flatMap((state) => shots.value.map((shot) => ({ stateId: state.id, cameraId: shot.id })))
   const stateById = new Map(states.value.map((item) => [item.id, item]))
+  // 出站位图会临时改相机：先记下当前机位，出完还原
+  const savedPosition = cameraRig.position.clone()
+  const savedTarget = cameraRig.target.clone()
+  const savedFov = cameraFov.value
   let count = 0
   for (const combo of wanted) {
     const state = stateById.get(combo.stateId)
@@ -3579,6 +3588,10 @@ function captureStates() {
       count += 1
     }
   }
+  cameraRig.position.copy(savedPosition)
+  cameraRig.target.copy(savedTarget)
+  cameraFov.value = savedFov
+  applyCameraRig()
   // 出完回到整场基准摆位：白膜录制与人工微调都从开场状态继续
   resetToBase()
   ElMessage.success(`站位图已出 ${count} 张`)
