@@ -1022,6 +1022,8 @@ function init() {
       if (!label) {
         continue
       }
+      // 机位视角里名字浮标会挡住别人，只在导演视角显示
+      label.visible = viewMode.value === 'director' && object.visible
       const p = new THREE.Vector3()
       object.getWorldPosition(p)
       label.position.set(p.x, p.y + 2.05, p.z)

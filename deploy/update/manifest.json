@@ -1,5 +1,5 @@
 {
-  "version": "2.2.355",
-  "notes": "导演台拖动角色/坐标轴操作结束后自动保存位置",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.355.zip"
+  "version": "2.2.356",
+  "notes": "机位视角隐藏角色名字浮标，避免挡住别的角色",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.356.zip"
 }
