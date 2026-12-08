@@ -836,7 +836,7 @@
       @closed="cancelStudioShotBandAsk"
     >
       <p class="studio-conflict-hint">
-        技能先问时长档：一个分镜 10—15 秒，还是 24—30 秒。一个分镜里还有多个分镜头，档位只定单个分镜的上限。
+        技能先问时长档：一个分镜 10—15 秒、24—30 秒，还是 40—45 秒。一个分镜里还有多个分镜头，档位只定单个分镜的上限。
       </p>
       <div class="studio-bands studio-band-ask">
         <button
@@ -851,6 +851,12 @@
           :class="{ on: studioShotBand === '24-30' }"
           @click="pickStudioShotBand('24-30')"
         >24—30 秒</button>
+        <button
+          type="button"
+          class="studio-band band-c"
+          :class="{ on: studioShotBand === '40-45' }"
+          @click="pickStudioShotBand('40-45')"
+        >40—45 秒</button>
       </div>
       <template #footer>
         <div class="studio-dialog-actions">
@@ -5932,6 +5938,7 @@ function storyboardShotsText(
   shots: ShotRow[],
   context: { notes?: string; aspect?: string } = {}
 ): string {
+  // aspect 仅保留在签名里兼容调用点，提示词不再写「参数提示：本段共 N 秒」
   let cursor = 0
   const lines = shots.map((shot, index) => {
     const duration = Math.max(1, Math.round(Number(shot.duration) || 5))
@@ -5958,10 +5965,6 @@ function storyboardShotsText(
     const body = parts.join('，').replace(/。，/g, '。')
     return `镜头 ${index + 1}（${start}–${end}s）：${body}`
   })
-  const params = [`本段共 ${cursor} 秒`]
-  if (context.aspect) {
-    params.unshift(`画幅 ${context.aspect}`)
-  }
   const consistency = [
     '人物身份、服装、关键道具与场景图一致；空间方位沿用本场锚点，同场人物站位与朝向不漂移；上一镜结束状态延续到下一镜。'
   ]
@@ -5969,8 +5972,6 @@ function storyboardShotsText(
     consistency.push(`本场约束：${context.notes}`)
   }
   return [
-    `参数提示：${params.join('；')}。`,
-    '',
     ...lines,
     '',
     '【保持一致】',
@@ -6139,7 +6140,11 @@ function applyStoryboardGroups(node: any, parsed: StoryboardOutput) {
   node.data.shotGroup = -1
   node.data.shots = []
   node.data.render = null
-  node.data.prompt = ''
+  // 总汇节点显示整集分镜提示词（各组镜头按顺序拼成一段），不再留空
+  node.data.prompt = storyboardShotsText(groups.flatMap((group) => group.shots), {
+    notes: parsed.notes,
+    aspect: parsed.render?.aspect
+  })
   node.data.text = ''
   node.data.sceneName = sceneName
   // 总分镜节点 = node：导演台、白膜计划与所有分镜组都从它展开
@@ -9417,15 +9422,15 @@ function autosizeStudioText(event: Event) {
 const studioMode = computed(() => route.name === 'studio')
 
 /**
- * 技能 §10 是「选档」：10—15 秒 / 24—30 秒。
+ * 技能 §10 是「选档」：10—15 秒 / 24—30 秒 / 40—45 秒。
  * 工作台不替用户默认：点生成时弹窗问，选了才写进提示词。
  */
-const studioShotBand = ref<'' | '10-15' | '24-30'>('')
+const studioShotBand = ref<'' | '10-15' | '24-30' | '40-45'>('')
 /** 第 4 步：每集参考时长（秒），默认 70；提交时只是参考，不固定死。 */
 const studioEpisodeSeconds = ref('70')
 /** 档位询问弹窗；选择/取消都会 resolve 同一个等待中的生成动作。 */
 const studioBandAskOpen = ref(false)
-let bandAskResolve: ((band: '10-15' | '24-30' | '') => void) | null = null
+let bandAskResolve: ((band: '10-15' | '24-30' | '40-45' | '') => void) | null = null
 
 /** 剧本按「第 N 集 / 第 N 场」切出来的每一段；没有标记就整本当一段。 */
 const studioChunks = computed<ScriptChunk[]>(() => {
@@ -9661,19 +9666,25 @@ function studioEnsureStoryboardSkill(): any | null {
   return findNode(id) ?? null
 }
 
+/** 每个档位的展示名与上下限（秒）。 */
+const STUDIO_BANDS: Record<string, { label: string; min: number; max: number }> = {
+  '10-15': { label: '10—15', min: 10, max: 15 },
+  '24-30': { label: '24—30', min: 24, max: 30 },
+  '40-45': { label: '40—45', min: 40, max: 45 }
+}
+
 /** 选中的档位写进提示词：技能 §10 要求先问，这里替用户问、由用户选，并明确不要反问。 */
 function studioShotBandHint(): string {
   const rules: string[] = []
+  const band = STUDIO_BANDS[studioShotBand.value] ?? STUDIO_BANDS['10-15']
   if (studioShotBand.value) {
-    const label = studioShotBand.value === '24-30' ? '24—30' : '10—15'
-    const max = studioShotBand.value === '24-30' ? 30 : 15
-    rules.push(`本场按 ${label} 秒档（单个分镜不超过 ${max} 秒）。`)
+    rules.push(`本场按 ${band.label} 秒档（单个分镜不超过 ${band.max} 秒）。`)
   }
   const episode = studioEpisodeSeconds.value.trim()
   if (episode) {
     const seconds = Number(episode)
-    const bandMax = studioShotBand.value === '24-30' ? 30 : 15
-    const bandMin = studioShotBand.value === '24-30' ? 24 : 10
+    const bandMax = band.max
+    const bandMin = band.min
     const low = Number.isFinite(seconds) && seconds > 0 ? Math.max(1, Math.floor(seconds / bandMax)) : 1
     const high = Number.isFinite(seconds) && seconds > 0 ? Math.max(low + 1, Math.ceil(seconds / bandMin)) : 1
     rules.push(
@@ -9687,7 +9698,7 @@ function studioShotBandHint(): string {
 }
 
 /** 技能 §10 要求生成前问档位：每次点生成都弹窗，上次的选择预选好。批量只在入口弹一次。 */
-function askStudioShotBand(): Promise<'10-15' | '24-30' | ''> {
+function askStudioShotBand(): Promise<'10-15' | '24-30' | '40-45' | ''> {
   // 弹窗已经开着：第二个入口直接放弃，别覆盖等待中的 resolver
   if (studioBandAskOpen.value) {
     return Promise.resolve('')
@@ -9698,7 +9709,7 @@ function askStudioShotBand(): Promise<'10-15' | '24-30' | ''> {
   })
 }
 
-function pickStudioShotBand(band: '10-15' | '24-30') {
+function pickStudioShotBand(band: '10-15' | '24-30' | '40-45') {
   studioShotBand.value = band
   studioBandAskOpen.value = false
   bandAskResolve?.(band)
@@ -12273,13 +12284,21 @@ provide<CanvasActions>(CANVAS_ACTIONS, {
   background: rgba(93, 196, 255, 0.16);
 }
 
+.studio-band.band-c {
+  border-color: rgba(74, 222, 128, 0.45);
+  background: rgba(74, 222, 128, 0.16);
+}
+
+/* hover 只提亮、不换成弹窗底色：一换就分不出这是可选项 */
 .studio-band:hover {
-  background: var(--cv-surface-3);
+  border-color: var(--cv-accent-line);
+  filter: brightness(1.18);
 }
 
 .studio-band.on,
 .studio-band.on.band-a,
-.studio-band.on.band-b {
+.studio-band.on.band-b,
+.studio-band.on.band-c {
   border-color: var(--cv-primary);
   background: var(--cv-primary);
   color: var(--cv-primary-text);
