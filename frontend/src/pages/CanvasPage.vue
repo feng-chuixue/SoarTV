@@ -6303,26 +6303,30 @@ function ensureStateImageNodes(
   const stageNodes = nodes.value.filter(
     (item) => item.data?.type === 'STAGE3D' && item.data?.scriptNodeId === root.id
   )
-  const refs: Array<{ stageId: string; stateId: string; nodeId: string }> = []
-  // 只为分镜组真正引用的站位（入点/出点）建图：每组最多两张，跨组同一站位共用一张
-  const usedStateKeys = new Set<string>()
+  const charNodes = nodes.value.filter(
+    (item) =>
+      item.data?.type === 'IMAGE' &&
+      item.data?.url &&
+      String(item.data?.studioRole ?? '') === 'char'
+  )
+  const refs: Array<Record<string, unknown>> = []
+  let seq = 0
   for (const group of groups) {
-    const stageId = String(group.stageId ?? '')
-    for (const stateId of [group.from?.stateId, group.to?.stateId]) {
-      if (stateId) {
-        usedStateKeys.add(`${stageId}:${stateId}`)
-      }
-    }
-  }
-  for (const stage of stages) {
-    let seq = 0
-    const stageNode = stageNodes.find((item) => String(item.data?.stageId ?? '') === stage.id)
-    for (const state of stage.data.states ?? []) {
-      if (!state.imagePrompt || !usedStateKeys.has(`${stage.id}:${state.id}`)) {
+    const groupNode = groupNodes.find(
+      (item) => Number(item.data?.storyboardNo ?? item.data?.shotGroup ?? 0) === group.no
+    )
+    const stageNode = stageNodes.find((item) => String(item.data?.stageId ?? '') === group.stageId)
+    // 站位图直接取本组全景/远景镜头，最多两张
+    const panShots = (group.shots ?? [])
+      .filter((shot) => /全景|远景/.test(String(shot.shotSize ?? '')))
+      .slice(0, 2)
+    for (const shot of panShots) {
+      const key = `ref:${group.stageId ?? ''}:${group.no}:${shot.no}`
+      const prompt = String(shot.videoPrompt || shot.description || '').trim()
+      if (!prompt) {
         continue
       }
-      const key = `${stage.id}:${state.id}`
-      let imageNode: any = nodes.value.find((item) => item.data?.stateRefKey === key)
+      let imageNode = nodes.value.find((item) => item.data?.stateRefKey === key)
       if (!imageNode) {
         const anchor = stageNode ?? root
         const origin = absPos(anchor)
@@ -6331,13 +6335,14 @@ function ensureStateImageNodes(
         const id = addNode(
           'IMAGE',
           {
-            title: `站位 ${state.id}`,
-            prompt: state.imagePrompt,
+            title: `站位 ${group.no}-${shot.no}`,
+            prompt,
             promptOpen: false,
             studioRole: 'stageref',
-            stateId: state.id,
-            stageId: stage.id,
-            stateRefKey: key
+            stateRefKey: key,
+            stageId: group.stageId,
+            groupNo: group.no,
+            shotNo: shot.no
           },
           {
             x: origin.x + size.width + 120 + img.width / 2,
@@ -6345,62 +6350,31 @@ function ensureStateImageNodes(
           }
         )
         imageNode = findNode(id)
-        if (imageNode && stageNode) {
-          edges.value.push({ id: edgeId(), source: stageNode.id, target: imageNode.id, ...EDGE_STYLE })
-        }
         if (imageNode && scene) {
           edges.value.push({ id: edgeId(), source: scene.id, target: imageNode.id, ...EDGE_STYLE })
         }
-        // 站位图必须带上本状态出场角色的参考图（形象只认角色图）
         if (imageNode) {
-          for (const person of state.people) {
-            const charNode = nodes.value.find((item) => {
-              if (
-                item.data?.type !== 'IMAGE' ||
-                !item.data?.url ||
-                String(item.data?.studioRole ?? '') !== 'char'
-              ) {
-                return false
-              }
-              const title = String(item.data?.title ?? '').replace(/^[^·]*·\s*/, '').trim()
-              // 「蒙面人甲」与角色图「蒙面人」也要能对上
-              return !!title && (title.includes(person.name) || person.name.includes(title))
-            })
-            if (
-              charNode &&
-              !edges.value.some((edge) => edge.source === charNode.id && edge.target === imageNode.id)
-            ) {
-              edges.value.push({
-                id: edgeId(),
-                source: charNode.id,
-                target: imageNode.id,
-                ...EDGE_STYLE
-              })
+          for (const char of charNodes) {
+            const name = String(char.data?.title ?? '').replace(/^[^·]*·\s*/, '').trim()
+            if (name && prompt.includes(name)) {
+              edges.value.push({ id: edgeId(), source: char.id, target: imageNode.id, ...EDGE_STYLE })
             }
           }
         }
       }
       seq += 1
       if (imageNode) {
-        refs.push({ stageId: stage.id, stateId: state.id, nodeId: imageNode.id })
-        for (const group of groups) {
-          if (String(group.stageId ?? '') !== stage.id) {
-            continue
-          }
-          // 每组只连入点/出点两张站位图，镜级切换不额外加图
-          const used = [group.from?.stateId, group.to?.stateId].includes(state.id)
-          if (!used) {
-            continue
-          }
-          const groupNode = groupNodes.find(
-            (item) => Number(item.data?.storyboardNo ?? item.data?.shotGroup ?? 0) === group.no
-          )
-          if (
-            groupNode &&
-            !edges.value.some((edge) => edge.source === imageNode.id && edge.target === groupNode.id)
-          ) {
-            edges.value.push({ id: edgeId(), source: imageNode.id, target: groupNode.id, ...EDGE_STYLE })
-          }
+        refs.push({
+          stageId: group.stageId,
+          groupNo: group.no,
+          shotNo: shot.no,
+          nodeId: imageNode.id
+        })
+        if (
+          groupNode &&
+          !edges.value.some((edge) => edge.source === imageNode!.id && edge.target === groupNode.id)
+        ) {
+          edges.value.push({ id: edgeId(), source: imageNode.id, target: groupNode.id, ...EDGE_STYLE })
         }
       }
     }
