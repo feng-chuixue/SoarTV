@@ -1,5 +1,5 @@
 {
-  "version": "2.2.320",
-  "notes": "站位参考图改为 IMAGE 节点生成：skill 输出 states[].imagePrompt，前端按站位建图并连场景图与分镜组；导演台不再自动截图",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.320.zip"
+  "version": "2.2.321",
+  "notes": "导演台每台只保留一个全景机位，所有站位引用同一机位",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.321.zip"
 }
