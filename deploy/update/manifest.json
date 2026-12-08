@@ -1,5 +1,5 @@
 {
-  "version": "2.2.357",
-  "notes": "机位视角恢复显示角色名：去掉底色块、改黑描边，不挡别人",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.357.zip"
+  "version": "2.2.358",
+  "notes": "参考素材按 url 去重：同一张图被多条边引用时只出现一次",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.358.zip"
 }

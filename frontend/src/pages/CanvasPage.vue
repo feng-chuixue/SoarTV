@@ -5730,7 +5730,17 @@ function collectContext(nodeId: string) {
     const nodeByUrl = new Map(
       nodes.value.filter((item) => item.data?.url).map((item) => [String(item.data.url), item])
     )
-    const refsWithUsage = refs.map((item) => {
+    // 同一张图被多条边/多个节点引用时只保留一次，避免参考里重复出现
+    const seenRefUrls = new Set<string>()
+    const uniqueRefs = refs.filter((item) => {
+      const url = String(item.url ?? '')
+      if (!url || seenRefUrls.has(url)) {
+        return false
+      }
+      seenRefUrls.add(url)
+      return true
+    })
+    const refsWithUsage = uniqueRefs.map((item) => {
       if (item.usage) {
         return item
       }
