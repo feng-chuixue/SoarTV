@@ -1,5 +1,5 @@
 {
-  "version": "2.2.324",
-  "notes": "站位参考图引入角色图与场景图：按状态出场角色连角色参考图，imagePrompt 带参考说明（空间以场景图为准、形象以角色图为准）",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.324.zip"
+  "version": "2.2.325",
+  "notes": "节点端口「+」图标不再反向放大：固定 21px，随画布缩放",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.325.zip"
 }

@@ -2710,7 +2710,7 @@ watch(toolsEl, (el) => {
    偏出去 12px 就会在线和卡片之间留下一条肉眼可见的缝。
    注意它取的是 Left/Right 端口的**盒边缘**而不是中心：盒若用 translate(-50%) 居中在边框上，
    连线就停在卡片外半个图标的位置。所以盒留在边框内侧，图标再用 translate 回到边框中心。
-   末尾乘 --cv-inv-zoom（1/画布缩放），图标在屏幕上始终是 24px，和 libTV 一致。 */
+   图标固定 21px，随画布等比缩放，不再反向放大。 */
 :deep(.cv-port.left) {
   left: 0;
   transform: translate(0, -50%);
@@ -2723,12 +2723,12 @@ watch(toolsEl, (el) => {
 
 :deep(.cv-port.left svg) {
   display: block;
-  transform: translate(-50%, 0) scale(var(--cv-inv-zoom, 1));
+  transform: translate(-50%, 0);
 }
 
 :deep(.cv-port.right svg) {
   display: block;
-  transform: translate(50%, 0) scale(var(--cv-inv-zoom, 1));
+  transform: translate(50%, 0);
 }
 
 :deep(.cv-port.on),
