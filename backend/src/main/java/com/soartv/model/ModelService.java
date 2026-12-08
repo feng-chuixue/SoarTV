@@ -332,7 +332,7 @@ public class ModelService {
                 body.path("data").forEach(node -> {
                     String id = node.path("id").asText(null);
                     if (id != null && !id.isBlank()) {
-                        items.add(new ModelDtos.CatalogItem(id, inferCapability(id)));
+                        items.add(new ModelDtos.CatalogItem(id, capabilityOfCatalogNode(node, id)));
                     }
                 });
             }
@@ -478,6 +478,23 @@ public class ModelService {
             }
         }
         return message.length() > 220 ? message.substring(0, 220) : message;
+    }
+
+    /**
+     * 目录条目自带的媒体能力优先：BeefTV 的 /models 会给视频模型带 video_capabilities、
+     * 图片模型带 image_capabilities、音频带 audio_capabilities，比按模型名猜准得多。
+     */
+    private String capabilityOfCatalogNode(JsonNode node, String id) {
+        if (node.hasNonNull("video_capabilities")) {
+            return "VIDEO";
+        }
+        if (node.hasNonNull("image_capabilities")) {
+            return "IMAGE";
+        }
+        if (node.hasNonNull("audio_capabilities")) {
+            return "AUDIO";
+        }
+        return inferCapability(id);
     }
 
     private String inferCapability(String modelKey) {

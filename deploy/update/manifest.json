@@ -1,5 +1,5 @@
 {
-  "version": "2.2.299",
-  "notes": "第3步前后缀只显示已勾选的资产类型",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.299.zip"
+  "version": "2.2.300",
+  "notes": "拉取模型目录优先按媒体能力字段分类，BeefTV 新视频模型可正确显示",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.300.zip"
 }
