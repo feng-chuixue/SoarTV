@@ -332,8 +332,14 @@
       <button
         type="button"
         class="d3-footbtn"
-        :disabled="recording || !script?.shots?.length"
-        :title="script?.shots?.length ? '按分镜脚本逐镜录制白膜，并截每镜首帧' : '本次分镜没有白膜脚本'"
+        :disabled="recording || !script?.shots?.length || !hasWhiteModelMotion"
+        :title="
+          !script?.shots?.length
+            ? '本次分镜没有白膜脚本'
+            : hasWhiteModelMotion
+              ? '按分镜脚本逐镜录制白膜，并截每镜首帧'
+              : '白膜缺少人物轨迹（tracks 为空）：先点「白膜脚本」生成'
+        "
         @click="recordScript()"
       >
         {{ recording ? '录制中…' : '录白膜' }}
@@ -715,6 +721,10 @@ interface ShotDef {
 
 const shots = ref<ShotDef[]>([])
 const recording = ref(false)
+/** 本次白膜是否带人物轨迹：没有 tracks 不允许录 */
+const hasWhiteModelMotion = computed(() =>
+  (props.script?.shots ?? []).some((item) => (item.people?.length ?? 0) > 0)
+)
 /** 整场走位状态池（v3 契约）：从导演台节点带进来，只读；用来出站位图。 */
 const states = computed(() => props.initial?.states ?? [])
 const shotKey = () => `soartv.3d.shots.${props.canvasId ?? 'local'}`
@@ -3306,8 +3316,10 @@ function recorderMime() {
  */
 async function recordScript(script = props.script) {
   const list = script?.shots ?? []
+  // tracks 为空（没有人物轨迹）不允许录：只会得到一段人不动、只有机位移动的视频
   if (list.length && !list.some((item) => (item.people?.length ?? 0) > 0)) {
-    ElMessage.warning('本次白膜没有人物轨迹：先点「白膜脚本」生成 tracks，否则录出来只有机位在动')
+    ElMessage.warning('白膜缺少人物轨迹（tracks 为空）：先点「白膜脚本」生成 tracks，再录白膜')
+    return
   }
   if (!list.length) {
     ElMessage.warning('没有白膜脚本：先让分镜模型产出 render 字段，或手动摆机位后点「录制」')

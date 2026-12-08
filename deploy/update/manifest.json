@@ -1,5 +1,5 @@
 {
-  "version": "2.2.342",
-  "notes": "白膜 tracks 解析支持「1-9」这种镜号写法",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.342.zip"
+  "version": "2.2.343",
+  "notes": "白膜 tracks 为空时禁止录制：录制按钮禁用并提示先生成白膜脚本",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.343.zip"
 }
