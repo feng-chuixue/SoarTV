@@ -1,5 +1,5 @@
 {
-  "version": "2.2.362",
-  "notes": "生成成功后不再把【参考素材对照】写回提示词，保持作者原文",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.362.zip"
+  "version": "2.2.363",
+  "notes": "导演台删除白膜提示词面板，以及全部机位截图/站位图/12视角/预演视频按钮",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.363.zip"
 }

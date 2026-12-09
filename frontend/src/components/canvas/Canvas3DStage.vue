@@ -29,10 +29,6 @@
         <template v-if="activeTab === 'scene'">
           <h4>场景</h4>
           <input v-model="sceneSearch" class="d3-search" placeholder="请输入搜索内容" />
-          <template v-if="whiteModelPrompt">
-            <p class="d3-label">白膜提示词</p>
-            <textarea class="d3-wm-prompt" :value="whiteModelPrompt" readonly />
-          </template>
           <p class="d3-label">机位</p>
           <ul class="d3-list">
             <li v-for="(shot, index) in filteredShots" :key="shot.id">
@@ -318,14 +314,6 @@
 
     <footer class="d3-footer">
       <button type="button" class="d3-footbtn" @click="capture">截图到画布</button>
-      <button type="button" class="d3-footbtn" :disabled="!shots.length" @click="captureAll">全部机位截图</button>
-      <button type="button" class="d3-footbtn" :disabled="!states.length" @click="captureStates">
-        站位图
-      </button>
-      <button type="button" class="d3-footbtn" @click="capture12Views">12 视角</button>
-      <button type="button" class="d3-footbtn" :disabled="recording || shots.length < 2" @click="recordPreview">
-        {{ recording ? '录制中…' : '预演视频' }}
-      </button>
       <button type="button" class="d3-footbtn" :disabled="regenerating" @click="emit('open-white-model')">
         {{ regenerating ? '生成中…' : '白膜脚本' }}
       </button>
