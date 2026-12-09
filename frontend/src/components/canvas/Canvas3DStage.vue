@@ -77,7 +77,7 @@
           >
             <el-icon :size="14"><User /></el-icon> {{ item.label }}
           </button>
-          <button type="button" class="d3-btn" @click="addCrowd">群众（3×3）</button>
+          <button type="button" class="d3-btn" @click="addPerson('male', undefined, 0, 'stand', 'standard')">人模</button>
           <button type="button" class="d3-btn" @click="activeTab = 'geom'">几何模型 ›</button>
         </template>
 
@@ -3962,13 +3962,8 @@ const CAMERA_PRESETS = [
 
 const ROLE_PRESETS: Array<{ id: string; label: string; gender: 'male' | 'female'; build: PersonBuild }> = [
   { id: 'male', label: '标准男性', gender: 'male', build: 'standard' },
-  { id: 'female', label: '标准女性', gender: 'female', build: 'standard' },
-  { id: 'strong', label: '健硕', gender: 'male', build: 'strong' },
-  { id: 'slim', label: '纤细', gender: 'female', build: 'slim' },
   { id: 'teen', label: '少年', gender: 'male', build: 'teen' },
-  { id: 'child', label: '儿童', gender: 'male', build: 'child' },
-  { id: 'broad', label: '宽厚', gender: 'male', build: 'broad' },
-  { id: 'chibi', label: '二头身', gender: 'male', build: 'chibi' }
+  { id: 'child', label: '儿童', gender: 'male', build: 'child' }
 ]
 
 const PROPS: Array<{ id: string; label: string }> = [
