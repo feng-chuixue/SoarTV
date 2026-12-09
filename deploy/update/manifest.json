@@ -1,5 +1,5 @@
 {
-  "version": "2.2.363",
-  "notes": "导演台删除白膜提示词面板，以及全部机位截图/站位图/12视角/预演视频按钮",
-  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.363.zip"
+  "version": "2.2.364",
+  "notes": "分镜 skill 删除 whiteModels 白膜参数：契约只剩 stage3ds + storyboards",
+  "url": "https://imgai.nmhmt.com/soartv/update/webui-2.2.364.zip"
 }
