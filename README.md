@@ -88,19 +88,18 @@ SoarTV 有两种项目形态：**本地项目**只在本机，**协同项目**�
 | 视频生成 | OpenAI 视频（Sora 兼容）/ 火山方舟 Seedance / 可灵，异步任务 + 轮询 | ✅ |
 | 音频生成 | OpenAI 兼容 `/audio/speech`，音色与格式可选 | ✅ |
 | 模型渠道自配（Base URL + Key） | 渠道 CRUD + 目录同步（「目录接口格式」二选一：OpenAI 兼容 `GET /v1/models`；Gemini 原生 `GET /v1beta/models` + `x-goog-api-key`，`models/` 前缀自动剥掉、按 `supportedGenerationMethods` 归能力）+ AES-GCM 加密存库；OpenAI 兼容目录按模型 ID 推断 TEXT/IMAGE/VIDEO/AUDIO，`seedance`、`MiniMax-H3`、`auto-hd`、`viduq3`、`Super Vega` 等归为视频 | ✅ |
-| 连接服务 → 选择模型 | 两步向导：第一步左侧「合作伙伴 / 通用与直连 / 更多服务商」选服务商，右侧填连接名称、API Key、服务地址，选中项自动带入名称（默认与服务商同名、可手动改），服务地址、协议与接口格式一起切换到该服务商的关联值（合作伙伴地址取自内置渠道插件的服务商默认地址），高级设置自动展开且协议/接口格式并排显示，仍可手动改、可设启用与默认；底部「手动添加模型」直接进第二步、「读取模型」拉目录。第二步只读预览 `/models`（不落库），搜索 / 按能力筛选 / 勾选 / 逐模型改能力与接口格式 / 测试状态 / 手动输入模型 ID；接口格式只列本渠道能用的协议（聚创只列聚创自己的接口，BeefTV / DMC 这类内置接口只列 OpenAI 兼容系，不再混进 AWS Bedrock / Ollama 等别家端点），改能力后协议若与新能力不匹配会自动退回「跟随渠道默认」；编辑已有渠道时先列出已挂模型、再静默重读全量目录（复用库里密钥，失败只在标题栏提示），目录里没勾选的模型也一并列出，直接补勾即可；行尾齿轮打开「配置使用」，可看完整请求地址、按图片/视频/音频设参考素材传输并发起连接测试；最后「保存并使用」一次建渠道 + 登记模型 + 落能力档案 | ✅ |
+| 连接服务 → 选择模型 | 两步向导：第一步左侧「合作伙伴 / 通用与直连 / 更多服务商」选服务商，右侧填连接名称、API Key、服务地址，选中项自动带入名称（默认与服务商同名、可手动改），服务地址、协议与接口格式一起切换到该服务商的关联值（合作伙伴地址取自内置渠道插件的服务商默认地址），高级设置自动展开且协议/接口格式并排显示，仍可手动改、可设启用与默认；底部「手动添加模型」直接进第二步、「读取模型」拉目录。第二步只读预览 `/models`（不落库），搜索 / 按能力筛选 / 勾选 / 逐模型改能力与接口格式 / 测试状态 / 手动输入模型 ID；接口格式只列本渠道能用的协议（内置接口只列 OpenAI 兼容系，不再混进 AWS Bedrock / Ollama 等别家端点），改能力后协议若与新能力不匹配会自动退回「跟随渠道默认」；编辑已有渠道时先列出已挂模型、再静默重读全量目录（复用库里密钥，失败只在标题栏提示），目录里没勾选的模型也一并列出，直接补勾即可；行尾齿轮打开「配置使用」，可看完整请求地址、按图片/视频/音频设参考素材传输并发起连接测试；最后「保存并使用」一次建渠道 + 登记模型 + 落能力档案 | ✅ |
 | 个人资产库 | 上传/生成入库、按类型筛选、插入画布 | ✅ |
 | 异步任务与进度 | 线程池执行 + 前端轮询 + 失败原因回传 | ✅ |
 | Skills 技能市场 | 市场 / 我的技能 / 安装 / 版本回退 / 复制为私有 / 编辑生成新版本 | ✅ |
 | 技能套用到生成 | 画布节点可挂技能，指令排在提示词之前一起发给模型 | ✅ |
 | 接口格式（插件目录驱动） | 模型向导「高级设置」从插件目录拉取 76 个接口格式，可选内置接口或已装接口插件；「配置使用」可按单个模型覆盖，选中后生成请求按清单执行 | ✅ |
-| 聚创引擎合作伙伴插件 | 左侧「合作伙伴」新增「聚创引擎 (TokenGo)」：内置 7 种接口类型与 155 个模型目录（图片 31 / 视频 42），按官方 API 文档整理；「读取模型」免密钥列出全部模型及各模型接口类型（含点名的 5 个 GT/GM 图片模型、字节跳动 Seedance 全系、MiniMax H3、MU Video），模型级「配置使用」自动落到推荐接口 | ✅ |
 | 插件中心（接口插件） | 内置接口 / 接口插件 / 应用插件三组，搜索与状态·来源筛选、启停、安装（上传包或粘贴清单）、设置、详情文档、导出清单、卸载；**内置插件可用同 id 的包覆盖**（清单作为本地覆盖层落库，插件仍归「内置接口」组），应用发布的官方版本更高时自动回收覆盖层（版本策略 A），也可在卡片上点「还原官方」手动回退；官方版本更高时同步名称/版本/作者/描述 | ✅ |
 | 接口格式目录与离线试跑 | 按能力/关键词筛选接口，查看请求路径，按清单拼出 method / URL / headers / body 而不真的调用服务商 | ✅ |
 | 服务商预设 | 随接口清单发布的 19 个服务商（DeepSeek、Kimi、OpenRouter、本机 NewAPI 等），新建渠道一键带入名称、地址与接口格式 | ✅ |
 | 声明式协议执行 | 表达式引擎求值 create / poll / result / response，支持同步、异步轮询、二进制结果与状态归一；文本/图片/视频/音频四类任务均可由插件驱动 | ✅ |
 | 参考素材传输 | 图片 / 视频 / 音频分别选「自动按协议 / 直接传素材（文件·Base64）/ 上传到我的对象存储 / 手填 HTTPS 链接」 | ✅ |
-| 关联资产地址归一与请求参数对齐文档 | 生成前把画布里的 `/files/...` 相对地址换成上游能读的地址：插件声明了 `mediaUpload`（聚创 `/v1/files`）就先上传拿公网 URL，渠道没开上传权限或没有上传接口时转 data URL，同一文件一条请求只处理一次；参数按模型官方 `param_schema` 归一——`aspect_ratio` 用 `16:9` 这类比例、像素尺寸走 `size`、清晰度进 `resolution` / `quality`、`mode` 按参考图数量自动切（文生图 / 图生图 / 多图融合、文生视频 / 首帧 / 首尾帧），不再把对象数组或像素串塞给枚举字段 | ✅ |
+| 关联资产地址归一与请求参数对齐文档 | 生成前把画布里的 `/files/...` 相对地址换成上游能读的地址：插件声明了 `mediaUpload` 就先上传拿公网 URL，渠道没开上传权限或没有上传接口时转 data URL，同一文件一条请求只处理一次；参数按模型官方 `param_schema` 归一——`aspect_ratio` 用 `16:9` 这类比例、像素尺寸走 `size`、清晰度进 `resolution` / `quality`、`mode` 按参考图数量自动切（文生图 / 图生图 / 多图融合、文生视频 / 首帧 / 首尾帧），不再把对象数组或像素串塞给枚举字段 | ✅ |
 | 存储设置（含云存储） | 本地素材占用与目录，云存储可配 S3 / 阿里云 OSS / 腾讯云 COS / **七牛云 Kodo**：服务商切换自动带入默认 Endpoint 与 Region（七牛为存储区域 z0/z1/z2/na0/as0，上传域名可选）、Bucket、AK/SK、公开访问域名、路径前缀，带「检查配置」与开关。当前版本只保存配置，素材仍写本地目录 | ✅ |
 | 设置：渠道 + 请求地址探测 | `/settings` 页签，一键探测 `/models` 并计时，区分 401/404/网络不通 | ✅ |
 | 设置：默认模型网格 | 按 TEXT/IMAGE/VIDEO/AUDIO 指定默认模型，任务自动优先使用；下拉按**模型渠道分组**显示渠道名与模型，占位直接标可选数量，无模型时给出去渠道页的入口；同页可自由增删各能力的**通用提示词**，画布节点按自己的能力读取 | ✅ |
@@ -180,18 +179,6 @@ SoarTV 有两种项目形态：**本地项目**只在本机，**协同项目**�
 |---|---|
 | ![读取模型](docs/screenshots/models-connect-read.png) | ![接口格式下拉](docs/screenshots/models-plugin-dropdown.png) |
 
-| 聚创合作伙伴（连接服务） | 读取插件模型目录 |
-|---|---|
-| ![选中聚创](docs/screenshots/models-tokengo-connect.png) | ![聚创模型目录](docs/screenshots/models-tokengo-catalog.png) |
-
-| 字节跳动视频模型与接口类型 | 模型级接口类型自动匹配 |
-|---|---|
-| ![Seedance 全系](docs/screenshots/models-tokengo-seedance.png) | ![配置使用](docs/screenshots/models-tokengo-profile.png) |
-
-| 聚创插件详情文档 | |
-|---|---|
-| ![聚创插件详情](docs/screenshots/plugins-tokengo-detail.png) | |
-
 | DMC 视频模型能力标注 | |
 |---|---|
 | ![DMC 视频模型](docs/screenshots/settings-dmc-video-capability.png) | |
@@ -222,7 +209,7 @@ SoarTV 有两种项目形态：**本地项目**只在本机，**协同项目**�
 
 | 尺寸/清晰度按模型从官方目录获取 | 模型下拉直接显示实际默认模型名 |
 |---|---|
-| 视频/图片节点的画幅、清晰度、时长不再写死：按当前模型调官方公开目录（聚创 `/v1/logical-models` 的 `param_schema`）取枚举，例：Seedance 2.5 给 6 种画幅（16:9/9:16/21:9/3:4/1:1/4:3）、3 档清晰度（480P/720P/1080P）、4~30s 时长；官方无数据的渠道（如 DMC）回退内置档位。目录缓存 30 分钟 | 下拉第一项从「默认模型」占位改为「默认模型 · 实际模型名」，例如「默认模型 · doubao-seedance-2-0-fast」，不用点开就知道会用哪个模型 |
+| 视频/图片节点的画幅、清晰度、时长不再写死：按当前模型调官方公开目录（官方公开目录的 `param_schema`）取枚举，例：Seedance 2.5 给 6 种画幅（16:9/9:16/21:9/3:4/1:1/4:3）、3 档清晰度（480P/720P/1080P）、4~30s 时长；官方无数据的渠道（如 DMC）回退内置档位。目录缓存 30 分钟 | 下拉第一项从「默认模型」占位改为「默认模型 · 实际模型名」，例如「默认模型 · doubao-seedance-2-0-fast」，不用点开就知道会用哪个模型 |
 
 | 提示词条：无负面词/技能，价格按模型配置估算 | |
 |---|---|
@@ -258,7 +245,7 @@ soarTV/
 │   │   └── config/              安全、CORS、MyBatis、OpenAPI、存储
 │   └── src/main/resources/
 │       ├── db/migration/        Flyway 迁移脚本（V1 建表 … V9 项目成员与画布版本）
-│       └── plugins/builtin/     65 份内置接口 manifest.json + builtin-index.json（含聚创的 interfaces.json / models.json）
+│       └── plugins/builtin/     65 份内置接口 manifest.json + builtin-index.json
 ├── frontend/                    Vue 3 应用
 │   └── src/
 │       ├── pages/               登录、首页、项目库、画布、资产、技能、插件中心、设置、任务、后台
@@ -428,7 +415,7 @@ RELAY_TOKEN=你的长随机串 TLS_CERT=/path/fullchain.pem TLS_KEY=/path/privke
 
 | 层 | 是什么 | 在哪儿 |
 |---|---|---|
-| 内置接口 | 随应用发布的 65 份声明式清单（OpenAI / Gemini / Anthropic / 火山方舟 / 可灵 / 聚创引擎 / 各类生图与视频服务），描述「怎么发请求」 | 插件中心「内置接口」组；在模型服务的「接口格式」里选 |
+| 内置接口 | 随应用发布的 65 份声明式清单（OpenAI / Gemini / Anthropic / 火山方舟 / 可灵 / 各类生图与视频服务），描述「怎么发请求」 | 插件中心「内置接口」组；在模型服务的「接口格式」里选 |
 | 接口插件 | 你自己上传或粘贴的接口包，安装后同样出现在接口格式里 | 插件中心「接口插件」组，可启停、设置、导出、卸载 |
 | 模型渠道 | 你填的连接实例（Base URL、API Key、模型 ID） | 设置 · 模型渠道 |
 
@@ -437,48 +424,6 @@ RELAY_TOKEN=你的长随机串 TLS_CERT=/path/fullchain.pem TLS_KEY=/path/privke
 **选一个接口让它真正生效**：设置 → 模型渠道 → 添加渠道 → 高级设置 → 「接口格式」选一条（例如 `chat-completion`、`openai-image`、`newapi`、`openai-audio`），保存。模型层面还能在第二步「配置使用」里为该模型单独覆盖。生成时后端按清单拼请求，认不出的接口直接报「接口类型未安装或已停用」，不会偷偷回退到别的格式。
 
 没选接口格式时仍走原来的内置 Provider，老渠道不受影响。渠道级配置写在 `app_setting(channel-plugins)`，模型级优先读 `app_setting(model-profiles)`。
-
-### 聚创引擎 (TokenGo) 合作伙伴插件
-
-依据 [官方 API 文档](https://nexhub.token6688.com/zh-CN/api-docs) 与 [模型与价格](https://nexhub.token6688.com/zh-CN/api-docs/models/) 整理。网关就是文档站域名 `https://nexhub.token6688.com`（向导里填 `https://nexhub.token6688.com/v1`），官方文档「3 步接入」里的 `https://api.tokengo.love/v1` 是等价别名，指向同一服务；鉴权 `Authorization: Bearer sk-xxx`。资源在 `backend/src/main/resources/plugins/builtin/tokengo-engine/`：
-
-| 文件 | 内容 |
-|---|---|
-| `manifest.json` | 7 个声明式 provider（`create / poll / response` 表达式）+ 使用说明文档：接口类型表、图片模型表、字节跳动视频表、其它视频表 |
-| `interfaces.json` | 文档里的 7 种接口类型：`chat` / `responses` / `messages` / `media` / `video_flat` / `image_sync` / `image_async`，含方法、路径、适用范围、请求示例与轮询地址 |
-| `models.json` | 公开目录 `GET /v1/logical-models` 快照：155 个模型（图片 31 / 视频 42 / 文本 73 / 音频 9），每条带能力、厂商、推荐接口类型、备选接口与参数名 |
-
-接口类型与模型的对应：图片 → `tokengo-image-async`（官方推荐的真异步；`image_sync` 是同步路径，出图需挂 40~50 秒，经网关容易被断连）；所有视频模型 → `tokengo-video-flat`（字节跳动 Seedance 2.5 / 2.0 全系、MiniMax H3、MU Video 等）；文本 → `tokengo-chat`；`tokengo-media-generate` 是图片/视频/音频通用的信封写法，与扁平入口能力等价但请求体形状不同。
-
-**用法**：设置 → 模型渠道 → 添加渠道 → 左栏「合作伙伴」选 **聚创引擎** → 填 API Key → 点「读取模型」。地址、协议、接口格式自动带入；第二步免密钥列出 155 个模型，每行显示该模型的接口类型与厂商，文档点名的模型带 ★。保存后模型级配置自动采用各自接口类型。
-
-**刷新目录**：`node tools/sync-tokengo-catalog.mjs` 会重新拉取公开的 guide 与 logical-models 并重建三份资源与内置索引（`--models` / `--guide` 可指定本地快照离线复现），随后重新打包后端即可。
-
-**自己做一份接口插件**：插件包根目录放 `manifest.json`，字段遵循内置接口清单 schema：
-
-```json
-{
-  "apiVersion": "beeftv.plugin/v2",
-  "id": "my-image-service",
-  "name": "我的生图服务",
-  "version": "1.0.0",
-  "configuration": { "fields": [{ "name": "apiKey", "type": "secret", "label": "API Key" }] },
-  "contributes": { "providers": [{
-    "id": "my-image-v1", "label": "我的生图服务", "capabilities": ["image"],
-    "baseUrl": "https://api.example.com/v1",
-    "auth": { "type": "bearer", "field": "apiKey" },
-    "create": { "method": "POST", "path": "/images/generations", "contentType": "application/json",
-      "body": { "model": { "$ref": "request.model" }, "prompt": { "$ref": "request.prompt" } } },
-    "response": { "status": "succeeded",
-      "images": { "$map": { "from": { "$ref": "response.data" }, "as": "item",
-        "in": { "url": { "$omitEmpty": { "$ref": "item.url" } } } } } }
-  }] }
-}
-```
-
-支持 `.beeftv-plugin` / `.zip` / `.json` 上传，也可在「粘贴清单」里直接写。安装前会要求勾选风险确认；密钥仍存在你自己的模型渠道里，清单本身不含密钥、不含可执行代码。详情弹窗里的「离线试跑」会按清单拼出实际要发出的 method / URL / headers / body，方便核对字段位置。
-
-表达式引擎实现了接口清单用到的全部 40 个运算符（`$ref`、`$coalesce`、`$if`、`$switch`、`$map`、`$filter`、`$merge`、`$omitEmpty`、比较/转换等），支持 `variables`、`validations`、`pathTemplate`、`contentTypeTemplate`、`legacyAliases` 旧 ID、URL 版本前缀去重、同步响应、`create → poll → result` 异步生命周期与二进制结果。目前不运行 JS `module` 型生成服务，也不注入画布挂点。
 
 ## 视频 / 音频渠道怎么配
 
@@ -537,7 +482,7 @@ node tools/verify-providers.mjs    # 终端 B：跑完整 21 项断言
 | POST | `/api/model-channels/{id}/sync-models` | 拉取 `/models` 并登记 |
 | GET/POST | `/api/model-channels/catalog` | 只读预览服务商模型目录 |
 | GET/POST | `/api/models` | 可用模型 / 手动添加 |
-| POST | `/api/models/estimate` | 按模型与配置估价（聚创走官方 `/v1/pricing-estimate`，其它按规则估算），返回 ⚡ 金额与来源 |
+| POST | `/api/models/estimate` | 按模型与配置估价（能取官方估价的走官方接口，其它按规则估算），返回 ⚡ 金额与来源 |
 | GET | `/api/plugins` | 插件列表（内置接口 + 已安装插件 + 启停状态） |
 | GET | `/api/plugins/catalog?capability=` | 已启用的接口格式目录（模型向导下拉数据源） |
 | GET | `/api/plugins/presets` | 服务商预设 |
@@ -574,7 +519,6 @@ node tools/verify-providers.mjs    # 终端 B：跑完整 21 项断言
 
 - 视频/音频需要你自己在「设置 · 模型渠道」里填真实渠道与 Key；仓库内只带一个本地 mock 用于自测。
 - 各厂商对尺寸/时长/画幅取值支持不同，参数超出支持范围时会把渠道原始错误原样回传。
-- 聚创插件里的模型目录是公开 `/v1/logical-models` 的快照（生成时记录 `generatedAt`）；服务商上新模型后需跑同步脚本并重新打包，生成请求始终用官方网关的实时目录。
 - 画布保存仍是整图替换（适合百级节点），协同 op 只用于实时同步、不落库；冲突粒度为**字段级 last-write-wins**（同一字段两端同时改会丢一侧），要真正无冲突得换 Yjs 之类的 CRDT。
 - 离线期间的改动不会补发给别人，靠下次整图快照收敛；重连补不齐 op 时，本地干净就重拉整图，本地有改动就先尝试保存（版本不符走冲突条由人决定）。
 - 中继是「可信转发」：访客侧的 TLS 在中继上终止，理论上中继能看到明文；不要用别人的中继传敏感素材。房间表在内存里，中继重启会让所有隧道断开（主机端 2s→20s 退避自动重连，公网端口可能换一个）。单条连接积压超过 16MB 会被断开而不是暂停，大文件上传建议走局域网。
